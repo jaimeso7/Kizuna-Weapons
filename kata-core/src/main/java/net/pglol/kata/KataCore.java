@@ -78,6 +78,19 @@ public final class KataCore implements ModInitializer {
                 c.getSource().sendFeedback(() -> Text.literal("Training dummy placed. Right click to guard, R to lock on, left click to punch."), false);
                 return 1;
             }))
+            .then(CommandManager.literal("dummies").then(CommandManager.literal("clear").executes(c -> {
+                // Every dummy in every world (stuck ones, leftover bots).
+                int n = 0;
+                for (net.minecraft.server.world.ServerWorld w : c.getSource().getServer().getWorlds()) {
+                    java.util.List<Dummy> all = new java.util.ArrayList<>();
+                    for (net.minecraft.entity.Entity e : w.iterateEntities()) if (e instanceof Dummy d) all.add(d);
+                    for (Dummy d : all) d.discard();
+                    n += all.size();
+                }
+                int count = n;
+                c.getSource().sendFeedback(() -> Text.literal("Removed " + count + " dumm" + (count == 1 ? "y." : "ies.")), true);
+                return count;
+            })))
             .then(CommandManager.literal("testzone").executes(c -> {
                 ServerPlayerEntity p = c.getSource().getPlayerOrThrow();
                 int n = TestZone.build(p);

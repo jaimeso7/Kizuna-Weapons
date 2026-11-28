@@ -89,6 +89,16 @@ public final class Rig {
         Vector3f at = new Vector3f(head.pivotX / 16f, head.pivotY / 16f, head.pivotZ / 16f);
         Vector3f moved = b.transformPosition(new Vector3f(at));
         m.translate(moved.x - at.x, moved.y - at.y, moved.z - at.z);
+        // Turning over (a flip, a roll, a needle): the head goes over with the body, not left upright.
+        // Only its pitch and roll: its own turn is still where the player looks.
+        if (p.headFollow > 0.01f) {
+            Quaternionf over = new Quaternionf().rotationZYX(p.rad(Bone.ROOT, Pose.ROLL), 0, p.rad(Bone.ROOT, Pose.PITCH))
+                .mul(new Quaternionf().rotationZYX(p.rad(Bone.CHEST, Pose.ROLL), 0, p.rad(Bone.CHEST, Pose.PITCH)));
+            Quaternionf q = new Quaternionf().slerp(over, Math.min(1, p.headFollow));
+            m.translate(at.x, at.y, at.z);
+            m.multiply(q);
+            m.translate(-at.x, -at.y, -at.z);
+        }
     }
 
     /** Head and arms ride on the chest: turn them about the waist before their own rotation. */

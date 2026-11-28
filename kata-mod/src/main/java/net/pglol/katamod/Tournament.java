@@ -181,6 +181,11 @@ public final class Tournament {
             ServerPlayerEntity p = server.getPlayerManager().getPlayer(id);
             return p == null || !onMat(p);
         });
+        if (phase == Phase.IDLE && now % 100 == 0) {
+            var box = new net.minecraft.util.math.Box(X0 - 2, G - 1, Z0 - 2, X1 + 3, G + 6, Z1 + 3);
+            for (Dummy d : w.getEntitiesByClass(Dummy.class, box, d -> d.hasCustomName() && "Kata bot".equals(d.getCustomName().getString()))) d.discard();
+            for (VillagerEntity v : w.getEntitiesByClass(VillagerEntity.class, box.expand(2), v -> v != ref && v.hasCustomName() && "Referee".equals(v.getCustomName().getString()))) v.discard();
+        }
         switch (phase) {
             case IDLE, WAITING -> lookForFighters(w, now);
             case READY, BREAK -> {
@@ -253,7 +258,14 @@ public final class Tournament {
         }
     }
 
+    /** Any dummy on (or right by) the mat that isn't fighting this bout: a leftover bot, a training dummy. */
+    private static void clearMat(ServerWorld w, LivingEntity keep) {
+        var box = new net.minecraft.util.math.Box(X0 - 2, G - 1, Z0 - 2, X1 + 3, G + 6, Z1 + 3);
+        for (Dummy d : w.getEntitiesByClass(Dummy.class, box, d -> d != keep)) d.discard();
+    }
+
     private static void begin(ServerWorld w, LivingEntity a, LivingEntity b) {
+        clearMat(w, b instanceof Dummy ? b : null);
         aka = new Fighter(a, a instanceof Dummy, "AKA");
         ao = new Fighter(b, b instanceof Dummy, "AO");
         waiting = null;

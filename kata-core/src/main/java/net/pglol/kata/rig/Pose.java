@@ -12,6 +12,8 @@ public final class Pose {
     public final float[] offset = new float[3];
     /** True when this pose drives the walk cycle itself (Minecraft's stick-leg swing is taken out). */
     public boolean gait;
+    /** How much the head turns over with the body (0: it keeps its own look, 1: a flip or roll carries it round). */
+    public float headFollow;
 
     public float get(Bone b, int axis) {
         return deg[b.ordinal()][axis];
@@ -47,6 +49,7 @@ public final class Pose {
         for (float[] d : deg) java.util.Arrays.fill(d, 0);
         java.util.Arrays.fill(offset, 0);
         gait = false;
+        headFollow = 0;
     }
 
     public Pose copy() {
@@ -54,6 +57,7 @@ public final class Pose {
         for (int i = 0; i < deg.length; i++) System.arraycopy(deg[i], 0, p.deg[i], 0, 3);
         System.arraycopy(offset, 0, p.offset, 0, 3);
         p.gait = gait;
+        p.headFollow = headFollow;
         return p;
     }
 
@@ -61,6 +65,7 @@ public final class Pose {
     public void keep(Pose before, float t) {
         for (int i = 0; i < deg.length; i++) for (int k = 0; k < 3; k++) deg[i][k] = before.deg[i][k] + (deg[i][k] - before.deg[i][k]) * t;
         for (int k = 0; k < 3; k++) offset[k] = before.offset[k] + (offset[k] - before.offset[k]) * t;
+        headFollow = before.headFollow + (headFollow - before.headFollow) * t;
     }
 
     /** Blends a towards b by t (0..1), per bone and axis. */
@@ -69,6 +74,7 @@ public final class Pose {
         for (int i = 0; i < p.deg.length; i++) for (int k = 0; k < 3; k++) p.deg[i][k] = a.deg[i][k] + (b.deg[i][k] - a.deg[i][k]) * t;
         for (int k = 0; k < 3; k++) p.offset[k] = a.offset[k] + (b.offset[k] - a.offset[k]) * t;
         p.gait = t < 0.5f ? a.gait : b.gait;
+        p.headFollow = a.headFollow + (b.headFollow - a.headFollow) * t;
         return p;
     }
 }

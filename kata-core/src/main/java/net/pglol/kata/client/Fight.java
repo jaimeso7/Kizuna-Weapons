@@ -2688,6 +2688,7 @@ public final class Fight {
         out.offset[2] += a.z - b.z;
         Vector3f eul = new org.joml.Matrix3f().set(now).getEulerAnglesZYX(new Vector3f());
         out.set(Bone.ROOT, (float) Math.toDegrees(eul.x), (float) Math.toDegrees(eul.y), (float) Math.toDegrees(eul.z));
+        out.headFollow = 1; // the head goes over with it
     }
 
     /**
