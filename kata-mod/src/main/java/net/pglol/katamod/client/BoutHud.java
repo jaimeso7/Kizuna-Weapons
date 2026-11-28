@@ -65,7 +65,7 @@ public final class BoutHud {
     }
 
     private static void waiting(DrawContext c, TextRenderer tr, int cx, int y) {
-        String a = "ON THE MAT", b = "Waiting for an opponent  ·  a bot steps up in " + bout.wait();
+        String a = "ON THE MAT", b = "Waiting for an opponent  ·  a bot steps up in " + bout.waitSecs();
         int bw = Math.max(spacedWidth(tr, a, 0.7f, 2), (int) (tr.getWidth(b) * 0.75f)) + 28;
         para(c, cx - bw / 2f, y, bw, 24, 8, INK);
         spaced(c, tr, a, cx, y + 5, 0.7f, 2, GOLD);
