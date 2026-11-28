@@ -27,7 +27,9 @@
     "CrouchToggleMixin",
     "HurtTintMixin",
     "HurtTiltMixin",
-    "GameMenuMixin"
+    "GameMenuMixin",
+    "SlotAccessor",
+    "ContainerScreenMixin"
   ],
   "injectors": {
     "defaultRequire": 1
