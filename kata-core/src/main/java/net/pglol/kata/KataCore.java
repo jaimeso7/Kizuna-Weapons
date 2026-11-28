@@ -83,8 +83,8 @@ public final class KataCore implements ModInitializer {
                 int n = 0;
                 for (net.minecraft.server.world.ServerWorld w : c.getSource().getServer().getWorlds()) {
                     java.util.List<Dummy> all = new java.util.ArrayList<>();
-                    for (net.minecraft.entity.Entity e : w.iterateEntities()) if (e instanceof Dummy d) all.add(d);
-                    for (Dummy d : all) d.discard();
+                    for (net.minecraft.entity.Entity e : w.iterateEntities()) if (e instanceof Dummy dm) all.add(dm);
+                    for (Dummy dm : all) dm.discard();
                     n += all.size();
                 }
                 int count = n;
