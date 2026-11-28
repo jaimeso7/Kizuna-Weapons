@@ -164,6 +164,41 @@ public final class Fighting {
         return k;
     }
 
+    /**
+     * A style's base: what fighting in it does to the body, whichever moves are in the deck (a deck mixes
+     * moves from every style you know; the style is the foundation they're thrown from). 1 is ordinary:
+     * speed (how fast you move), power (how hard every strike lands), sturdiness (how well you take a
+     * hit), stamina (how fast breath comes back), agility (how cheap a dodge is).
+     */
+    public record Base(float speed, float power, float sturdiness, float stamina, float agility) {
+        public static final Base PLAIN = new Base(1, 1, 1, 1, 1);
+    }
+
+    private static final Map<String, Base> BASES = new HashMap<>();
+
+    public static Base base(Style s) {
+        return s == null ? Base.PLAIN : BASES.getOrDefault(s.id(), Base.PLAIN);
+    }
+
+    private static float f(com.google.gson.JsonObject o, String k) {
+        return o.has(k) ? o.get(k).getAsFloat() : 1;
+    }
+
+    /** The style each player fights in (as their game says), for the base it gives them. */
+    private static final Map<UUID, Integer> STYLE_OF = new HashMap<>();
+
+    static void styleChosen(ServerPlayerEntity p, int i) {
+        STYLE_OF.put(p.getUuid(), MathHelper.clamp(i, 0, STYLES.length - 1));
+        if (STYLE_OF.size() > 1024) STYLE_OF.clear();
+    }
+
+    /** The base of whoever this is (dummies and everything else: ordinary). */
+    public static Base baseOf(Entity e) {
+        if (!(e instanceof ServerPlayerEntity p)) return Base.PLAIN;
+        Integer i = STYLE_OF.get(p.getUuid());
+        return i == null ? Base.PLAIN : base(STYLES[i]);
+    }
+
     /** How hard this move springs you off the ground (0: it doesn't). */
     public static float hop(Move m) {
         return m == null ? 0 : HOP.getOrDefault(m.id(), 0f);
@@ -221,6 +256,10 @@ public final class Fighting {
                 m.has("hits") ? m.get("hits").getAsInt() : 1, m.has("interval") ? m.get("interval").getAsFloat() * tempo : 0,
                 m.has("alternate") && m.get("alternate").getAsBoolean(), m.has("knockdown") && m.get("knockdown").getAsBoolean(),
                 Role.valueOf((m.has("role") ? m.get("role").getAsString() : "link").toUpperCase(java.util.Locale.ROOT))));
+        }
+        if (o.has("base")) {
+            var b = o.getAsJsonObject("base");
+            BASES.put(sid, new Base(f(b, "speed"), f(b, "power"), f(b, "sturdiness"), f(b, "stamina"), f(b, "agility")));
         }
         Style partial = new Style(sid, o.get("name").getAsString(), o.has("blurb") ? o.get("blurb").getAsString() : "",
             o.has("color") ? Integer.parseInt(o.get("color").getAsString().replace("#", ""), 16) : 0xD8403E, pool.toArray(new Move[0]), null);
@@ -1016,7 +1055,8 @@ public final class Fighting {
         if (Meditation.untouchable(t)) return false; // settled in meditation: nothing touches them
         Meditation.combat(by);
         Meditation.combat(t);
-        float dmg = m.damage() * (m.heavy() ? 0.5f + 0.5f * power : 1) * part.share * Injuries.strikeScale(by, m.leg());
+        float dmg = m.damage() * (m.heavy() ? 0.5f + 0.5f * power : 1) * part.share * Injuries.strikeScale(by, m.leg())
+            * baseOf(by).power() / Math.max(0.5f, baseOf(t).sturdiness()); // the styles they fight in
         // A light into someone throwing a heavy: they take it (a little less) and keep going.
         boolean tanked = !m.heavy() && armoured(t);
         if (tanked) dmg *= 0.75f;

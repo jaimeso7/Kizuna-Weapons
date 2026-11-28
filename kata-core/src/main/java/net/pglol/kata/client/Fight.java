@@ -200,7 +200,7 @@ public final class Fight {
         dodgeQueued = 0;
         // Cheap to dodge once; each one straight after another that didn't slip anything costs more.
         if (secs(dodgeAt) > 1.2f) dodgeStreak = 0;
-        float cost = Math.min(0.3f, DODGE_COST * (1 + 0.6f * dodgeStreak));
+        float cost = Math.min(0.3f, DODGE_COST * (1 + 0.6f * dodgeStreak) / Fighting.base(Deck.style()).agility());
         if (net.pglol.kata.client.Move.winded() || net.pglol.kata.client.Move.stamina < Math.min(cost, 0.04f)) return;
         MinecraftClient mc = MinecraftClient.getInstance();
         float f = p.input.movementForward, sdw = p.input.movementSideways;
@@ -2281,12 +2281,12 @@ public final class Fight {
         // Kicks go out, not up: the line from the hip is kept low (a roundhouse rises a little, a front or
         // side kick drives nearly level, a low kick goes down), and reaches out at least most of a leg.
         if (!whirlwind(m) && Fighting.flip(m) == 0 && m.path() != Path.KNEE && m.from() != Fighting.From.AIR) aim = flatten(aim, hip, switch (m.path()) {
-            case ROUNDHOUSE -> 24f;
-            case FRONT_KICK -> 14f;
-            case SIDE_KICK -> 10f;
-            case BACK_KICK -> 8f;
+            case ROUNDHOUSE -> 42f;
+            case FRONT_KICK -> 30f;
+            case SIDE_KICK -> 28f;
+            case BACK_KICK -> 26f;
             case LOW_KICK -> -22f;
-            default -> 16f;
+            default -> 30f;
         });
 
         // The body: hips turning into it, leaning back over the standing leg (forward for a back kick).
@@ -2647,7 +2647,7 @@ public final class Fight {
             h = 1;
         }
         float nx = dx / h, nz = dz / h;
-        float hh = Math.max(h, 8f);
+        float hh = Math.max(h, 10f); // out at least most of a leg (the height stays on the body, the reach goes out)
         float el = (float) Math.toDegrees(Math.atan2(up, hh));
         if (maxUp < 0) el = Math.min(el, maxUp); // a low kick: down at least that much
         else el = Math.min(el, maxUp);

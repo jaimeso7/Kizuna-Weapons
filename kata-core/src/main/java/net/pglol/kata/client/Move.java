@@ -107,7 +107,8 @@ public final class Move {
             rest = 25;
             if (stamina <= 0) winded = true;
         } else if (rest > 0) rest--;
-        else stamina = Math.min(1, stamina + (mode == Mode.FAST ? FAST_REGEN : REGEN) * ((Fight.myInjuries() & 16) != 0 ? 0.55f : 1f)); // cracked ribs: breath comes back slower
+        else stamina = Math.min(1, stamina + (mode == Mode.FAST ? FAST_REGEN : REGEN) * ((Fight.myInjuries() & 16) != 0 ? 0.55f : 1f) // cracked ribs: breath comes back slower
+            * net.pglol.kata.Fighting.base(Deck.style()).stamina()); // and the style's base
         if (stamina <= 0.005f) winded = true; // however it went: running, strikes, dodges, getting up
         if (winded && stamina >= 0.3f) winded = false;
     }
@@ -171,7 +172,7 @@ public final class Move {
 
     /** Multiplier on the local player's ground speed. */
     public static float speedFactor(PlayerEntity p) {
-        return Parkour.speedScale() * baseFactor(p) * Fight.speedScale(p);
+        return Parkour.speedScale() * baseFactor(p) * Fight.speedScale(p) * net.pglol.kata.Fighting.base(Deck.style()).speed();
     }
 
     private static float baseFactor(PlayerEntity p) {

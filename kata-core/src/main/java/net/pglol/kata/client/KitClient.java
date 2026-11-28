@@ -138,9 +138,15 @@ public final class KitClient {
         // A quick slot in use: hold the use until it's done (eaten, drunk), then hands back to the stance.
         if (quick >= 0) {
             quickTicks++;
-            if (quickTicks == 1) mc.interactionManager.interactItem(p, Hand.MAIN_HAND);
-            else if (p.isUsingItem() && quickTicks < 200) mc.options.useKey.setPressed(true);
+            boolean held = mc.options.hotbarKeys[quick].isPressed();
+            if (quickTicks == 1) {
+                mc.interactionManager.interactItem(p, Hand.MAIN_HAND);
+                // Held from the very start (Minecraft stops any use the moment it sees use isn't held).
+                if (p.isUsingItem()) mc.options.useKey.setPressed(true);
+            } else if (p.isUsingItem() && held && quickTicks < 400) mc.options.useKey.setPressed(true);
             else {
+                // Done, or let go of the key before it was: hands back to the stance.
+                if (p.isUsingItem()) mc.interactionManager.stopUsingItem(p);
                 mc.options.useKey.setPressed(false);
                 p.getInventory().selectedSlot = Kit.HAND;
                 quick = -1;

@@ -90,11 +90,23 @@ public class MeditationScreen extends Screen {
         }
     }
 
+    /** Going into Options, Controls and the like from here: still meditating while they're open. */
+    private boolean keep;
+
+    private void child(Screen s) {
+        keep = true;
+        MinecraftClient.getInstance().setScreen(s);
+    }
+
     @Override
     public void removed() {
+        lastTab = tab;
+        if (keep) {
+            keep = false;
+            return;
+        }
         Meditate.close(MinecraftClient.getInstance().player);
         Fight.send(KataNet.MEDITATE, 0, 0);
-        lastTab = tab;
     }
 
     /** Plays the menu back out, then closes. */
@@ -181,6 +193,11 @@ public class MeditationScreen extends Screen {
     @Override
     public boolean mouseClicked(double mx, double my, int button) {
         if (closingAt != 0) return true;
+        if (tab == INVENTORY && barArea != null && button == 0 && mx >= barArea[0] - 2 && mx < barArea[0] + barArea[2] + 2 && my >= barArea[1] && my < barArea[1] + barArea[3]) {
+            barDrag = true;
+            dragBar(my);
+            return true;
+        }
         for (Hot h : hots) {
             if (mx >= h.x && mx < h.x + h.w && my >= h.y && my < h.y + h.h) {
                 h.run.run();
@@ -431,6 +448,31 @@ public class MeditationScreen extends Screen {
     // ---- storage ----
 
     private float scroll, scrollWant;
+    /** The storage scroll bar (x, y, w, h) when there is one, how far it scrolls, and whether it's being dragged. */
+    private int[] barArea;
+    private float barMax;
+    private boolean barDrag;
+
+    private void dragBar(double my) {
+        if (barArea == null) return;
+        float k = MathHelper.clamp((float) (my - barArea[1]) / Math.max(1, barArea[3]), 0, 1);
+        scrollWant = scroll = k * barMax;
+    }
+
+    @Override
+    public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
+        if (barDrag) {
+            dragBar(my);
+            return true;
+        }
+        return super.mouseDragged(mx, my, button, dx, dy);
+    }
+
+    @Override
+    public boolean mouseReleased(double mx, double my, int button) {
+        barDrag = false;
+        return super.mouseReleased(mx, my, button);
+    }
 
     @Override
     public boolean mouseScrolled(double mx, double my, double h, double v) {
@@ -486,6 +528,8 @@ public class MeditationScreen extends Screen {
         }
         c.disableScissor();
         // The scroll bar, when it runs past.
+        barArea = maxScroll > 0 ? new int[] {x + cols * 21, gy, 6, viewH} : null;
+        barMax = maxScroll;
         if (maxScroll > 0) {
             int bx = x + cols * 21 + 3, bh = Math.max(12, (int) (viewH * viewH / (float) contentH));
             int by = gy + (int) ((viewH - bh) * (scroll / maxScroll));
@@ -590,9 +634,11 @@ public class MeditationScreen extends Screen {
     private float deckScroll, deckScrollWant;
     private static final String[] ROWS = {"FRONT RIGHT", "FRONT LEFT", "BACK RIGHT", "BACK LEFT", "AIR"};
 
+    private Fighting.Move hoverMove;
+
     private void deck(DrawContext c, MinecraftClient mc, int x, int y, int w, int h, float a, float dt) {
         var st = Deck.style();
-        // The styles you know: pick the one you fight in.
+        // The style: the base you fight from (its body), whatever moves the deck mixes in.
         int sx = x;
         for (Fighting.Style s : Deck.known()) {
             String nm = s.name().toUpperCase();
@@ -609,9 +655,20 @@ public class MeditationScreen extends Screen {
             }));
             sx += sw + 4;
         }
+        int listW = Math.min(250, (int) (w * 0.6f));
+        var base = Fighting.base(st);
+        String[] bn = {"SPEED", "POWER", "STURDINESS", "STAMINA", "AGILITY"};
+        float[] bv = {base.speed(), base.power(), base.sturdiness(), base.stamina(), base.agility()};
+        int bw = (listW - 4 * 6) / 5;
+        for (int i = 0; i < 5; i++) {
+            int bx = x + i * (bw + 6), by = y + 20;
+            float k = MathHelper.clamp((bv[i] - 0.8f) / 0.4f, 0, 1) * stagger(0.3f, i, 0.04f);
+            Ui.text(c, textRenderer, bn[i], bx, by, 0.45f, Ui.alpha(SOFT, a));
+            c.fill(bx, by + 7, bx + bw, by + 9, Ui.alpha(0xF0E9DC, 0.1f * a));
+            c.fill(bx, by + 7, bx + (int) (bw * k), by + 9, Ui.alpha(bv[i] > 1.001f ? GOLD : bv[i] < 0.999f ? 0x8C857A : 0xF0E9DC, a));
+        }
         // The rows of the deck: click a slot, then what goes in it.
-        int listW = Math.min(250, (int) (w * 0.6f)), yy = y + 24;
-        int slotW = (listW - 6) / 4;
+        int yy = y + 40, slotW = (listW - 6) / 4;
         for (int q = 0; q < Fighting.ROWS; q++) {
             float in = stagger(0.3f, q, 0.05f) * a;
             Ui.text(c, textRenderer, ROWS[q], x, yy, 0.5f, Ui.alpha(SOFT, in));
@@ -620,8 +677,10 @@ public class MeditationScreen extends Screen {
                 int id = Deck.slot(q, i);
                 Fighting.Move m = Deck.move(id);
                 boolean heavy = i == Fighting.HEAVY_SLOT, sel = deckRow == q && deckSlot == i, on = over(bx, by, slotW, 15);
+                if (on && m != null) hoverMove = m;
                 float hv = hover("ds" + q + i, on || sel, dt);
                 c.fill(bx, by, bx + slotW, by + 15, Ui.alpha(sel ? 0xD9472B : 0xF0E9DC, (sel ? 0.3f : 0.06f + 0.06f * hv) * in));
+                if (m != null) c.fill(bx, by, bx + slotW, by + 1, Ui.alpha(0xFF000000 | Fighting.styleOf(m).color(), 0.8f * in));
                 c.fill(bx, by + 14, bx + (int) (slotW * Math.max(hv, sel ? 1 : 0)), by + 15, Ui.alpha(heavy ? GOLD : VERMILION, in));
                 if (heavy) c.fill(bx, by, bx + 1, by + 15, Ui.alpha(GOLD, in));
                 String nm = m == null ? "—" : m.name();
@@ -640,14 +699,22 @@ public class MeditationScreen extends Screen {
             Deck.reset();
             deckRow = deckSlot = -1;
         }, a, dt);
-        // What could go in the chosen slot (the moves you've learned of this style that fit there).
+        // On the right: the move, playing; and what could go in the chosen slot.
         int dx = x + listW + 14, dw = w - listW - 14;
-        c.fill(dx - 7, y + 22, dx - 6, y + h - 10, Ui.alpha(0xF0E9DC, 0.1f * a));
-        if (deckRow < 0 || dw < 80) return;
-        Ui.text(c, textRenderer, ROWS[deckRow] + (deckSlot == Fighting.HEAVY_SLOT ? "  ·  HEAVY" : "  ·  " + (deckSlot + 1)), dx, y + 24, 0.55f, Ui.alpha(SOFT, a));
+        c.fill(dx - 7, y + 18, dx - 6, y + h - 10, Ui.alpha(0xF0E9DC, 0.1f * a));
+        if (dw < 80) return;
+        Fighting.Move shown = hoverMove != null ? hoverMove : deckRow >= 0 ? Deck.move(Deck.slot(deckRow, deckSlot)) : Deck.move(Deck.slot(0, 0));
+        hoverMove = null;
+        int pvH = 104;
+        preview(c, mc, shown, dx, y + 18, dw, pvH, a, dt);
+        if (deckRow < 0) return;
+        int top = y + 18 + pvH + 6;
+        Ui.text(c, textRenderer, ROWS[deckRow] + (deckSlot == Fighting.HEAVY_SLOT ? "  ·  HEAVY" : "  ·  " + (deckSlot + 1)), dx, top, 0.55f, Ui.alpha(SOFT, a));
+        top += 10;
+        // Every move you've learned that fits, from every style you know (a deck mixes them).
         List<Fighting.Move> fit = new ArrayList<>();
-        for (Fighting.Move m : Deck.learned(st)) if (m.fits(deckRow, deckSlot)) fit.add(m);
-        int top = y + 36, view = y + h - 8 - top, ch = 18;
+        for (Fighting.Style s : Deck.known()) for (Fighting.Move m : Deck.learned(s)) if (m.fits(deckRow, deckSlot)) fit.add(m);
+        int view = y + h - 8 - top, ch = 18;
         float max = Math.max(0, (fit.size() + 1) * ch - view);
         deckScrollWant = Math.min(deckScrollWant, max);
         deckScroll += (deckScrollWant - deckScroll) * Math.min(1, dt * 14);
@@ -657,19 +724,113 @@ public class MeditationScreen extends Screen {
             int ry = (int) (top + n * ch - deckScroll);
             if (ry + ch < top || ry > top + view) continue;
             Fighting.Move m = n < fit.size() ? fit.get(n) : null;
-            boolean in = m != null ? Fighting.id(m) == cur : cur < 0, on = over(dx, ry, dw, ch - 2);
+            boolean in = m != null ? Fighting.id(m) == cur : cur < 0, on = over(dx, ry, dw, ch - 2) && mouseY >= top && mouseY < top + view;
+            if (on && m != null) hoverMove = m;
             float hv = hover("cand" + n, on, dt);
             c.fill(dx, ry, dx + dw, ry + ch - 2, Ui.alpha(in ? 0xD9472B : 0xF0E9DC, (in ? 0.25f : 0.04f + 0.08f * hv) * a));
             c.fill(dx, ry, dx + (int) (dw * hv), ry + ch - 2, Ui.alpha(0xD9472B, 0.15f * hv * a));
             if (m != null) {
-                Ui.text(c, textRenderer, m.name(), dx + 6 + 3 * hv, ry + 3, 0.7f, Ui.alpha(PAPER, a));
-                String info = (m.hits() > 1 ? m.hits() + " hits  ·  " : "") + String.format("%.1f", m.damage()) + " dmg  ·  " + m.path().name().toLowerCase().replace('_', ' ');
-                Ui.text(c, textRenderer, info, dx + 6 + 3 * hv, ry + 11, 0.45f, Ui.alpha(SOFT, a));
-            } else Ui.text(c, textRenderer, "Empty", dx + 6 + 3 * hv, ry + 5, 0.7f, Ui.alpha(FAINT, a));
+                var ms = Fighting.styleOf(m);
+                c.fill(dx, ry, dx + 2, ry + ch - 2, Ui.alpha(0xFF000000 | ms.color(), a));
+                Ui.text(c, textRenderer, m.name(), dx + 7 + 3 * hv, ry + 3, 0.7f, Ui.alpha(PAPER, a));
+                String info = ms.name() + "  ·  " + (m.hits() > 1 ? m.hits() + " hits  ·  " : "") + String.format("%.1f", m.damage()) + " dmg";
+                Ui.text(c, textRenderer, info, dx + 7 + 3 * hv, ry + 11, 0.45f, Ui.alpha(SOFT, a));
+            } else Ui.text(c, textRenderer, "Empty", dx + 7 + 3 * hv, ry + 5, 0.7f, Ui.alpha(FAINT, a));
             final int id = m != null ? Fighting.id(m) : -1;
-            hots.add(new Hot(dx, ry, dw, ch - 2, () -> Deck.set(deckRow, deckSlot, id)));
+            if (mouseY >= top && mouseY < top + view) hots.add(new Hot(dx, ry, dw, ch - 2, () -> Deck.set(deckRow, deckSlot, id)));
         }
         c.disableScissor();
+    }
+
+    // ---- the move preview, and exporting its frames ----
+
+    private static final int CAP_FRAMES = 12, CAP_COLS = 4;
+    private int capFrame = -1;
+    private net.minecraft.client.texture.NativeImage sheet;
+    private final StringBuilder capJson = new StringBuilder();
+    private Fighting.Move capMove, lastShown;
+
+    private void preview(DrawContext c, MinecraftClient mc, Fighting.Move m, int x, int y, int w, int h, float a, float dt) {
+        c.fill(x, y, x + w, y + h, Ui.alpha(0x000000, 0.25f * a));
+        if (m == null || mc.player == null) return;
+        if (capFrame >= 0 && capMove != null) m = capMove;
+        if (m != lastShown) {
+            lastShown = m;
+            Fight.previewStart = Fight.clock();
+        }
+        boolean capturing = capFrame >= 0;
+        float capT = capturing ? m.length() * capFrame / (CAP_FRAMES - 1) : -1;
+        Fight.previewMove = m;
+        Fight.previewStance = deckRow >= 0 && deckRow < 4 ? deckRow : Fight.stance();
+        Fight.previewing = true;
+        Fight.previewFixed = capT;
+        int ph = h - 14;
+        try {
+            net.minecraft.client.gui.screen.ingame.InventoryScreen.drawEntity(c, x, y, x + w, y + ph, 30, 0.0625f, x + w * 0.5f + 60, y + ph * 0.4f, mc.player);
+            if (capturing) capture(c, mc, x, y, w, ph, capT);
+        } finally {
+            Fight.previewing = false;
+            Fight.previewFixed = -1;
+        }
+        var ms = Fighting.styleOf(m);
+        Ui.text(c, textRenderer, m.name(), x + 5, y + h - 11, 0.65f, Ui.alpha(PAPER, a));
+        c.fill(x, y + h - 1, x + w, y + h, Ui.alpha(0xFF000000 | ms.color(), a));
+        String ex = capturing ? "EXPORTING " + (capFrame + 1) + "/" + CAP_FRAMES : "EXPORT FRAMES";
+        float ew = Ui.width(textRenderer, ex, 0.45f);
+        boolean on = over((int) (x + w - ew - 8), y + h - 12, (int) ew + 6, 10);
+        float hv = hover("export", on, dt);
+        Ui.text(c, textRenderer, ex, x + w - ew - 5, y + h - 9, 0.45f, Ui.alpha(hv > 0.05f || capturing ? VERMILION : SOFT, a));
+        final Fighting.Move mm = m;
+        if (!capturing) hots.add(new Hot((int) (x + w - ew - 8), y + h - 12, (int) ew + 6, 10, () -> {
+            capMove = mm;
+            capFrame = 0;
+            capJson.setLength(0);
+        }));
+    }
+
+    /** One frame of the preview into the contact sheet, and its pose into the JSON; after the last, both saved to screenshots/kata/. */
+    private void capture(DrawContext c, MinecraftClient mc, int x, int y, int w, int h, float time) {
+        c.draw();
+        double sf = mc.getWindow().getScaleFactor();
+        int cx = (int) Math.round(x * sf), cy = (int) Math.round(y * sf), cw = (int) Math.round(w * sf), ch = (int) Math.round(h * sf);
+        try (net.minecraft.client.texture.NativeImage shot = net.minecraft.client.util.ScreenshotRecorder.takeScreenshot(mc.getFramebuffer())) {
+            int rowsN = (CAP_FRAMES + CAP_COLS - 1) / CAP_COLS;
+            if (sheet == null) sheet = new net.minecraft.client.texture.NativeImage(cw * CAP_COLS, ch * rowsN, true);
+            int ox = (capFrame % CAP_COLS) * cw, oy = (capFrame / CAP_COLS) * ch;
+            for (int j = 0; j < ch; j++) for (int i = 0; i < cw; i++) {
+                int sx = cx + i, sy = cy + j;
+                if (sx >= 0 && sy >= 0 && sx < shot.getWidth() && sy < shot.getHeight()) sheet.setColor(ox + i, oy + j, shot.getColor(sx, sy));
+            }
+        } catch (Exception e) {
+            capFrame = -1;
+            return;
+        }
+        net.pglol.kata.rig.Pose pose = Animator.pose(mc.player, 1);
+        capJson.append(capJson.length() == 0 ? "[\n" : ",\n").append(String.format(java.util.Locale.ROOT, "  {\"frame\": %d, \"time\": %.3f, \"offset\": [%.2f, %.2f, %.2f], \"bones\": {",
+            capFrame + 1, time, pose.offset[0], pose.offset[1], pose.offset[2]));
+        net.pglol.kata.rig.Bone[] bones = net.pglol.kata.rig.Bone.values();
+        for (int b = 0; b < bones.length; b++)
+            capJson.append(String.format(java.util.Locale.ROOT, "%s\"%s\": [%.1f, %.1f, %.1f]", b == 0 ? "" : ", ", bones[b].name().toLowerCase(java.util.Locale.ROOT),
+                pose.get(bones[b], 0), pose.get(bones[b], 1), pose.get(bones[b], 2)));
+        capJson.append("}}");
+        capFrame++;
+        if (capFrame >= CAP_FRAMES) {
+            capFrame = -1;
+            try {
+                java.nio.file.Path dir = mc.runDirectory.toPath().resolve("screenshots").resolve("kata");
+                java.nio.file.Files.createDirectories(dir);
+                String name = capMove.id().replace(':', '_') + "_" + new java.text.SimpleDateFormat("MMdd-HHmmss").format(new java.util.Date());
+                sheet.writeTo(dir.resolve(name + ".png"));
+                capJson.append("\n]\n");
+                java.nio.file.Files.writeString(dir.resolve(name + ".json"), "{\"move\": \"" + capMove.id() + "\", \"stance\": " + Math.max(0, deckRow) + ", \"frames\": " + capJson + "}\n");
+                Hud.pop("FRAMES SAVED: screenshots/kata", 0xFFEDE5D3);
+            } catch (Exception e) {
+                Hud.pop("COULDN'T SAVE FRAMES", 0xFFFF5A4A);
+            } finally {
+                sheet.close();
+                sheet = null;
+            }
+        }
     }
 
     // ---- the system ----
@@ -679,13 +840,13 @@ public class MeditationScreen extends Screen {
         int bw = Math.min(w, 200), yy = y + 24;
         int i = 0;
         yy = sysButton(c, x, yy, bw, "Return", "back to the fight", this::close, a, dt, i++);
-        yy = sysButton(c, x, yy, bw, "Options", "video, sound, everything", () -> mc.setScreen(new net.minecraft.client.gui.screen.option.OptionsScreen(this, mc.options)), a, dt, i++);
-        yy = sysButton(c, x, yy, bw, "Controls", "keys and the mouse", () -> mc.setScreen(new net.minecraft.client.gui.screen.option.KeybindsScreen(this, mc.options)), a, dt, i++);
-        yy = sysButton(c, x, yy, bw, "Camera", "the shoulder camera", () -> mc.setScreen(new KataCamScreen(this)), a, dt, i++);
+        yy = sysButton(c, x, yy, bw, "Options", "", () -> child(new net.minecraft.client.gui.screen.option.OptionsScreen(this, mc.options)), a, dt, i++);
+        yy = sysButton(c, x, yy, bw, "Controls", "", () -> child(new net.minecraft.client.gui.screen.option.KeybindsScreen(this, mc.options)), a, dt, i++);
+        yy = sysButton(c, x, yy, bw, "Camera", "", () -> child(new KataCamScreen(this)), a, dt, i++);
         if (mc.getNetworkHandler() != null)
-            yy = sysButton(c, x, yy, bw, "Advancements", "what you've done", () -> mc.setScreen(new net.minecraft.client.gui.screen.advancement.AdvancementsScreen(mc.getNetworkHandler().getAdvancementHandler())), a, dt, i++);
+            yy = sysButton(c, x, yy, bw, "Advancements", "", () -> child(new net.minecraft.client.gui.screen.advancement.AdvancementsScreen(mc.getNetworkHandler().getAdvancementHandler(), this)), a, dt, i++);
         if (mc.isIntegratedServerRunning() && mc.getServer() != null && !mc.getServer().isRemote())
-            yy = sysButton(c, x, yy, bw, "Open to LAN", "let others on your network in", () -> mc.setScreen(new net.minecraft.client.gui.screen.OpenToLanScreen(this)), a, dt, i++);
+            yy = sysButton(c, x, yy, bw, "Open to LAN", "", () -> child(new net.minecraft.client.gui.screen.OpenToLanScreen(this)), a, dt, i++);
         yy += 8;
         sysButton(c, x, yy, bw, mc.isInSingleplayer() ? "Save and quit" : "Disconnect", mc.isInSingleplayer() ? "to the title screen" : "leave the server", this::disconnect, a, dt, i);
     }

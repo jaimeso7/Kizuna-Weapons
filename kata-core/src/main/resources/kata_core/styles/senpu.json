@@ -4,6 +4,13 @@
   "name": "Senpu-ryu",
   "blurb": "The Whirlwind School: palms like gusts, kicks that turn the whole body, strings that spiral up into the air.",
   "color": "#4FB6C9",
+  "base": {
+    "speed": 1.08,
+    "power": 0.94,
+    "sturdiness": 0.95,
+    "stamina": 1.12,
+    "agility": 1.1
+  },
   "moves": [
     {
       "id": "gale_palm",

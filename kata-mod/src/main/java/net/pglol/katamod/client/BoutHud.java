@@ -56,10 +56,11 @@ public final class BoutHud {
         int w = c.getScaledWindowWidth(), h = c.getScaledWindowHeight(), cx = w / 2;
         float in = ease(secs(shownAt) / 0.45f);
         if (bout.phase() == 1) {
-            waiting(c, tr, cx, (int) (-30 + 40 * in));
+            waiting(c, tr, cx, (int) (-30 + 40 * in) + net.pglol.kata.client.Hud.topBar());
             return;
         }
-        int y = (int) (-40 + 48 * in);
+        // Below the lock-on letterbox bar when it's closed.
+        int y = (int) (-40 + 48 * in) + net.pglol.kata.client.Hud.topBar();
         card(c, tr, cx, y);
         callout(c, tr, w, h);
     }
@@ -135,7 +136,7 @@ public final class BoutHud {
         float a = t < 0.12f ? t / 0.12f : t > life - 0.4f ? (life - t) / 0.4f : 1;
         int col = switch (bout.side()) { case 1 -> AKA; case 2 -> AO; case 3 -> GOLD; default -> 0xFF1A1A1D; };
         if (bout.minor()) {
-            int y = 46;
+            int y = 46 + net.pglol.kata.client.Hud.topBar();
             float x = bout.side() == 1 ? w / 2f - 140 : w / 2f + 140;
             spaced(c, tr, bout.romaji(), x, y, 0.75f, 2, Ui.alpha(col, a));
             Ui.text(c, tr, bout.sub(), x - tr.getWidth(bout.sub()) * 0.6f / 2, y + 9, 0.6f, Ui.alpha(PAPER, a * 0.9f));

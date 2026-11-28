@@ -127,6 +127,12 @@ public final class Deck {
         return out;
     }
 
+    /** Tell the server which style we fight in (its base is applied there too). */
+    static void sendStyle() {
+        load();
+        for (int i = 0; i < Fighting.STYLES.length; i++) if (Fighting.STYLES[i] == style) Fight.send(net.pglol.kata.KataNet.STYLE, i, 0);
+    }
+
     public static Style style() {
         load();
         return style;
@@ -138,6 +144,7 @@ public final class Deck {
         if (s == style) return;
         style = s;
         save();
+        sendStyle();
     }
 
     /** The move in a slot (global number), -1 for empty. */

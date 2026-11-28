@@ -61,6 +61,7 @@ public final class Meditate {
 
     /** The pose, over whatever the body was doing (eased in over half a second, out faster). */
     static void pose(PlayerEntity p, float dt, Pose out) {
+        if (Fight.previewing && p == MinecraftClient.getInstance().player) return; // the menu's move preview shows the move, not the sitting
         float w = WEIGHT.getOrDefault(p.getId(), 0f);
         boolean on = on(p);
         w = MathHelper.clamp(w + (on ? dt / 0.6f : -dt / 0.3f), 0, 1);
@@ -94,6 +95,11 @@ public final class Meditate {
 
     /** Every tick: the essence round anyone meditating. */
     static void tick(MinecraftClient mc) {
+        if (local && mc.player != null && mc.currentScreen == null) {
+            // Left from one of the menu's own screens straight back to the game: the meditation's over.
+            close(mc.player);
+            Fight.send(net.pglol.kata.KataNet.MEDITATE, 0, 0);
+        }
         if (mc.world == null || mc.player == null || STATE.isEmpty()) return;
         var r = mc.world.random;
         for (var en : STATE.entrySet()) {

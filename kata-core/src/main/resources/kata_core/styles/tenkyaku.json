@@ -4,6 +4,13 @@
   "name": "Tenkyaku-ryu",
   "blurb": "The Heaven-Leg School: the hands stay home and the feet do everything, springing off the floor into kicks that hang in the air and carry the fight up after them.",
   "color": "#E3A33B",
+  "base": {
+    "speed": 1.05,
+    "power": 1.05,
+    "sturdiness": 0.9,
+    "stamina": 1.0,
+    "agility": 1.06
+  },
   "moves": [
     {
       "id": "rising_snap",

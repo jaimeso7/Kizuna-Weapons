@@ -19,6 +19,12 @@ public final class Hud {
     private Hud() {}
 
     private static float trail = -1, shown = -1, engage, letterbox;
+    private static int topBar;
+
+    /** How far down the lock-on letterbox bar reaches right now (scaled pixels; 0 when it's open), for anything drawn at the top. */
+    public static int topBar() {
+        return topBar;
+    }
     /** A word that pops up under the crosshair for a moment (PARRY, EVADE...). */
     private static String popText;
     private static int popColor;
@@ -59,6 +65,7 @@ public final class Hud {
         if (letterbox < 0.002f) letterbox = 0;
         float lb = letterbox * letterbox * (3 - 2 * letterbox);
         int bar = Math.round(h * 0.085f * lb);
+        topBar = bar;
         if (bar > 0) {
             c.fill(0, 0, w, bar, 0xFF000000);
             c.fill(0, h - bar, w, h, 0xFF000000);

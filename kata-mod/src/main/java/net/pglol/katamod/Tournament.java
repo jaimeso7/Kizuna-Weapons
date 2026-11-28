@@ -349,6 +349,9 @@ public final class Tournament {
         Vec3d face = Vec3d.fromPolar(0, t.getYaw()), to = by.getPos().subtract(t.getPos()).multiply(1, 0, 1);
         boolean behind = to.lengthSquared() > 1e-4 && to.normalize().dotProduct(face) < -0.35;
         boolean sweep = m.path() == Fighting.Path.LOW_KICK && down;
+        // A body kick that clips the thigh on its way in is judged as the body kick it was: only a strike
+        // aimed at the legs (a low kick that doesn't sweep) is the foul.
+        if (part == Fighting.Part.LEG && kick && m.path() != Fighting.Path.LOW_KICK) part = Fighting.Part.TORSO;
         if (part == Fighting.Part.LEG && !sweep) {
             foul(w, a, "Foul", "striking the legs");
             return;
@@ -431,7 +434,10 @@ public final class Tournament {
         hold(w);
         call(w, "勝負あり", "SHOBU ARI · " + (win == aka ? "AKA" : "AO") + " NO KACHI", how + ": " + why, win == aka ? 1 : 2, false);
         // Credits for the bout: more for the win.
-        for (Fighter f : new Fighter[] {aka, ao}) if (f.e instanceof ServerPlayerEntity sp) Shop.add(sp, f == win ? 40 : 10);
+        for (Fighter f : new Fighter[] {aka, ao}) if (f.e instanceof ServerPlayerEntity sp) {
+            Shop.add(sp, f == win ? 40 : 10);
+            Shop.xp(sp, f == win ? 60 : 25); // and the season pass
+        }
         w.playSound(null, CX, G + 1, CZ, SoundEvents.UI_TOAST_CHALLENGE_COMPLETE, SoundCategory.PLAYERS, 0.8f, 1f);
     }
 
