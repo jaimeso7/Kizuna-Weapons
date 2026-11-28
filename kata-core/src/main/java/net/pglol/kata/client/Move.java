@@ -44,7 +44,7 @@ public final class Move {
     /** Sneak held down while moving: the crouch run (quicker, costs breath). */
     public static boolean crouchRun;
     private static long sneakDownAt;
-    private static boolean sneakWas;
+    private static boolean sneakWas, sneakMoved;
 
     /**
      * Sneak: a tap crouches you (and another stands you up), a slow quiet crouch walk, the same speed
@@ -54,8 +54,18 @@ public final class Move {
     private static void crouch(MinecraftClient mc, ClientPlayerEntity p, boolean sprintHeld) {
         boolean key = mc.currentScreen == null && mc.options.sneakKey.isPressed();
         long now = System.nanoTime();
-        if (key && !sneakWas) sneakDownAt = now;
-        if (!key && sneakWas && now - sneakDownAt < 250_000_000L && p.isOnGround()) crouchOn = !crouchOn;
+        boolean movingNow = Math.abs(p.input.movementForward) + Math.abs(p.input.movementSideways) > 0.1f;
+        if (key && !sneakWas) {
+            sneakDownAt = now;
+            sneakMoved = false;
+        }
+        if (key && movingNow) sneakMoved = true;
+        if (!key && sneakWas) {
+            // Only a clean tap toggles the crouch (quick, standing, on the ground). Letting go of a hold
+            // always stands you up: a hold is a hold, never left switched on.
+            boolean tap = now - sneakDownAt < 200_000_000L && !sneakMoved && p.isOnGround();
+            crouchOn = tap && !crouchOn;
+        }
         sneakWas = key;
         if (sprintHeld || p.getAbilities().flying || p.isTouchingWater() || p.hasVehicle() || down(p)) crouchOn = false;
         boolean holding = key && now - sneakDownAt >= 250_000_000L;
