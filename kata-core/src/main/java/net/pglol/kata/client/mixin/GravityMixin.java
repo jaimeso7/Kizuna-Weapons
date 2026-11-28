@@ -21,6 +21,8 @@ public abstract class GravityMixin {
             return;
         }
         double vy = self.getVelocity().y;
-        if (Math.abs(vy) < 0.12) cir.setReturnValue(cir.getReturnValueD() * (0.55 + 0.45 * Math.abs(vy) / 0.12));
+        // The top floats a beat; coming down it pulls hard (a fighter drops, never drifts down).
+        if (Math.abs(vy) < 0.08) cir.setReturnValue(cir.getReturnValueD() * (0.7 + 0.3 * Math.abs(vy) / 0.08));
+        else if (vy < -0.08) cir.setReturnValue(cir.getReturnValueD() * 1.45);
     }
 }

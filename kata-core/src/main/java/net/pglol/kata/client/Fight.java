@@ -1076,7 +1076,7 @@ public final class Fight {
             } else if (!floated && p.getVelocity().y < 0.06) {
                 floated = true;
                 float left = cur.length() - secs(curStart);
-                hangUntil = Math.max(hangUntil, clock() + (long) (MathHelper.clamp(left * 0.9f, 0.25f, 0.75f) * 1e9));
+                hangUntil = Math.max(hangUntil, clock() + (long) (MathHelper.clamp(left * 0.5f, 0.12f, 0.32f) * 1e9)); // a beat at the top, not a slow drift
             }
         }
         if (lungeTicks <= 0) return;
@@ -2278,6 +2278,16 @@ public final class Fight {
         Bone leg = right ? Bone.RIGHT_LEG : Bone.LEFT_LEG, shin = right ? Bone.RIGHT_SHIN : Bone.LEFT_SHIN;
         Bone standShin = right ? Bone.LEFT_SHIN : Bone.RIGHT_SHIN;
         Vector3f hip = new Vector3f(right ? -1.9f : 1.9f, 12, 0);
+        // Kicks go out, not up: the line from the hip is kept low (a roundhouse rises a little, a front or
+        // side kick drives nearly level, a low kick goes down), and reaches out at least most of a leg.
+        if (!whirlwind(m) && Fighting.flip(m) == 0 && m.path() != Path.KNEE && m.from() != Fighting.From.AIR) aim = flatten(aim, hip, switch (m.path()) {
+            case ROUNDHOUSE -> 24f;
+            case FRONT_KICK -> 14f;
+            case SIDE_KICK -> 10f;
+            case BACK_KICK -> 8f;
+            case LOW_KICK -> -22f;
+            default -> 16f;
+        });
 
         // The body: hips turning into it, leaning back over the standing leg (forward for a back kick).
         float hips = m.turns() ? 0 : switch (m.path()) {
@@ -2625,6 +2635,24 @@ public final class Fight {
             }
             default -> { }
         }
+    }
+
+    /** The kick's aim (model space: y down, -z ahead) kept at most maxUp degrees above level from the hip, and out at least 8 pixels. */
+    private static Vector3f flatten(Vector3f aim, Vector3f hip, float maxUp) {
+        float dx = aim.x - hip.x, dz = aim.z - hip.z, up = hip.y - aim.y;
+        float h = (float) Math.sqrt(dx * dx + dz * dz);
+        if (h < 1e-3f) {
+            dx = 0;
+            dz = -1;
+            h = 1;
+        }
+        float nx = dx / h, nz = dz / h;
+        float hh = Math.max(h, 8f);
+        float el = (float) Math.toDegrees(Math.atan2(up, hh));
+        if (maxUp < 0) el = Math.min(el, maxUp); // a low kick: down at least that much
+        else el = Math.min(el, maxUp);
+        float nu = (float) Math.tan(Math.toRadians(el)) * hh;
+        return new Vector3f(hip.x + nx * hh, hip.y - nu, hip.z + nz * hh);
     }
 
     /** A Senpu-ryu move (it has its own way of moving: see apply and kick). */
