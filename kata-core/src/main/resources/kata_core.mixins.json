@@ -26,7 +26,8 @@
     "NametagMixin",
     "CrouchToggleMixin",
     "HurtTintMixin",
-    "HurtTiltMixin"
+    "HurtTiltMixin",
+    "GameMenuMixin"
   ],
   "injectors": {
     "defaultRequire": 1

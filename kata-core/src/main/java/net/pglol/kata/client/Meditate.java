@@ -27,7 +27,7 @@ public final class Meditate {
 
     /** The menu's open here (before the server has answered). */
     static boolean local;
-    private static float yaw0, camW;
+    private static float camW;
     private static long openedAt;
 
     static void heard(int entity, int state) {
@@ -45,7 +45,6 @@ public final class Meditate {
 
     static void open(PlayerEntity p) {
         local = true;
-        yaw0 = p.getYaw();
         openedAt = System.nanoTime();
         STATE.putIfAbsent(p.getId(), 1);
     }
@@ -109,32 +108,29 @@ public final class Meditate {
     }
 
     /**
-     * The camera while the menu's open: out in front of the fighter and to one side, looking past them so
-     * they sit on the left of the screen, drifting slowly round. Blended in from wherever the camera was.
+     * The camera while the menu's open: the shoulder camera, eased a little further out to its side and
+     * turned a touch that way, so the fighter (already off to one side) sits clear of the panels, with a
+     * slow breath of drift. Over the other shoulder, the other way.
      */
     static KataCam.Cam camera(KataCam.Cam was, float td, float dt) {
         MinecraftClient mc = MinecraftClient.getInstance();
-        camW = MathHelper.clamp(camW + (local ? dt / 0.7f : -dt / 0.4f), 0, 1);
+        camW = MathHelper.clamp(camW + (local ? dt / 0.6f : -dt / 0.35f), 0, 1);
         if (camW <= 0 || mc.player == null) return was;
         var p = mc.player;
-        float secs = (System.nanoTime() - openedAt) / 1e9f;
-        float orbit = yaw0 + 205 + 12 * MathHelper.sin(secs * 0.12f);
-        Vec3d chest = p.getLerpedPos(td).add(0, 0.95, 0);
-        Vec3d out = Vec3d.fromPolar(0, orbit);
-        Vec3d pos = chest.add(out.multiply(-3.1)).add(0, 0.35, 0);
-        // Looking at a spot to the camera's right of them, so they stand on the left third.
-        Vec3d look = chest.subtract(pos);
-        Vec3d right = new Vec3d(-look.z, 0, look.x).normalize();
-        Vec3d at = chest.add(right.multiply(-1.15)).add(0, -0.1, 0);
-        Vec3d d = at.subtract(pos);
-        float yaw = (float) Math.toDegrees(Math.atan2(-d.x, d.z));
-        float pitch = (float) -Math.toDegrees(Math.atan2(d.y, Math.hypot(d.x, d.z)));
-        float e = camW * camW * (3 - 2 * camW);
         if (was == null) {
             Vec3d eye = p.getCameraPosVec(td);
             was = new KataCam.Cam(eye.x, eye.y, eye.z, p.getYaw(td), p.getPitch(td));
         }
-        return new KataCam.Cam(MathHelper.lerp(e, was.x(), pos.x), MathHelper.lerp(e, was.y(), pos.y), MathHelper.lerp(e, was.z(), pos.z),
+        float e = camW * camW * (3 - 2 * camW);
+        float side = KataCam.shoulderSign();
+        float secs = (System.nanoTime() - openedAt) / 1e9f;
+        float yr = was.yaw() * MathHelper.RADIANS_PER_DEGREE;
+        Vec3d right = new Vec3d(-MathHelper.cos(yr), 0, -MathHelper.sin(yr));
+        Vec3d back = Vec3d.fromPolar(0, was.yaw()).multiply(-1);
+        Vec3d off = right.multiply(0.55 * side).add(back.multiply(0.3)).add(0, 0.08, 0);
+        float yaw = was.yaw() + side * (6 + 0.8f * MathHelper.sin(secs * 0.35f));
+        float pitch = was.pitch() + 2 + 0.5f * MathHelper.sin(secs * 0.27f);
+        return new KataCam.Cam(was.x() + off.x * e, was.y() + off.y * e, was.z() + off.z * e,
             MathHelper.lerpAngleDegrees(e, was.yaw(), yaw), MathHelper.lerp(e, was.pitch(), pitch));
     }
 }

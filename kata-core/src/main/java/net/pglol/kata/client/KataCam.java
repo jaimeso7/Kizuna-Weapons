@@ -56,6 +56,12 @@ public final class KataCam {
     }
 
     private static float sideNow = 1, sideWant = 1, weight;
+
+    /** Which side of the fighter the camera sits (1: over the right shoulder, so they're on the left of the screen). */
+    static float shoulderSign() {
+        float s = cfg.side * sideNow;
+        return s < 0 ? -1 : 1;
+    }
     private static Vec3d offset, offsetVel = Vec3d.ZERO, velNow;
     private static double aimDist;
     private static long lastFrame;
