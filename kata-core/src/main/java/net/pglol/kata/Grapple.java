@@ -1,0 +1,243 @@
+package net.pglol.kata;
+
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.minecraft.entity.LivingEntity;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.sound.SoundCategory;
+import net.minecraft.sound.SoundEvents;
+import net.minecraft.util.math.MathHelper;
+import net.minecraft.util.math.Vec3d;
+
+import java.util.HashMap;
+import java.util.Map;
+
+/**
+ * Grappling.
+ *
+ * The chokehold: grab someone close in front of you (G) and you've an arm round their neck, them held in
+ * front of you. They fight it: their grip (how much of it they're holding off) climbs with every click and
+ * your squeeze wears it down. Strike them in the side or the leg (left click) and it drops hard; dazed from
+ * a concussion they start weak. Clicked all the way up, they break out and you're left off balance. Or
+ * throw them off (right click): no harm done, only distance.
+ *
+ * Worn down under 40%, they can be taken (G): a drag. You've them by the head, the body limp and trailing;
+ * slam them down (left click, twice at most) or throw them where you look (right click, the angle is
+ * yours), until the drag's hold runs out (it drains, and faster for each slam).
+ *
+ * Holding someone, you move slowly; held, you go where you're held. The one holding is at the advantage,
+ * but every grip can be fought.
+ */
+public final class Grapple {
+    private Grapple() {}
+
+    public static final int CHOKE = 1, DRAG = 2;
+    public static final float SUBMIT = 0.4f;
+
+    static final class Hold {
+        final LivingEntity by, held;
+        int phase = CHOKE, since, slams, lastHit, lastStruggle;
+        float grip, drag = 1;
+
+        Hold(LivingEntity by, LivingEntity held, float grip, int now) {
+            this.by = by;
+            this.held = held;
+            this.grip = grip;
+            this.since = now;
+        }
+    }
+
+    /** By the one holding (entity id). */
+    private static final Map<Integer, Hold> HOLDS = new HashMap<>();
+
+    static Hold holding(LivingEntity e) {
+        return HOLDS.get(e.getId());
+    }
+
+    static Hold heldIn(LivingEntity e) {
+        for (Hold h : HOLDS.values()) if (h.held == e) return h;
+        return null;
+    }
+
+    public static boolean busy(LivingEntity e) {
+        return holding(e) != null || heldIn(e) != null;
+    }
+
+    /** G: grab whoever's in front (an entity id); holding, take them into a drag (worn down) or let go. */
+    static void clinch(ServerPlayerEntity p, int target) {
+        Hold h = holding(p);
+        int now = p.getServer().getTicks();
+        if (h != null) {
+            if (h.phase == CHOKE && h.grip < SUBMIT) {
+                h.phase = DRAG;
+                h.drag = 1;
+                h.since = now;
+                sound(h.held, SoundEvents.ENTITY_PLAYER_ATTACK_KNOCKBACK, 0.7f);
+                announce(h);
+            } else release(h, false);
+            return;
+        }
+        if (heldIn(p) != null || !(p.getWorld().getEntityById(target) instanceof LivingEntity t) || t == p || !t.isAlive()) return;
+        if (busy(t) || p.squaredDistanceTo(t) > 2.0 * 2.0 || Meditation.untouchable(t)) return;
+        if (t instanceof ServerPlayerEntity tp && (tp.isCreative() || tp.isSpectator())) return;
+        if (t instanceof Dummy d && d.down() > 0) return;
+        Vec3d face = Vec3d.fromPolar(0, p.getYaw()), to = t.getPos().subtract(p.getPos()).multiply(1, 0, 1);
+        if (to.lengthSquared() > 1e-4 && to.normalize().dotProduct(face) < 0.3) return; // in front of you
+        // From behind they're caught worse; dazed, worse still.
+        Vec3d theirs = Vec3d.fromPolar(0, t.getYaw());
+        boolean behind = theirs.dotProduct(face) > 0.3;
+        float grip = (behind ? 0.5f : 0.62f) * (Fighting.dazed(t) ? 0.6f : 1);
+        Hold h2 = new Hold(p, t, grip, now);
+        HOLDS.put(p.getId(), h2);
+        Meditation.combat(p);
+        Meditation.combat(t);
+        sound(t, SoundEvents.ITEM_ARMOR_EQUIP_LEATHER.value(), 1.0f);
+        announce(h2);
+    }
+
+    /** Left click holding: a strike to the side or leg (the grip drops); in a drag, a slam. */
+    static void hit(ServerPlayerEntity p, int part) {
+        Hold h = holding(p);
+        int now = p.getServer().getTicks();
+        if (h == null || now - h.lastHit < (h.phase == DRAG ? 12 : 7)) return;
+        h.lastHit = now;
+        if (h.phase == CHOKE) {
+            h.grip = Math.max(0, h.grip - 0.13f);
+            h.held.timeUntilRegen = 0;
+            h.held.damage(p.getDamageSources().playerAttack(p), part == 1 ? 1.2f : 1.5f);
+            Fighting.relayAround(h.held, KataNet.HIT, (part == 1 ? Fighting.Part.LEG : Fighting.Part.TORSO).ordinal() | Fighting.Path.HOOK.ordinal() << 2);
+            sound(h.held, SoundEvents.ENTITY_PLAYER_ATTACK_STRONG, 1.1f);
+        } else {
+            if (h.slams >= 2) return;
+            h.slams++;
+            h.drag -= 0.35f;
+            h.held.timeUntilRegen = 0;
+            h.held.damage(p.getDamageSources().playerAttack(p), 3.5f);
+            Fighting.relayAround(h.held, KataNet.HIT, Fighting.Part.TORSO.ordinal() | Fighting.Path.OVERHAND.ordinal() << 2 | 1 << 8 | 2 << 9);
+            if (h.held.getWorld() instanceof net.minecraft.server.world.ServerWorld sw)
+                sw.spawnParticles(net.minecraft.particle.ParticleTypes.POOF, h.held.getX(), h.held.getY() + 0.1, h.held.getZ(), 14, 0.4, 0.05, 0.4, 0.05);
+            sound(h.held, SoundEvents.ENTITY_GENERIC_EXPLODE.value(), 1.6f);
+        }
+        Fighting.relayAround(p, KataNet.CLINCH_HIT, h.phase);
+        send(h);
+        if (h.drag <= 0) release(h, false);
+    }
+
+    /** Right click holding: throw them. Out of a chokehold just away from you (no harm); out of a drag where you look. */
+    static void throwThem(ServerPlayerEntity p, int pitchDeg, int unused) {
+        Hold h = holding(p);
+        if (h == null) return;
+        Vec3d look = Vec3d.fromPolar(MathHelper.clamp(p.getPitch(), -60, 30), p.getYaw());
+        LivingEntity t = h.held;
+        boolean drag = h.phase == DRAG;
+        release(h, true);
+        if (drag) {
+            Vec3d v = look.multiply(1.05).add(0, 0.25, 0);
+            Fighting.knockdown(t, new Vec3d(v.x * 0.25, v.y, v.z * 0.25)); // limp, and flying
+            t.setVelocity(v);
+            t.velocityModified = true;
+            t.timeUntilRegen = 0;
+            t.damage(p.getDamageSources().playerAttack(p), 2f);
+        } else {
+            Vec3d away = new Vec3d(look.x, 0, look.z).normalize().multiply(0.7).add(0, 0.2, 0);
+            t.setVelocity(away);
+            t.velocityModified = true;
+        }
+        sound(t, SoundEvents.ENTITY_PLAYER_ATTACK_SWEEP, 0.8f);
+    }
+
+    /** The held one, clicking: fighting the grip. */
+    static void struggle(ServerPlayerEntity p) {
+        Hold h = heldIn(p);
+        int now = p.getServer().getTicks();
+        if (h == null || h.phase != CHOKE || now - h.lastStruggle < 2) return;
+        h.lastStruggle = now;
+        h.grip = Math.min(1, h.grip + (Fighting.dazed(p) ? 0.028f : 0.042f));
+        send(h);
+        if (h.grip >= 1) breakOut(h);
+    }
+
+    private static void breakOut(Hold h) {
+        LivingEntity by = h.by, t = h.held;
+        release(h, true);
+        Vec3d away = t.getPos().subtract(by.getPos()).multiply(1, 0, 1);
+        away = away.lengthSquared() > 1e-4 ? away.normalize() : Vec3d.fromPolar(0, by.getYaw());
+        t.setVelocity(away.multiply(0.45).add(0, 0.15, 0));
+        t.velocityModified = true;
+        Fighting.stagger(by, 22); // left off balance
+        sound(t, SoundEvents.ENTITY_PLAYER_ATTACK_KNOCKBACK, 1.3f);
+    }
+
+    static void release(Hold h, boolean quiet) {
+        HOLDS.remove(h.by.getId());
+        Fighting.relayAround(h.by, KataNet.HOLD, -1);
+        if (h.held instanceof ServerPlayerEntity sp && ServerPlayNetworking.canSend(sp, KataNet.FightOf.ID))
+            ServerPlayNetworking.send(sp, new KataNet.FightOf(h.by.getId(), KataNet.HOLD, -1));
+        if (!quiet && h.phase == DRAG) Fighting.knockdown(h.held, new Vec3d(0, 0.02, 0)); // let drop
+    }
+
+    private static void announce(Hold h) {
+        int a = h.held.getId() | h.phase << 28;
+        Fighting.relayAround(h.by, KataNet.HOLD, a);
+        if (h.held instanceof ServerPlayerEntity sp && ServerPlayNetworking.canSend(sp, KataNet.FightOf.ID))
+            ServerPlayNetworking.send(sp, new KataNet.FightOf(h.by.getId(), KataNet.HOLD, a));
+        send(h);
+    }
+
+    /** The grip bars, to the two in it. */
+    private static void send(Hold h) {
+        int v = Math.round(h.grip * 100) | Math.round(Math.max(0, h.drag) * 100) << 8 | h.phase << 16 | h.slams << 20;
+        for (LivingEntity e : new LivingEntity[] {h.by, h.held})
+            if (e instanceof ServerPlayerEntity sp && ServerPlayNetworking.canSend(sp, KataNet.FightOf.ID))
+                ServerPlayNetworking.send(sp, new KataNet.FightOf(h.by.getId(), KataNet.GRIP, v));
+    }
+
+    private static void sound(LivingEntity e, net.minecraft.sound.SoundEvent s, float pitch) {
+        e.getWorld().playSound(null, e.getX(), e.getY(), e.getZ(), s, SoundCategory.PLAYERS, 0.9f, pitch);
+    }
+
+    /** Every tick: the held one kept where they're held; the squeeze wears the grip; the drag runs down. */
+    static void tick(MinecraftServer server) {
+        if (HOLDS.isEmpty()) return;
+        int now = server.getTicks();
+        for (Hold h : new java.util.ArrayList<>(HOLDS.values())) {
+            LivingEntity by = h.by, t = h.held;
+            if (!by.isAlive() || !t.isAlive() || by.isRemoved() || t.isRemoved() || by.getWorld() != t.getWorld() || by.squaredDistanceTo(t) > 4 * 4) {
+                release(h, true);
+                continue;
+            }
+            Vec3d fwd = Vec3d.fromPolar(0, by.getYaw());
+            Vec3d spot = h.phase == CHOKE ? by.getPos().add(fwd.multiply(0.55)) : by.getPos().add(fwd.multiply(0.95)).add(0, 0.15, 0);
+            Vec3d v = spot.subtract(t.getPos()).multiply(0.5);
+            if (v.length() > 0.7) v = v.normalize().multiply(0.7);
+            t.setVelocity(v.x, h.phase == CHOKE ? Math.min(t.getVelocity().y, 0.05) : v.y, v.z);
+            t.velocityModified = true;
+            t.fallDistance = 0;
+            if (h.phase == CHOKE) {
+                t.setYaw(by.getYaw());
+                t.setHeadYaw(by.getYaw());
+                t.setBodyYaw(by.getYaw());
+                // The squeeze.
+                h.grip -= 0.0028f;
+                // A dummy fights it too.
+                if (t instanceof Dummy && now % 3 == 0) h.grip += 0.03f + t.getRandom().nextFloat() * 0.025f;
+                if (now % 40 == 0) {
+                    t.timeUntilRegen = 0;
+                    t.damage(t.getDamageSources().generic(), 0.5f);
+                }
+                h.grip = MathHelper.clamp(h.grip, 0, 1);
+                if (h.grip >= 1) {
+                    breakOut(h);
+                    continue;
+                }
+            } else {
+                h.drag -= 0.0045f;
+                if (h.drag <= 0) {
+                    release(h, false);
+                    continue;
+                }
+            }
+            if (now % 4 == 0) send(h);
+        }
+    }
+}

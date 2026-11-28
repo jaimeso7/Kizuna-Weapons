@@ -635,6 +635,7 @@ public class MeditationScreen extends Screen {
     private static final String[] ROWS = {"FRONT RIGHT", "FRONT LEFT", "BACK RIGHT", "BACK LEFT", "AIR"};
 
     private Fighting.Move hoverMove;
+    private long confirmAt;
 
     private void deck(DrawContext c, MinecraftClient mc, int x, int y, int w, int h, float a, float dt) {
         var st = Deck.style();
@@ -668,12 +669,18 @@ public class MeditationScreen extends Screen {
             c.fill(bx, by + 7, bx + (int) (bw * k), by + 9, Ui.alpha(bv[i] > 1.001f ? GOLD : bv[i] < 0.999f ? 0x8C857A : 0xF0E9DC, a));
         }
         // The rows of the deck: click a slot, then what goes in it.
-        int yy = y + 40, slotW = (listW - 6) / 4;
+        int yy = y + 40, lead = 18, slotW = (listW - lead - 6) / 4;
         for (int q = 0; q < Fighting.ROWS; q++) {
             float in = stagger(0.3f, q, 0.05f) * a;
-            Ui.text(c, textRenderer, ROWS[q], x, yy, 0.5f, Ui.alpha(SOFT, in));
+            // Which side of the stance diamond the row is thrown from (the air: the diamond, and up).
+            float dcx = x + 7, dcy = yy + 14;
+            if (q < 4) Ui.diamond(c, dcx, dcy, 6, q, -1, in);
+            else {
+                Ui.diamond(c, dcx, dcy + 1, 5, -1, -1, in * 0.6f);
+                Ui.tri(c, dcx, dcy - 9, dcx - 3, dcy - 5, dcx + 3, dcy - 5, Ui.alpha(GOLD, in));
+            }
             for (int i = 0; i < Fighting.SLOTS; i++) {
-                int bx = x + i * (slotW + 2), by = yy + 7;
+                int bx = x + lead + i * (slotW + 2), by = yy + 7;
                 int id = Deck.slot(q, i);
                 Fighting.Move m = Deck.move(id);
                 boolean heavy = i == Fighting.HEAVY_SLOT, sel = deckRow == q && deckSlot == i, on = over(bx, by, slotW, 15);
@@ -695,9 +702,14 @@ public class MeditationScreen extends Screen {
             }
             yy += 26;
         }
-        button(c, x, yy + 4, Math.min(listW, 150), "Starter deck", () -> {
-            Deck.reset();
-            deckRow = deckSlot = -1;
+        // The style's own deck, back: a second click to be sure.
+        boolean sure = confirmAt != 0 && since(confirmAt) < 3;
+        button(c, x, yy + 4, Math.min(listW, 150), sure ? "Click again to reset" : "Style Default", () -> {
+            if (confirmAt != 0 && since(confirmAt) < 3) {
+                Deck.reset();
+                deckRow = deckSlot = -1;
+                confirmAt = 0;
+            } else confirmAt = System.nanoTime();
         }, a, dt);
         // On the right: the move, playing; and what could go in the chosen slot.
         int dx = x + listW + 14, dw = w - listW - 14;

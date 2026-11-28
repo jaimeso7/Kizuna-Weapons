@@ -105,6 +105,7 @@ public final class KataCore implements ModInitializer {
         Kit.GEAR.identifier(); // the gear attachment is registered with the player's data
         ServerTickEvents.END_SERVER_TICK.register(Meditation::tick);
         ServerTickEvents.END_SERVER_TICK.register(Kit::tick);
+        ServerTickEvents.END_SERVER_TICK.register(Grapple::tick);
         net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents.JOIN.register((h, s, server) -> Kit.sync(h.getPlayer()));
         Awareness.register();
         net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents.JOIN.register((h, s, server) -> body(h.getPlayer()));

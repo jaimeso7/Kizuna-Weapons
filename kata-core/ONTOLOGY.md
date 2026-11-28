@@ -581,3 +581,15 @@ moves the body somewhere the physics wouldn't.
 - Budokan mat; PvP or vs a Dummy bot after 10 s alone. Shobu sanbon: yuko 1 (hand), waza-ari 2 (body kick), ippon 3 (head kick
   or a knockdown). Fouls: legs, back of head, after yame, jogai. Penalties chukoku → keikoku (+1) → hansoku-chui (+1) → hansoku.
   Ends at 3 points, KO, tap-out (/tapout or hold crouch still 3 s), DQ, leaving, or 3 minutes.
+
+## Grappling (`Grapple` server, `Grip` client)
+- G grabs (in front, within 2 blocks): CHOKE. The held one's grip (0..1) climbs with each left click (STRUGGLE), the squeeze
+  wears it down; the holder's left click strikes side/leg (-0.13 grip, a little damage); dazed (concussed) victims start weak.
+  Grip 1: they break out and the holder staggers. Right click: throw away (no harm).
+- Under 40% grip, G takes them into a DRAG: held by the head (posed limp), left click slams (twice), right click throws
+  where you look (ragdoll + flight); the drag's hold drains (faster per slam), then they drop.
+- KataNet: CLINCH, CLINCH_HIT, CLINCH_THROW, STRUGGLE (C2S); HOLD, GRIP, CLINCH_HIT (S2C).
+
+## Styles as bases
+- Style JSON "base": speed, power, sturdiness, stamina, agility. Client applies speed/stamina/agility for the local
+  player; the server multiplies damage by attacker power / target sturdiness (KataNet.STYLE tells it the style).

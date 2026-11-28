@@ -642,6 +642,14 @@ public final class Fighting {
         }
     }
 
+    /** Who's dazed from a concussion, until when (server tick). */
+    private static final Map<Integer, Integer> DAZED = new HashMap<>();
+
+    public static boolean dazed(LivingEntity e) {
+        Integer u = DAZED.get(e.getId());
+        return u != null && e.getServer() != null && e.getServer().getTicks() < u;
+    }
+
     /** Hit the ground from a smash: a burst of dust, a thud, knocked flat, then dazed a while. */
     private static void concuss(LivingEntity t) {
         var w = t.getWorld();
@@ -653,6 +661,7 @@ public final class Fighting {
         t.fallDistance = 0;
         knockdown(t, new Vec3d(0, 0.06, 0));
         int dazed = 60;
+        if (t.getServer() != null) DAZED.put(t.getId(), t.getServer().getTicks() + dazed + 30);
         flinch(t, dazed + 30);
         if (t instanceof Dummy d) d.stagger(dazed);
         relayAround(t, KataNet.CONCUSS, dazed);

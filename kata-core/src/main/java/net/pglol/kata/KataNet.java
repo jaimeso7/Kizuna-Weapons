@@ -112,6 +112,10 @@ public final class KataNet {
     public static final int GUARD = 0, STRIKE = 1, STANCE = 2, GUARD_HIT = 3, GUARD_BROKEN = 4, WINDUP = 5, STAGGER = 6, PARRY = 7, KNOCKDOWN = 8, DUMMY_REST = 9, DUMMY_AT = 10, HIT = 11, BLOCKED = 12, DODGE = 13, POISE = 14, FLINCH = 15, PARRIED = 16, EVADED = 17, CHARGE = 18, AIR_HIT = 19, CONCUSS = 20, DEBUG = 21, TETHER = 22, WHIFFED = 23, SMASH_LAND = 24, INJURY = 25, AWARE = 26;
     /** The meditation menu (MEDITATE: 0 off, 1 settling, 2 untouchable), F pickups, kit actions (see Kit), a grab shown. */
     public static final int MEDITATE = 40, PICKUP = 41, KIT = 42, GRAB = 43, STYLE = 44;
+    /** Grappling (see Grapple): CLINCH asks to grab (and, holding, to drag or let go); CLINCH_HIT a strike to the side or leg,
+     *  or in a drag a slam; CLINCH_THROW a throw; STRUGGLE the held one fighting it. Back out: HOLD (who holds whom: a = the
+     *  held one's id, or -1; with the phase in the top bits) and GRIP (grip %, drag left %). */
+    public static final int CLINCH = 45, CLINCH_HIT = 46, CLINCH_THROW = 47, STRUGGLE = 48, HOLD = 49, GRIP = 50;
 
     /** Act mode meaning "crouched to catch a landing" (for the server's fall damage; not shown). */
     public static final int BRACE = 31;
@@ -150,6 +154,10 @@ public final class KataNet {
                 case DUMMY_AT -> Fighting.dummyRest(p, payload.a(), payload.b(), false);
                 case MEDITATE -> Meditation.request(p, payload.a() != 0);
                 case STYLE -> Fighting.styleChosen(p, payload.a());
+                case CLINCH -> Grapple.clinch(p, payload.a());
+                case CLINCH_HIT -> Grapple.hit(p, payload.a());
+                case CLINCH_THROW -> Grapple.throwThem(p, payload.a(), payload.b());
+                case STRUGGLE -> Grapple.struggle(p);
                 case PICKUP -> Kit.pickup(p, payload.a());
                 case KIT -> Kit.handle(p, payload.a(), payload.b());
                 default -> { }

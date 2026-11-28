@@ -64,7 +64,7 @@ public class Dummy extends PathAwareEntity {
     private int stuck, string, airCooldown, dodgeAt = -1, dodgeDir;
     /** The lunge behind its strike: how far it still carries it in, over how many ticks. */
     private double lungeLeft;
-    private int retreatUntil, circle = 1;
+    private int retreatUntil, circle = 1, reelUntil;
     private int lungeTicks;
     private boolean secondJump;
 
@@ -267,6 +267,9 @@ public class Dummy extends PathAwareEntity {
     }
 
     void flinch(int ticks) {
+        // Reeling: it goes where the hit sent it (its own feet don't cancel the push), a player's way.
+        reelUntil = age + Math.min(ticks, 10);
+        lungeTicks = 0;
         cancelSwing();
         cooldown = Math.max(cooldown, ticks);
         string = 0;
@@ -369,6 +372,10 @@ public class Dummy extends PathAwareEntity {
     private void fight(LivingEntity foe) {
         double d = Math.sqrt(squaredDistanceTo(foe));
         face(foe);
+        if (age < reelUntil || Grapple.busy(this)) {
+            getNavigation().stop(); // reeling, or caught in a hold: it goes where it's sent
+            return;
+        }
         Intent intent = decide(foe, d);
         switch (intent) {
             case CLOSE -> close(foe, d);

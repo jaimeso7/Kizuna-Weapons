@@ -8,5 +8,6 @@
   "key.kata_core.deck": "Combat deck",
   "item.kata_core.bandage": "Bandage",
   "key.kata_core.interact": "Interact / pick up",
-  "key.kata_core.draw": "Draw / sheathe"
+  "key.kata_core.draw": "Draw / sheathe",
+  "key.kata_core.grab": "Grab / drag / let go"
 }

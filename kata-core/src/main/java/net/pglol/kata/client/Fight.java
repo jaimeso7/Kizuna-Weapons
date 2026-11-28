@@ -683,7 +683,7 @@ public final class Fight {
         if (dodgeQueued != 0 && secs(dodgeQueued) < 0.25f && cur == null && !charging && !recovering() && !flinching()) dodge(p);
         else if (dodgeQueued != 0 && secs(dodgeQueued) >= 0.25f) dodgeQueued = 0;
         dodgeStep(p);
-        guard = free && !net.pglol.kata.client.Move.winded() && mc.options.useKey.isPressed() && cur == null && !charging && !staggered() && !recovering() && clock() > brokenUntil;
+        guard = free && !Grip.involved() && !net.pglol.kata.client.Move.winded() && mc.options.useKey.isPressed() && cur == null && !charging && !staggered() && !recovering() && clock() > brokenUntil;
         if (guard && target < 0) target = pick(p, 8, 50); // raising a guard locks onto whoever's in front
         // Pressing left or right while guarding turns the guard to that side (it stops swinging strikes
         // from there); raised while pressing one, it's a parry towards that side.
@@ -899,6 +899,7 @@ public final class Fight {
         if (p == null) return false;
         if (limp(p)) return true; // a limp body throws nothing (and doesn't swing either)
         if (!fists(p)) return false;
+        if (Grip.click(p)) return true; // in a hold, the click is the hold's
         // Coming out of a dodge: not lost, it goes the moment you can.
         if (recovering() && !guard) {
             pendingLight = true;
@@ -1612,6 +1613,10 @@ public final class Fight {
     private static final Map<Integer, Long> CHARGES = new HashMap<>(), HANGS = new HashMap<>(), CONCUSSED = new HashMap<>();
 
     static void remote(int entity, int kind, int a) {
+        if (kind == KataNet.HOLD || kind == KataNet.GRIP || kind == KataNet.CLINCH_HIT) {
+            Grip.heard(entity, kind, a);
+            return;
+        }
         if (kind == KataNet.MEDITATE) {
             Meditate.heard(entity, a);
             return;
@@ -2821,6 +2826,11 @@ public final class Fight {
      * up. Flip: a whole turn about the waist whichever way it was thrown, tucked tight, opening to land.
      */
     /** Turn the whole body by `deg` about a flat model axis, about the waist (not the feet). */
+    /** The body tipped about the waist (for other layers: a grapple's drag). */
+    static void tip(Pose out, Vector3f axis, float deg) {
+        tipAboutWaist(out, axis, deg);
+    }
+
     private static void tipAboutWaist(Pose out, Vector3f axis, float deg) {
         if (axis.lengthSquared() < 1e-6f) return;
         org.joml.Quaternionf tip = new org.joml.Quaternionf().rotationAxis((float) Math.toRadians(deg), new Vector3f(axis).normalize());
@@ -3211,6 +3221,8 @@ public final class Fight {
         if (concussed(p)) s *= 0.55f;
         // Reeling from a hit: rooted where you stand for its moment, so the next one in the string finds you.
         if (flinching()) s *= 0.35f;
+        if (Grip.holding()) s *= 0.45f; // carrying someone
+        if (Grip.held()) s = 0; // held: you go where you're taken
         return s;
     }
 
