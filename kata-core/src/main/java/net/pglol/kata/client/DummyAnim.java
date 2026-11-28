@@ -235,7 +235,10 @@ public final class DummyAnim {
         boolean right = Fighting.rightLimb(m, Fighting.TR, hit);
         float out_ = right ? -1 : 1, sign = right ? -1 : 1;
         // The striking limb glows as it comes (the same as a player's).
-        float glowK = u < c ? -0.4f * (1 - u / c) + (u / c) : k;
+        // The wind-up, plain to read: the limb drawn back and the body coiled away before it goes, lit up
+        // from the start.
+        float cock = u < c ? MathHelper.sin(MathHelper.PI * Math.min(1, u / (c * 0.6f))) * (1 - u / c * 0.7f) : 0;
+        float glowK = u < c ? 0.35f + 0.65f * (u / c) : k;
         StrikeGlow.set(d.getId(), m.leg() ? (right ? StrikeGlow.RIGHT_LEG : StrikeGlow.LEFT_LEG) : (right ? StrikeGlow.RIGHT_ARM : StrikeGlow.LEFT_ARM), m.heavy(), glowK, 0, 1);
         Vec3d pos = d.getLerpedPos(td);
         MinecraftClient mc = MinecraftClient.getInstance();
@@ -259,6 +262,20 @@ public final class DummyAnim {
         }
         if (aimW == null) aimW = d.getEyePos().add(Vec3d.fromPolar(0, by).multiply(1.0)).add(0, m.leg() ? -0.75 : -0.2, 0);
         Vector3f aim = Animator.toModel(aimW, pos, by);
+        if (cock > 0) {
+            out.set(Bone.CHEST, Pose.YAW, out.get(Bone.CHEST, Pose.YAW) - sign * 22 * cock);
+            out.set(Bone.ROOT, Pose.YAW, out.get(Bone.ROOT, Pose.YAW) - sign * 10 * cock);
+            if (m.leg()) {
+                out.set(Bone.CHEST, Pose.PITCH, out.get(Bone.CHEST, Pose.PITCH) - 10 * cock);
+                Bone lg = right ? Bone.RIGHT_LEG : Bone.LEFT_LEG, sh = right ? Bone.RIGHT_SHIN : Bone.LEFT_SHIN;
+                out.set(lg, Pose.PITCH, out.get(lg, Pose.PITCH) - 40 * cock);
+                out.set(sh, Pose.PITCH, out.get(sh, Pose.PITCH) + 60 * cock);
+            } else {
+                Bone ar = right ? Bone.RIGHT_ARM : Bone.LEFT_ARM, fa = right ? Bone.RIGHT_FOREARM : Bone.LEFT_FOREARM;
+                out.set(ar, Pose.PITCH, out.get(ar, Pose.PITCH) + 28 * cock);
+                out.set(fa, Pose.PITCH, out.get(fa, Pose.PITCH) + 30 * cock);
+            }
+        }
         if (m.leg()) {
             Bone leg = right ? Bone.RIGHT_LEG : Bone.LEFT_LEG, shin = right ? Bone.RIGHT_SHIN : Bone.LEFT_SHIN;
             Vector3f hip = new Vector3f(right ? -1.9f : 1.9f, 12, 0);

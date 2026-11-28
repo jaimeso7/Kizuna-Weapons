@@ -137,6 +137,33 @@ public final class Fighting {
         return m == null ? 0 : FLIP.getOrDefault(m.id(), 0);
     }
 
+    /**
+     * How far this move carries the body in behind it, against an ordinary strike (1): long lines and
+     * flying kicks reach in a long way, tight close-range strikes (hooks, uppercuts, elbows, knees) barely
+     * travel; spins carry a little extra. Also how hard it turns you onto them.
+     */
+    public static float lungeScale(Move m) {
+        float k = switch (m.path()) {
+            case STRAIGHT, PALM -> 1.05f;
+            case HOOK -> 0.7f;
+            case UPPER -> 0.6f;
+            case OVERHAND -> 0.95f;
+            case BACKFIST -> 0.85f;
+            case ELBOW -> 0.55f;
+            case SUPERMAN -> 1.7f;
+            case FRONT_KICK -> 1.1f;
+            case ROUNDHOUSE -> 1.0f;
+            case SIDE_KICK -> 1.35f;
+            case BACK_KICK -> 1.15f;
+            case LOW_KICK -> 0.75f;
+            case KNEE -> 0.85f;
+            case DROPKICK -> 1.55f;
+        };
+        if (m.turns()) k *= 1.2f;
+        if (hop(m) > 0) k *= 1.15f;
+        return k;
+    }
+
     /** How hard this move springs you off the ground (0: it doesn't). */
     public static float hop(Move m) {
         return m == null ? 0 : HOP.getOrDefault(m.id(), 0f);
@@ -416,7 +443,7 @@ public final class Fighting {
             // and the strike's path.
             relayAround(victim, KataNet.BLOCKED, (side > 0 ? 1 : 0) | (striking != null ? (striking.path().ordinal() + 1) << 1 : 0));
             if (victim instanceof Dummy d) d.blocked(side);
-            shove(victim, new Vec3d(-to.x / len, 0, -to.z / len), 0.05 + amount * 0.008); // the guard gives a little
+            shove(victim, new Vec3d(-to.x / len, 0, -to.z / len), 0.1 + amount * 0.012); // the guard gives ground
             refusal = 10;
             if (halfIn) {
                 chip = true;
@@ -1083,7 +1110,7 @@ public final class Fighting {
             // back across the ground once the hit-stop lets go, harder the longer it was held. Only
             // knockdowns send anyone flying.
             Vec3d flat = new Vec3d(look.x, 0, look.z);
-            double k = m.heavy() ? 0.45 + 0.6 * power : 0.06;
+            double k = m.heavy() ? 0.45 + 0.6 * power : 0.14; // a light: a step back, still in range
             float lift = m.lift() > 0 ? m.lift() * (m.heavy() ? 0.6f + 0.6f * power : 1) : 0;
             afterStop(t, stop, () -> {
                 if (flat.lengthSquared() > 1e-4) shove(t, flat.normalize(), sh * k);

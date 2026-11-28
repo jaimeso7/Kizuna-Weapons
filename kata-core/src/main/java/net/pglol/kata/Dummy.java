@@ -64,6 +64,7 @@ public class Dummy extends PathAwareEntity {
     private int stuck, string, airCooldown, dodgeAt = -1, dodgeDir;
     /** The lunge behind its strike: how far it still carries it in, over how many ticks. */
     private double lungeLeft;
+    private int retreatUntil, circle = 1;
     private int lungeTicks;
     private boolean secondJump;
 
@@ -388,8 +389,9 @@ public class Dummy extends PathAwareEntity {
         if (guarding()) return Intent.GUARD;
         boolean theyreUp = !foe.isOnGround() && foe.getY() - getY() > 0.8;
         if (!isOnGround() || (theyreUp && d < 4.5 && airCooldown <= 0)) return Intent.AERIAL;
+        if (age < retreatUntil && d < 2.6) return Intent.SPACE; // giving ground after its string
         if (d > 1.7) return d < 2.3 && cooldown <= 1 ? Intent.ATTACK : Intent.CLOSE;
-        if (d < 1.0) return Intent.SPACE;
+        if (d < 1.2) return Intent.SPACE;
         return Intent.ATTACK;
     }
 
@@ -420,9 +422,20 @@ public class Dummy extends PathAwareEntity {
     private void space(LivingEntity foe, double d) {
         getNavigation().stop();
         stuck = 0;
-        if (d < 1.0 && swing == null) {
-            Vec3d away = getPos().subtract(foe.getPos()).multiply(1, 0, 1).normalize().multiply(0.06);
-            addVelocity(away.x, 0, away.z);
+        if (swing == null && isOnGround()) {
+            Vec3d away = getPos().subtract(foe.getPos()).multiply(1, 0, 1);
+            away = away.lengthSquared() > 1e-4 ? away.normalize() : Vec3d.fromPolar(0, getYaw() + 180);
+            Vec3d side = new Vec3d(-away.z, 0, away.x).multiply(circle);
+            Vec3d v = getVelocity();
+            if (d < 1.2) {
+                // Chest to chest: out of it, firmly.
+                setVelocity(v.x * 0.5 + away.x * 0.16, v.y, v.z * 0.5 + away.z * 0.16);
+                velocityModified = true;
+            } else if (age < retreatUntil && d < 2.6) {
+                // Giving ground: back off and round, light on its feet.
+                setVelocity(v.x * 0.6 + away.x * 0.09 + side.x * 0.05, v.y, v.z * 0.6 + away.z * 0.09 + side.z * 0.05);
+                velocityModified = true;
+            }
         }
         cooldown--;
     }
@@ -443,7 +456,7 @@ public class Dummy extends PathAwareEntity {
         // The lunge: carried in behind the strike through its startup, to just in front of them (never
         // into them), as a player's strike carries the player.
         if (!air && isOnGround()) {
-            double stop = m.leg() ? 1.45 : 1.15, max = m.heavy() ? 1.6 : 0.9;
+            double stop = m.leg() ? 1.45 : 1.15, max = (m.heavy() ? 1.6 : 0.9) * Fighting.lungeScale(m);
             lungeLeft = MathHelper.clamp(d - stop, 0, max);
             lungeTicks = Math.max(2, Math.round(m.contactOf(0) * 20 * 0.7f));
         }
@@ -454,6 +467,17 @@ public class Dummy extends PathAwareEntity {
         string--;
         // The next strike of the string right after this one; a breather after the last.
         cooldown = Math.round(m.length() * 20) + (string > 0 ? 1 : 6 + random.nextInt(12));
+        // The string done: it gives ground for a moment (in, out, and in again, like a fight has).
+        if (string <= 0) {
+            retreatUntil = age + Math.round(m.length() * 20) + 8 + random.nextInt(14);
+            circle = random.nextBoolean() ? 1 : -1;
+        }
+    }
+
+    /** Not before then: it holds off (a referee's hajime, a breather). */
+    public void rest(int ticks) {
+        cooldown = Math.max(cooldown, ticks);
+        retreatUntil = Math.max(retreatUntil, age + ticks / 2);
     }
 
     /**

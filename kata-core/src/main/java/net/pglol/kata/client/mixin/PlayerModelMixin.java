@@ -43,6 +43,13 @@ public abstract class PlayerModelMixin {
         Pose p = Rig.current;
         if (p == null || !(entity instanceof net.minecraft.entity.player.PlayerEntity || entity instanceof net.pglol.kata.Dummy)) return;
         BipedEntityModel<?> m = (BipedEntityModel<?>) (Object) this;
+        if (!p.gait && entity instanceof net.pglol.kata.Dummy d && (d.fighting() || d.move() >= 0 || d.guarding())) {
+            // A dummy squared up: its guard stays still as it walks (Minecraft's arm swing would hide its
+            // wind-ups in the bobbing).
+            float c = net.minecraft.util.math.MathHelper.cos(limbAngle * 0.6662f);
+            m.rightArm.pitch -= -c * limbDistance;
+            m.leftArm.pitch -= c * limbDistance;
+        }
         if (p.gait) {
             // Our walk cycle replaces Minecraft's stick-leg swing (everything else it does stays).
             float c = net.minecraft.util.math.MathHelper.cos(limbAngle * 0.6662f);

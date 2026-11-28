@@ -61,7 +61,7 @@ public final class Tournament {
     static final int CX = Town.lx(1) + 43, CZ = Town.lz(2) + 43, G = Town.G;
     /** The mat, inclusive blocks (the red-bordered blue square inside the wooden rim). */
     static final int X0 = CX - 6, X1 = CX + 5, Z0 = CZ - 6, Z1 = CZ + 5;
-    static final Vec3d AKA_MARK = new Vec3d(CX - 2.5, G + 1, CZ), AO_MARK = new Vec3d(CX + 2.5, G + 1, CZ);
+    static final Vec3d AKA_MARK = new Vec3d(CX - 3, G + 1, CZ), AO_MARK = new Vec3d(CX + 3, G + 1, CZ);
     static final int BOUT_TICKS = 3 * 60 * 20, WAIT_TICKS = 200;
 
     enum Phase { IDLE, WAITING, READY, FIGHT, BREAK, DONE }
@@ -197,6 +197,8 @@ public final class Tournament {
                 if (now >= until) {
                     boolean first = aka.score + ao.score + aka.fouls + ao.fouls == 0 && phase == Phase.READY;
                     phase = Phase.FIGHT;
+                    // The bot doesn't fly out on the call: it squares up and reads them first.
+                    for (Fighter f : new Fighter[] {aka, ao}) if (f.bot && f.e instanceof Dummy d) d.rest(28 + w.getRandom().nextInt(16));
                     if (first) call(w, "勝負始め", "SHOBU SANBON HAJIME", "First to three points", 0, false);
                     else call(w, "続けて始め", "TSUZUKETE HAJIME", "Carry on", 0, false);
                 }
@@ -211,7 +213,7 @@ public final class Tournament {
                     return;
                 }
                 for (Fighter f : new Fighter[] {aka, ao}) {
-                    if (f.bot && f.e instanceof Dummy d && now % 20 == 0) d.engage(other(f).e, 40);
+                    if (f.bot && f.e instanceof Dummy d && now % 10 == 0) d.engage(other(f).e, 40);
                     // Jogai: off the mat (once they've come down off it).
                     if (!onMat(f.e) && (f.e.isOnGround() || f.e.getY() < G + 0.9)) {
                         foul(w, f, "Jogai", "out of the mat");

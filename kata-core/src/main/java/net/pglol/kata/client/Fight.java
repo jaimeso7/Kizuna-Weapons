@@ -609,6 +609,7 @@ public final class Fight {
         landRoll(p);
         dashTick(p);
         lungeTick(p);
+        separate(p);
         // Held in a hit-stop: you don't drift on through it.
         if (frozen(p) && p.isOnGround()) {
             Vec3d v = p.getVelocity();
@@ -1013,8 +1014,9 @@ public final class Fight {
         Entity tg = targetEntity(MinecraftClient.getInstance());
         if (tg == null) tg = lungeTarget(p);
         Vec3d f = Vec3d.fromPolar(0, p.getYaw());
-        double max = m.heavy() ? 1.0 + 0.9 * curPower : m.leg() ? 0.95 : 0.9;
+        double max = (m.heavy() ? 1.0 + 0.9 * curPower : m.leg() ? 0.95 : 0.9) * Fighting.lungeScale(m);
         if (Fighting.hop(m) > 0) max += 0.5; // a flying kick covers ground
+        lungeTurn = Math.min(1.4f, Fighting.lungeScale(m));
         double stop = m.leg() ? 1.45 : 1.15; // centre to centre where the limb lands at full extension
         if (tg != null) {
             Vec3d to = tg.getPos().subtract(p.getPos()).multiply(1, 0, 1);
@@ -1033,6 +1035,7 @@ public final class Fight {
     }
 
     private static int lungeTotal;
+    private static float lungeTurn = 1;
 
     /** Who a strike throws you at with nobody locked: the nearest in a wide cone ahead, a little out of reach too. */
     private static Entity lungeTarget(ClientPlayerEntity p) {
@@ -1079,7 +1082,7 @@ public final class Fight {
                     float want = (float) Math.toDegrees(Math.atan2(-to.x, to.z));
                     float diff = MathHelper.wrapDegrees(want - p.getYaw());
                     if (Math.abs(diff) < 75) {
-                        float turn = MathHelper.clamp(diff * 0.55f, -18, 18);
+                        float turn = MathHelper.clamp(diff * 0.55f * lungeTurn, -18 * lungeTurn, 18 * lungeTurn);
                         p.setYaw(p.getYaw() + turn);
                         p.setBodyYaw(p.getYaw());
                     }
@@ -1108,6 +1111,27 @@ public final class Fight {
     /** Just sprung off: the game may still call you on the ground for the tick you left it. */
     private static boolean floatJustStarted(ClientPlayerEntity p) {
         return cur != null && secs(curStart) < 0.12f;
+    }
+
+    /**
+     * Bodies don't press into each other: closer than a shoulder's width to another fighter (a player, a
+     * dummy) and you're eased back out, so a fight keeps a little room to move in and out of.
+     */
+    private static void separate(ClientPlayerEntity p) {
+        if (!p.isOnGround() || Parkour.view(p).mode() != Parkour.Mode.NONE || p.getWorld() == null) return;
+        double room = 0.9;
+        Vec3d push = Vec3d.ZERO;
+        for (Entity e : p.getWorld().getOtherEntities(p, p.getBoundingBox().expand(1.2))) {
+            if (!(e instanceof LivingEntity l) || !l.isAlive() || e instanceof ArmorStandEntity || e.isSpectator()) continue;
+            if (!(e instanceof PlayerEntity || e instanceof net.pglol.kata.Dummy)) continue;
+            if (Math.abs(e.getY() - p.getY()) > 1.2) continue;
+            Vec3d away = p.getPos().subtract(e.getPos()).multiply(1, 0, 1);
+            double d = away.length();
+            if (d >= room) continue;
+            away = d > 1e-3 ? away.multiply(1 / d) : Vec3d.fromPolar(0, p.getYaw() + 180);
+            push = push.add(away.multiply((room - d) * 0.35));
+        }
+        if (push.lengthSquared() > 1e-6) p.addVelocity(push.x, 0, push.z);
     }
 
     /** The lunge stops dead the moment the strike connects. */
