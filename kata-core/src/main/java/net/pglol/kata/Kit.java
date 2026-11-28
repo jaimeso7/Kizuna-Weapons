@@ -52,6 +52,9 @@ public final class Kit {
         .initializer(() -> empty())
         .buildAndRegister(Identifier.of(KataCore.ID, "gear"));
 
+    /** Pack slots everyone starts with, the most it can grow to, and where its slots start in the numbering. */
+    public static final int PACK_START = 18, PACK_MAX = 108, PACK_BASE = 100;
+
     /** The pack: storage past the vanilla inventory (slots 100 and up in the kit's numbering), and how big it is. */
     public static final AttachmentType<List<ItemStack>> PACK = AttachmentRegistry.<List<ItemStack>>builder()
         .persistent(ItemStack.OPTIONAL_CODEC.listOf())
@@ -63,8 +66,6 @@ public final class Kit {
         .copyOnDeath()
         .initializer(() -> PACK_START)
         .buildAndRegister(Identifier.of(KataCore.ID, "pack_size"));
-    /** Pack slots everyone starts with, the most it can grow to, and where its slots start in the numbering. */
-    public static final int PACK_START = 18, PACK_MAX = 108, PACK_BASE = 100;
 
     public static int packSize(ServerPlayerEntity p) {
         return Math.max(0, Math.min(PACK_MAX, p.getAttachedOrCreate(PACK_SIZE)));
