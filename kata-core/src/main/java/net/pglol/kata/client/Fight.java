@@ -608,6 +608,18 @@ public final class Fight {
         jumpWas = jumpNow;
         landRoll(p);
         dashTick(p);
+        if (pendingHopMove != null) {
+            if (cur != pendingHopMove) pendingHopMove = null; // became the heavy (or something else): no hop
+            else if (!pressing) {
+                Vec3d v = p.getVelocity();
+                float hop = pendingHop * (Fighting.flip(cur) == 2 ? 0.72f : 1);
+                p.setVelocity(v.x, hop, v.z);
+                p.setOnGround(false);
+                hopping = true;
+                floated = false;
+                pendingHopMove = null;
+            }
+        }
         lungeTick(p);
         separate(p);
         // Held in a hit-stop: you don't drift on through it.
@@ -995,7 +1007,12 @@ public final class Fight {
             startLunge(p, m);
             // A flying kick: up off the floor with it (it floats at the top, see lungeTick).
             float hop = Fighting.hop(m);
-            if (hop > 0) {
+            if (hop > 0 && !m.heavy() && pressing) {
+                // Thrown on the press: it only leaves the ground once the press is plainly a light (let go),
+                // so a hold that turns into a heavy charges on the ground, not mid-hop.
+                pendingHop = hop;
+                pendingHopMove = m;
+            } else if (hop > 0) {
                 Vec3d v = p.getVelocity();
                 if (Fighting.flip(m) == 2) hop *= 0.72f; // over forwards: just enough to turn over, then down on them
                 p.setVelocity(v.x, hop * (m.heavy() ? 0.85f + 0.15f * curPower : 1), v.z);
@@ -1015,6 +1032,9 @@ public final class Fight {
     private static int lungeAt = -1;
     /** In a flying kick (sprung off the floor by it), and whether it has reached the float at its top yet. */
     private static boolean hopping, floated;
+    /** A light's hop waiting for its press to be let go (see begin). */
+    private static float pendingHop;
+    private static Move pendingHopMove;
 
     /**
      * A strike drives you forward through its startup (Absolver's skating): half a block to a block and a
