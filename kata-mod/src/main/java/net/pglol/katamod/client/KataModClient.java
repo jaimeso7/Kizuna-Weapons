@@ -14,6 +14,8 @@ public final class KataModClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         lockerKey = KeyBindingHelper.registerKeyBinding(new KeyBinding("key.kata.locker", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_M, "category.kata"));
+        net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.registerGlobalReceiver(net.pglol.katamod.BoutNet.Bout.ID, (payload, ctx) -> BoutHud.heard(payload));
+        net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback.EVENT.register((c, tick) -> BoutHud.render(c));
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
             while (lockerKey.wasPressed()) if (mc.currentScreen == null && mc.player != null) mc.setScreen(new LockerScreen());
         });
