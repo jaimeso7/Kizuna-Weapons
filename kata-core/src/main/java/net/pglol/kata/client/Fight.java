@@ -789,7 +789,9 @@ public final class Fight {
                 // Drawn (third person): it lands on a touch, or misses once the extension is over.
                 // First person: at contact, along its line.
                 if (early >= 0 || (drawn ? s > late : s >= c)) {
-                    int hit = early >= 0 ? early : drawn ? -1 : struck(mc, p);
+                    // Nothing touched by the drawn limb (a bent one, a hook or a knee, doesn't reach its full line): it
+                    // still lands on whoever is right there along its line, in reach.
+                    int hit = early >= 0 ? early : drawn ? lineStruck(mc, p) : struck(mc, p);
                     boolean right = Fighting.rightLimb(cur, curStance, nextHit);
                     int packed = Fighting.id(cur) | (right ? 1 << 8 : 0) | (Math.round(curPower * 100) << 9) | (lastPart.ordinal() << 16);
                     send(KataNet.STRIKE, packed, hit);
@@ -910,7 +912,7 @@ public final class Fight {
             // Pressed during a strike: the next in the chain follows straight on (not across ground and air).
             // (A flying kick is the exception: it carries straight on into the air row, an aerial assault.)
             // Any press during it is kept (never dropped for being early).
-            if ((cur.from() == Fighting.From.AIR) == airborne(p) || hopping) pendingLight = true;
+            if ((cur.from() == Fighting.From.AIR) == airborne(p) || (hopping && Fighting.flip(cur) != 2)) pendingLight = true;
             return;
         }
         if (clock() < readyAt) {
@@ -987,6 +989,7 @@ public final class Fight {
             float hop = Fighting.hop(m);
             if (hop > 0) {
                 Vec3d v = p.getVelocity();
+                if (Fighting.flip(m) == 2) hop *= 0.72f; // over forwards: just enough to turn over, then down on them
                 p.setVelocity(v.x, hop * (m.heavy() ? 0.85f + 0.15f * curPower : 1), v.z);
                 p.setOnGround(false);
                 hopping = true;
@@ -1058,7 +1061,11 @@ public final class Fight {
         // A flying kick: up off the floor, then it hangs at the top (nearly weightless) through the kick.
         if (hopping) {
             if (cur == null || p.isOnGround() && !floatJustStarted(p)) hopping = false;
-            else if (!floated && p.getVelocity().y < 0.06) {
+            else if (Fighting.flip(cur) == 2) {
+                // The somersault heel: no hanging at the top; the heel drives down on them.
+                floated = true;
+                if (secs(curStart) >= cur.contact() * 0.8f && p.getVelocity().y > -0.5) p.setVelocity(p.getVelocity().x, -0.5, p.getVelocity().z);
+            } else if (!floated && p.getVelocity().y < 0.06) {
                 floated = true;
                 float left = cur.length() - secs(curStart);
                 hangUntil = Math.max(hangUntil, clock() + (long) (MathHelper.clamp(left * 0.9f, 0.25f, 0.75f) * 1e9));
@@ -1351,7 +1358,11 @@ public final class Fight {
             lastPart = c.hit().part();
             return c.entity().getId();
         }
-        // First person (your body isn't drawn, so there's no limb to follow): along the strike's line.
+        return lineStruck(mc, p);
+    }
+
+    /** Along the strike's line: from the shoulder (the hip for a kick) to the one it's at, in reach. -1 for a miss. */
+    private static int lineStruck(MinecraftClient mc, ClientPlayerEntity p) {
         Entity t = targetEntity(mc);
         if (t == null) t = softTarget(p, cur);
         if (t == null && mc.targetedEntity instanceof LivingEntity c) t = c;
@@ -2066,7 +2077,7 @@ public final class Fight {
         int hit = m.hits() > 1 && m.interval() > 0 ? Math.min(m.hits() - 1, (int) (s / m.interval())) : 0;
         float u = s - hit * m.interval();
         float end = hit < m.hits() - 1 ? m.interval() : m.length() - hit * m.interval();
-        float c = m.contact(), hold = m.heavy() ? 0.07f : 0.04f;
+        float c = m.contact(), hold = (m.heavy() ? 0.07f : 0.04f) + (m.leg() ? 0.03f : 0); // a kick holds its full extension a beat longer
         float k = strikeK(m, u, c, end, hold, hit, wind);
         // Part by part: the hips lead, the chest follows a beat later, the arm last (the fist arrives
         // after the body has already turned into it), and they settle back in the same order.
@@ -2521,32 +2532,85 @@ public final class Fight {
      * Over 85% of the move, slow at the ends, fast through the middle where the kick lands.
      */
     private static void flyFlip(Pose out, Move m, float s, boolean right) {
-        float u = MathHelper.clamp(s / (m.length() * 0.85f), 0, 1);
-        float e = u * u * (3 - 2 * u);
-        float mid = MathHelper.sin(MathHelper.PI * u);
+        float L = Math.max(0.1f, m.length()), u = MathHelper.clamp(s / L, 0, 1), c = MathHelper.clamp(m.contact() / L, 0.2f, 0.8f);
+        Bone leg = right ? Bone.RIGHT_LEG : Bone.LEFT_LEG, shin = right ? Bone.RIGHT_SHIN : Bone.LEFT_SHIN;
         Bone sLeg = right ? Bone.LEFT_LEG : Bone.RIGHT_LEG, sShin = right ? Bone.LEFT_SHIN : Bone.RIGHT_SHIN;
+        float side = right ? 1 : -1; // a leg's outward roll (right +)
+        float air = MathHelper.clamp(Math.min(u / 0.12f, (1 - u) / 0.15f), 0, 1); // off the ground through the middle
+        out.set(Bone.RIGHT_ARM, Pose.ROLL, out.get(Bone.RIGHT_ARM, Pose.ROLL) + 40 * air);
+        out.set(Bone.LEFT_ARM, Pose.ROLL, out.get(Bone.LEFT_ARM, Pose.ROLL) - 40 * air);
         switch (Fighting.flip(m)) {
             case 1 -> {
-                toward(out, sLeg, mid, -40, 0, 0);
-                toward(out, sShin, mid, 95, 0, 0);
-                out.set(Bone.RIGHT_ARM, Pose.ROLL, out.get(Bone.RIGHT_ARM, Pose.ROLL) + 40 * mid);
-                out.set(Bone.LEFT_ARM, Pose.ROLL, out.get(Bone.LEFT_ARM, Pose.ROLL) - 40 * mid);
-                out.offset[1] -= 6 * mid; // up off the ground through the turn
-                tipAboutWaist(out, new Vector3f(1, 0, 0), -360 * e);
+                // The moonsault: laid back and over; the kicking leg goes up straight and sweeps up through
+                // them as the body turns over (the flash kick), folds to land, the other tucked throughout.
+                float legP, shinP;
+                if (u < 0.12f) {
+                    legP = -20 * (u / 0.12f);
+                    shinP = 10;
+                } else if (u < c) {
+                    legP = MathHelper.lerp(ease((u - 0.12f) / (c - 0.12f)), -20, -155);
+                    shinP = 4;
+                } else if (u < c + 0.1f) {
+                    legP = -155;
+                    shinP = 4;
+                } else if (u < 0.85f) {
+                    float k = ease((u - c - 0.1f) / Math.max(0.05f, 0.75f - c));
+                    legP = MathHelper.lerp(k, -155, -60);
+                    shinP = MathHelper.lerp(k, 4, 80);
+                } else {
+                    float k = ease((u - 0.85f) / 0.15f);
+                    legP = MathHelper.lerp(k, -60, 0);
+                    shinP = MathHelper.lerp(k, 80, 5);
+                }
+                toward(out, leg, 1, legP, 0, side * 6);
+                toward(out, shin, 1, shinP, 0, 0);
+                toward(out, sLeg, air, -70, 0, -side * 8);
+                toward(out, sShin, air, 112, 0, 0);
+                out.offset[1] -= 6 * air;
+                tipAboutWaist(out, new Vector3f(1, 0, 0), -360 * ease(MathHelper.clamp((u - 0.1f) / 0.78f, 0, 1)));
             }
             case 2 -> {
-                toward(out, sLeg, mid, -95, 0, 0);
-                toward(out, sShin, mid, 120, 0, 0);
-                out.set(Bone.CHEST, Pose.PITCH, out.get(Bone.CHEST, Pose.PITCH) + 25 * mid);
-                out.offset[1] -= 6 * mid;
-                tipAboutWaist(out, new Vector3f(1, 0, 0), 360 * e);
+                // The somersault heel: over forwards tucked tight, coming out of it with the kicking leg up
+                // straight overhead, and the heel chopped down onto them.
+                float flipEnd = Math.max(0.3f, c - 0.14f);
+                float rot = 360 * ease(MathHelper.clamp((u - 0.06f) / (flipEnd - 0.06f), 0, 1));
+                float tuck = MathHelper.clamp(Math.min((u - 0.04f) / 0.1f, (flipEnd - u) / 0.08f), 0, 1);
+                float legP, shinP;
+                if (u < flipEnd - 0.08f) {
+                    legP = -85 * tuck;
+                    shinP = 118 * tuck;
+                } else if (u < c - 0.04f) {
+                    float k = ease((u - (flipEnd - 0.08f)) / Math.max(0.04f, c - 0.04f - (flipEnd - 0.08f)));
+                    legP = MathHelper.lerp(k, -85, -168);
+                    shinP = MathHelper.lerp(k, 118, 3);
+                } else if (u < c + 0.04f) {
+                    float k = ease((u - (c - 0.04f)) / 0.08f);
+                    legP = MathHelper.lerp(k, -168, -40); // the chop
+                    shinP = 3;
+                } else {
+                    float k = ease((u - c - 0.04f) / Math.max(0.05f, 1 - c - 0.04f));
+                    legP = MathHelper.lerp(k, -40, 0);
+                    shinP = MathHelper.lerp(k, 3, 5);
+                }
+                toward(out, leg, 1, legP, 0, side * 4);
+                toward(out, shin, 1, shinP, 0, 0);
+                toward(out, sLeg, tuck, -90, 0, 0);
+                toward(out, sShin, tuck, 120, 0, 0);
+                out.set(Bone.CHEST, Pose.PITCH, out.get(Bone.CHEST, Pose.PITCH) + 28 * tuck);
+                out.offset[1] -= 7 * tuck;
+                tipAboutWaist(out, new Vector3f(1, 0, 0), rot);
             }
             case 3 -> {
-                // Laid out flat (tipped onto its side) for the middle of the spin, upright at both ends.
-                float side = right ? 1 : -1;
-                toward(out, sLeg, mid, -20, 0, -side * 30);
-                out.set(Bone.RIGHT_ARM, Pose.ROLL, out.get(Bone.RIGHT_ARM, Pose.ROLL) + 55 * mid);
-                out.set(Bone.LEFT_ARM, Pose.ROLL, out.get(Bone.LEFT_ARM, Pose.ROLL) - 55 * mid);
+                // The butterfly twist: laid out flat on its side through the spin, the kicking leg straight
+                // out and round, the other trailing.
+                float mid = MathHelper.sin(MathHelper.PI * u);
+                float ext = MathHelper.clamp(1 - Math.abs(u - c) / 0.25f, 0, 1);
+                toward(out, leg, 1, MathHelper.lerp(ext, -30, -80), 0, side * (20 + 25 * ext));
+                toward(out, shin, 1, MathHelper.lerp(ext, 60, 3), 0, 0);
+                toward(out, sLeg, mid, 15, 0, -side * 25);
+                toward(out, sShin, mid, 30, 0, 0);
+                out.set(Bone.RIGHT_ARM, Pose.ROLL, out.get(Bone.RIGHT_ARM, Pose.ROLL) + 15 * mid);
+                out.set(Bone.LEFT_ARM, Pose.ROLL, out.get(Bone.LEFT_ARM, Pose.ROLL) - 15 * mid);
                 out.offset[1] -= 5 * mid;
                 tipAboutWaist(out, new Vector3f(0, 0, 1), side * 75 * mid);
             }
