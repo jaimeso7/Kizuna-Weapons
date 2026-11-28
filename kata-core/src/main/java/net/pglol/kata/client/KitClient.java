@@ -83,7 +83,10 @@ public final class KitClient {
         ClientPlayerEntity p = mc.player;
         if (!kata(p)) return false;
         while (mc.options.inventoryKey.wasPressed()) if (mc.currentScreen == null) mc.setScreen(new MeditationScreen());
-        while (mc.options.swapHandsKey.wasPressed()) { }
+        // F is Minecraft's swap-hands key too, and a key only reaches one binding: if they share it, the
+        // swap's presses are F's.
+        boolean shared = mc.options.swapHandsKey.getBoundKeyTranslationKey().equals(interactKey.getBoundKeyTranslationKey());
+        while (mc.options.swapHandsKey.wasPressed()) if (shared) fPresses++;
         for (int i = 0; i < 3; i++) while (mc.options.hotbarKeys[i].wasPressed()) if (mc.currentScreen == null) quick(p, i);
         return true;
     }
@@ -106,6 +109,7 @@ public final class KitClient {
     // ---- end of tick ----
 
     private static Target target;
+    private static int fPresses;
 
     record Target(String label, Entity entity, BlockHitResult block) { }
 
@@ -130,7 +134,8 @@ public final class KitClient {
         } else if (p.getInventory().selectedSlot != Kit.HAND) p.getInventory().selectedSlot = Kit.HAND;
         while (drawKey.wasPressed()) if (mc.currentScreen == null) send(Kit.DRAW, 0, 0);
         target = mc.currentScreen == null ? find(mc, p) : null;
-        while (interactKey.wasPressed()) {
+        while (interactKey.wasPressed()) fPresses++;
+        for (; fPresses > 0; fPresses--) {
             if (mc.currentScreen != null || target == null) continue;
             act(mc, p, target);
         }
