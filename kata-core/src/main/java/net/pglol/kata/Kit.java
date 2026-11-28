@@ -52,6 +52,70 @@ public final class Kit {
         .initializer(() -> empty())
         .buildAndRegister(Identifier.of(KataCore.ID, "gear"));
 
+    /** The pack: storage past the vanilla inventory (slots 100 and up in the kit's numbering), and how big it is. */
+    public static final AttachmentType<List<ItemStack>> PACK = AttachmentRegistry.<List<ItemStack>>builder()
+        .persistent(ItemStack.OPTIONAL_CODEC.listOf())
+        .copyOnDeath()
+        .initializer(ArrayList::new)
+        .buildAndRegister(Identifier.of(KataCore.ID, "pack"));
+    public static final AttachmentType<Integer> PACK_SIZE = AttachmentRegistry.<Integer>builder()
+        .persistent(com.mojang.serialization.Codec.INT)
+        .copyOnDeath()
+        .initializer(() -> PACK_START)
+        .buildAndRegister(Identifier.of(KataCore.ID, "pack_size"));
+    /** Pack slots everyone starts with, the most it can grow to, and where its slots start in the numbering. */
+    public static final int PACK_START = 18, PACK_MAX = 108, PACK_BASE = 100;
+
+    public static int packSize(ServerPlayerEntity p) {
+        return Math.max(0, Math.min(PACK_MAX, p.getAttachedOrCreate(PACK_SIZE)));
+    }
+
+    /** More pack slots (bought in a game's shop): true if it grew. */
+    public static boolean expand(ServerPlayerEntity p, int n) {
+        int now = packSize(p);
+        if (now >= PACK_MAX) return false;
+        p.setAttached(PACK_SIZE, Math.min(PACK_MAX, now + n));
+        sync(p);
+        return true;
+    }
+
+    private static List<ItemStack> pack(ServerPlayerEntity p) {
+        List<ItemStack> l = p.getAttachedOrCreate(PACK);
+        int size = packSize(p);
+        if (l.size() < size) {
+            List<ItemStack> n = new ArrayList<>(l);
+            while (n.size() < size) n.add(ItemStack.EMPTY);
+            p.setAttached(PACK, n);
+            return n;
+        }
+        return l;
+    }
+
+    /** A slot in the kit's numbering: 0-35 the inventory, 100+ the pack. */
+    public static ItemStack get(ServerPlayerEntity p, int slot) {
+        if (slot >= 0 && slot < 36) return p.getInventory().getStack(slot);
+        int i = slot - PACK_BASE;
+        List<ItemStack> l = pack(p);
+        return i >= 0 && i < packSize(p) && i < l.size() ? l.get(i) : ItemStack.EMPTY;
+    }
+
+    public static void set(ServerPlayerEntity p, int slot, ItemStack s) {
+        if (slot >= 0 && slot < 36) {
+            p.getInventory().setStack(slot, s);
+            return;
+        }
+        int i = slot - PACK_BASE;
+        if (i < 0 || i >= packSize(p)) return;
+        List<ItemStack> n = new ArrayList<>(pack(p));
+        n.set(i, s);
+        p.setAttached(PACK, n);
+        sync(p);
+    }
+
+    private static boolean valid(ServerPlayerEntity p, int slot) {
+        return (slot >= 0 && slot < 36) || (slot >= PACK_BASE && slot < PACK_BASE + packSize(p));
+    }
+
     private static List<ItemStack> empty() {
         List<ItemStack> l = new ArrayList<>();
         for (int i = 0; i < OWN.length; i++) l.add(ItemStack.EMPTY);
@@ -136,7 +200,8 @@ public final class Kit {
 
     /** Send the player their own gear slots (Kata's ones; armour syncs itself). */
     public static void sync(ServerPlayerEntity p) {
-        if (ServerPlayNetworking.canSend(p, KataNet.GearOf.ID)) ServerPlayNetworking.send(p, new KataNet.GearOf(new ArrayList<>(gear(p))));
+        if (ServerPlayNetworking.canSend(p, KataNet.GearOf.ID))
+            ServerPlayNetworking.send(p, new KataNet.GearOf(new ArrayList<>(gear(p)), new ArrayList<>(pack(p)), packSize(p)));
     }
 
     private static boolean storage(int slot) {
@@ -161,6 +226,34 @@ public final class Kit {
                 s.setCount(0);
             }
         }
+        // Then the pack.
+        if (!s.isEmpty()) {
+            List<ItemStack> n = new ArrayList<>(pack(p));
+            int size = packSize(p);
+            boolean changed = false;
+            for (int i = 0; i < size && !s.isEmpty(); i++) {
+                ItemStack o = n.get(i);
+                if (!o.isEmpty() && ItemStack.areItemsAndComponentsEqual(o, s) && o.getCount() < o.getMaxCount()) {
+                    int k = Math.min(s.getCount(), o.getMaxCount() - o.getCount());
+                    o = o.copy();
+                    o.increment(k);
+                    n.set(i, o);
+                    s.decrement(k);
+                    changed = true;
+                }
+            }
+            for (int i = 0; i < size && !s.isEmpty(); i++) {
+                if (n.get(i).isEmpty()) {
+                    n.set(i, s.copy());
+                    s.setCount(0);
+                    changed = true;
+                }
+            }
+            if (changed) {
+                p.setAttached(PACK, n);
+                sync(p);
+            }
+        }
         if (!s.isEmpty()) p.dropItem(s.copy(), false, true);
     }
 
@@ -168,27 +261,27 @@ public final class Kit {
         if (!kata(p)) return;
         int op = a & 0xFF, arg = a >> 8;
         PlayerInventory inv = p.getInventory();
-        boolean okSlot = slot >= 0 && slot < 36;
+        boolean okSlot = valid(p, slot);
         switch (op) {
             case READY -> {
-                if (!okSlot || !(inv.getStack(slot).getItem() instanceof net.minecraft.item.BlockItem)) return;
+                if (!okSlot || !(get(p, slot).getItem() instanceof net.minecraft.item.BlockItem)) return;
                 stow(p);
-                ItemStack s = inv.getStack(slot);
-                inv.setStack(slot, ItemStack.EMPTY);
+                ItemStack s = get(p, slot);
+                set(p, slot, ItemStack.EMPTY);
                 inv.setStack(HAND, s);
                 PLACING.put(p.getUuid(), s.getCount());
             }
             case STOW -> stow(p);
             case USE -> {
                 if (!okSlot) return;
-                ItemStack s = inv.getStack(slot);
+                ItemStack s = get(p, slot);
                 boolean food = s.contains(net.minecraft.component.DataComponentTypes.FOOD), potion = s.getItem() instanceof net.minecraft.item.PotionItem;
                 if (s.isEmpty() || !(food || potion)) return;
                 if (food && !p.canConsume(s.get(net.minecraft.component.DataComponentTypes.FOOD).canAlwaysEat()) && !potion && p.getHealth() >= p.getMaxHealth()) return;
                 ItemStack left = s.finishUsing(p.getWorld(), p);
-                inv.setStack(slot, ItemStack.EMPTY);
+                set(p, slot, ItemStack.EMPTY);
                 if (!left.isEmpty()) {
-                    if (left == s) inv.setStack(slot, left);
+                    if (left == s) set(p, slot, left);
                     else store(p, left);
                 }
                 // Food doesn't fill anyone up here (no hunger): it heals instead.
@@ -196,18 +289,18 @@ public final class Kit {
             }
             case QUICK -> {
                 if (!okSlot || arg < 0 || arg > 2 || slot == HAND) return;
-                ItemStack s = inv.getStack(slot), q = inv.getStack(arg);
+                ItemStack s = get(p, slot), q = inv.getStack(arg);
                 inv.setStack(arg, s);
-                inv.setStack(slot, q);
+                set(p, slot, q);
             }
             case EQUIP -> {
                 if (!okSlot) return;
-                ItemStack s = inv.getStack(slot);
+                ItemStack s = get(p, slot);
                 int d = fits(p, s);
                 if (d < 0) return;
                 if (d == WEAPON_1 && !doll(p, WEAPON_1).isEmpty() && doll(p, WEAPON_2).isEmpty()) d = WEAPON_2;
                 ItemStack was = doll(p, d);
-                inv.setStack(slot, was.copy());
+                set(p, slot, was.copy());
                 setDoll(p, d, s.copy());
             }
             case UNEQUIP -> {
@@ -219,9 +312,9 @@ public final class Kit {
             }
             case DROP -> {
                 if (!okSlot) return;
-                ItemStack s = inv.getStack(slot);
+                ItemStack s = get(p, slot);
                 if (s.isEmpty()) return;
-                inv.setStack(slot, ItemStack.EMPTY);
+                set(p, slot, ItemStack.EMPTY);
                 p.dropItem(s, true, true);
             }
             case DRAW -> {

@@ -430,6 +430,8 @@ public final class Tournament {
         until = w.getServer().getTicks() + 80;
         hold(w);
         call(w, "勝負あり", "SHOBU ARI · " + (win == aka ? "AKA" : "AO") + " NO KACHI", how + ": " + why, win == aka ? 1 : 2, false);
+        // Credits for the bout: more for the win.
+        for (Fighter f : new Fighter[] {aka, ao}) if (f.e instanceof ServerPlayerEntity sp) Shop.add(sp, f == win ? 40 : 10);
         w.playSound(null, CX, G + 1, CZ, SoundEvents.UI_TOAST_CHALLENGE_COMPLETE, SoundCategory.PLAYERS, 0.8f, 1f);
     }
 

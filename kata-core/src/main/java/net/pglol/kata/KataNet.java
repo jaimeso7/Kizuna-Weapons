@@ -75,10 +75,12 @@ public final class KataNet {
 
     /** Client -> server: a fighting action. kind GUARD (a: 1 on, 0 off), STRIKE (a: move, b: target entity or -1), STANCE (a: stance). */
     /** A player's own Kata gear slots (shoulder, elbow, gloves, belt, weapon I, weapon II). */
-    public record GearOf(java.util.List<net.minecraft.item.ItemStack> items) implements CustomPayload {
+    public record GearOf(java.util.List<net.minecraft.item.ItemStack> items, java.util.List<net.minecraft.item.ItemStack> pack, int packSize) implements CustomPayload {
         public static final Id<GearOf> ID = new Id<>(Identifier.of(KataCore.ID, "gear_of"));
         public static final PacketCodec<RegistryByteBuf, GearOf> CODEC = PacketCodec.tuple(
-            net.minecraft.item.ItemStack.OPTIONAL_PACKET_CODEC.collect(net.minecraft.network.codec.PacketCodecs.toList()), GearOf::items, GearOf::new);
+            net.minecraft.item.ItemStack.OPTIONAL_PACKET_CODEC.collect(net.minecraft.network.codec.PacketCodecs.toList()), GearOf::items,
+            net.minecraft.item.ItemStack.OPTIONAL_PACKET_CODEC.collect(net.minecraft.network.codec.PacketCodecs.toList()), GearOf::pack,
+            net.minecraft.network.codec.PacketCodecs.VAR_INT, GearOf::packSize, GearOf::new);
 
         @Override
         public Id<? extends CustomPayload> getId() {

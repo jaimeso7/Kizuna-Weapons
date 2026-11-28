@@ -40,6 +40,24 @@ public class MeditationScreen extends Screen {
     private static final int INK = 0xF0111214, INK2 = 0xFF17181B, LINE = 0x26F0E9DC;
     private static final String[] SEALS = {"装", "蔵", "型", "心"}, NAMES = {"EQUIPMENT", "STORAGE", "COMBAT DECK", "SYSTEM"};
 
+    /**
+     * A tab a game mod adds (the Kata server's shop, say): its seal, its name, and what it draws. Kata
+     * Core alone has none; anyone running it without the server's mod gets the menu without them.
+     */
+    public interface Tab {
+        String seal();
+
+        String name();
+
+        void draw(MeditationScreen s, DrawContext c, int x, int y, int w, int h, float a, float dt);
+    }
+
+    private static final List<Tab> EXTRA = new ArrayList<>();
+
+    public static void addTab(Tab t) {
+        EXTRA.add(t);
+    }
+
     private static int lastTab = EQUIPMENT;
     private int tab, prevTab;
     private int selDoll = -1, selSlot = -1;
@@ -152,8 +170,8 @@ public class MeditationScreen extends Screen {
             close();
             return true;
         }
-        // 1-4 jump between the seals.
-        if (key >= 49 && key <= 52) {
+        // The number keys jump between the seals.
+        if (key >= 49 && key < 49 + SEALS.length + EXTRA.size()) {
             tabTo(key - 49);
             return true;
         }
@@ -245,14 +263,15 @@ public class MeditationScreen extends Screen {
         switch (tab) {
             case EQUIPMENT -> equipment(c, mc, cx, cy, cw, ph - 70, alpha, dt);
             case INVENTORY -> inventory(c, mc, cx, cy, cw, ph - 70, alpha, dt);
-            case DECK -> deck(c, mc, cx, cy, cw, alpha, dt);
-            default -> system(c, mc, cx, cy, cw, alpha, dt);
+            case DECK -> deck(c, mc, cx, cy, cw, ph - 70, alpha, dt);
+            case SYSTEM -> system(c, mc, cx, cy, cw, alpha, dt);
+            default -> {
+                int i = tab - SEALS.length;
+                if (i >= 0 && i < EXTRA.size()) EXTRA.get(i).draw(this, c, cx, cy, cw, ph - 70, alpha, dt);
+            }
         }
         c.getMatrices().pop();
         c.disableScissor();
-        // The hint along the bottom.
-        String hint = "MOVE TO RISE      ESC TO CLOSE      1-4 SEALS";
-        spaced(c, hint, width / 2f, height - 18, 0.55f, 1.5f, Ui.alpha(SOFT, 0.6f * o));
     }
 
     // ---- the sheet, top left over the world ----
@@ -260,37 +279,45 @@ public class MeditationScreen extends Screen {
     private void sheet(DrawContext c, MinecraftClient mc, float o) {
         var p = mc.player;
         float k = stagger(0.1f, 0, 0);
-        int x = (int) (20 - 16 * (1 - k)), y = 22;
-        int a = (int) (255 * k * o);
-        if (a < 8) return;
         float fa = k * o;
+        if (fa < 0.03f) return;
+        // A light card, in from the edge towards the middle of the left.
+        int x = (int) (width * 0.08f - 14 * (1 - k)), y = (int) (height * 0.14f), cw = 168, ch = 122;
+        int paper = 0xE8E2D4, ink = 0xFF1B1A1C, inkSoft = 0xFF6A6459;
+        slantedCard(c, x - 12, y - 10, cw + 24, ch + 18, Ui.alpha(paper, 0.86f * fa));
+        c.fill(x - 12 + 6, y - 10, x - 12 + 46, y - 9, Ui.alpha(VERMILION, fa));
         // The seal of the state, and the title.
         int st = Meditate.state(p.getId());
         boolean calm = st == 2;
-        c.fill(x, y, x + 22, y + 22, Ui.alpha(calm ? VERMILION : 0x2A2B2F, fa));
+        c.fill(x, y, x + 22, y + 22, Ui.alpha(calm ? VERMILION : 0x8C857A, fa));
         Ui.text(c, textRenderer, "瞑", x + 3, y + 3, 1.5f, Ui.alpha(PAPER, fa));
-        Ui.text(c, textRenderer, "MEDITATION", x + 30, y + 2, 1f, Ui.alpha(PAPER, fa));
+        Ui.text(c, textRenderer, "MEDITATION", x + 30, y + 2, 1f, Ui.alpha(ink, fa));
         float pulse = calm ? 1 : 0.5f + 0.5f * MathHelper.sin(since(openedAt) * 5);
-        Ui.text(c, textRenderer, calm ? "UNTOUCHABLE" : "SETTLING", x + 30, y + 13, 0.6f, Ui.alpha(calm ? GOLD : SOFT, fa * (calm ? 1 : 0.5f + 0.5f * pulse)));
+        Ui.text(c, textRenderer, calm ? "UNTOUCHABLE" : "SETTLING", x + 30, y + 13, 0.6f, Ui.alpha(calm ? VERMILION : inkSoft, fa * (calm ? 1 : 0.5f + 0.5f * pulse)));
         int yy = y + 34;
-        c.fill(x, yy - 4, x + 140, yy - 3, Ui.alpha(0xF0E9DC, 0.18f * fa));
-        row(c, x, yy, "STYLE", Deck.style().name(), fa, 0xFF000000 | Deck.style().color());
-        row(c, x, yy += 12, "HEALTH", String.format("%.0f / %.0f", p.getHealth(), p.getMaxHealth()), fa, PAPER);
+        c.fill(x, yy - 4, x + cw - 24, yy - 3, Ui.alpha(0x1B1A1C, 0.15f * fa));
+        row(c, x, yy, cw - 24, "STYLE", Deck.style().name(), fa, Ui.darker(0xFF000000 | Deck.style().color(), 0.75f), inkSoft);
+        row(c, x, yy += 12, cw - 24, "HEALTH", String.format("%.0f / %.0f", p.getHealth(), p.getMaxHealth()), fa, ink, inkSoft);
         float blunt = p.getArmor(), cut = (float) p.getAttributeValue(EntityAttributes.GENERIC_ARMOR_TOUGHNESS);
         float wt = weight(mc);
-        row(c, x, yy += 12, "BLUNT", String.format("%.1f", blunt), fa, PAPER);
-        row(c, x, yy += 12, "CUT", String.format("%.1f", cut), fa, PAPER);
-        row(c, x, yy += 12, "WEIGHT", String.format("%.1f", wt), fa, PAPER);
+        row(c, x, yy += 12, cw - 24, "BLUNT", String.format("%.1f", blunt), fa, ink, inkSoft);
+        row(c, x, yy += 12, cw - 24, "CUT", String.format("%.1f", cut), fa, ink, inkSoft);
+        row(c, x, yy += 12, cw - 24, "WEIGHT", String.format("%.1f", wt), fa, ink, inkSoft);
         int mob = mobility(wt);
-        row(c, x, yy += 12, "MOBILITY", String.valueOf(mob), fa, PAPER);
-        // Mobility as a bar under it.
-        c.fill(x, yy + 10, x + 140, yy + 11, Ui.alpha(0xF0E9DC, 0.12f * fa));
-        c.fill(x, yy + 10, x + (int) (140 * mob / 100f * k), yy + 11, Ui.alpha(GOLD, fa));
+        row(c, x, yy += 12, cw - 24, "MOBILITY", String.valueOf(mob), fa, ink, inkSoft);
+        c.fill(x, yy + 10, x + cw - 24, yy + 11, Ui.alpha(0x1B1A1C, 0.12f * fa));
+        c.fill(x, yy + 10, x + (int) ((cw - 24) * mob / 100f * k), yy + 11, Ui.alpha(VERMILION, fa));
     }
 
-    private void row(DrawContext c, int x, int y, String k, String v, float a, int col) {
-        Ui.text(c, textRenderer, k, x, y, 0.6f, Ui.alpha(SOFT, a));
-        Ui.text(c, textRenderer, v, x + 140 - Ui.width(textRenderer, v, 0.75f), y - 1, 0.75f, Ui.alpha(col, a));
+    private void row(DrawContext c, int x, int y, int w, String k, String v, float a, int col, int keyCol) {
+        Ui.text(c, textRenderer, k, x, y, 0.6f, Ui.alpha(keyCol, a));
+        Ui.text(c, textRenderer, v, x + w - Ui.width(textRenderer, v, 0.75f), y - 1, 0.75f, Ui.alpha(col, a));
+    }
+
+    /** A card with its right edge slanted. */
+    private static void slantedCard(DrawContext c, float x, float y, float w, float h, int col) {
+        Ui.tri(c, x, y, x, y + h, x + w - 10, y + h, col);
+        Ui.tri(c, x, y, x + w - 10, y + h, x + w, y, col);
     }
 
     static float weightOf(ItemStack s) {
@@ -312,7 +339,7 @@ public class MeditationScreen extends Screen {
     // ---- the seals ----
 
     private void seals(DrawContext c, MinecraftClient mc, int x, int y, int w, float dt) {
-        int n = SEALS.length, gap = Math.min(70, w / n);
+        int n = SEALS.length + EXTRA.size(), gap = Math.min(70, w / n);
         float want = x + tab * gap + 13;
         barX = Float.isNaN(barX) ? want : barX + (want - barX) * Math.min(1, dt * 14);
         for (int i = 0; i < n; i++) {
@@ -337,8 +364,9 @@ public class MeditationScreen extends Screen {
                 c.fill(bx + s - 1, by, bx + s, by + s, edge);
                 if (hv > 0.01f) c.fill(bx + 1, by + 1, bx + s - 1, by + s - 1, Ui.alpha(0xF0E9DC, 0.06f * hv * a));
             }
-            Ui.text(c, textRenderer, SEALS[i], bx + 5, by + 5, 2f, Ui.alpha(sel ? PAPER : hv > 0.01f ? PAPER : SOFT, a));
-            spaced(c, NAMES[i], bx + s / 2f, by + s + 4, 0.45f, 1f, Ui.alpha(sel ? PAPER : SOFT, a * (sel ? 1 : 0.5f + 0.5f * hv)));
+            String seal = i < SEALS.length ? SEALS[i] : EXTRA.get(i - SEALS.length).seal(), name = i < SEALS.length ? NAMES[i] : EXTRA.get(i - SEALS.length).name();
+            Ui.text(c, textRenderer, seal, bx + 5, by + 5, 2f, Ui.alpha(sel ? PAPER : hv > 0.01f ? PAPER : SOFT, a));
+            spaced(c, name, bx + s / 2f, by + s + 4, 0.45f, 1f, Ui.alpha(sel ? PAPER : SOFT, a * (sel ? 1 : 0.5f + 0.5f * hv)));
             final int t = i;
             hots.add(new Hot(sx - 2, y - 2, 30, 34, () -> tabTo(t)));
         }
@@ -374,12 +402,9 @@ public class MeditationScreen extends Screen {
         // On the right: the chosen slot, what's in it, and what in storage could go there.
         int dx = x + listW + 14, dw = w - listW - 14;
         c.fill(dx - 7, ly, dx - 6, ly + Kit.DOLL * rowH, Ui.alpha(0xF0E9DC, 0.1f * a));
-        if (selDoll < 0) {
-            Ui.text(c, textRenderer, "Pick a place on the body.", dx, ly + 2, 0.7f, Ui.alpha(FAINT, a));
-            return;
-        }
+        if (selDoll < 0) return;
         ItemStack worn = KitClient.doll(p, selDoll);
-        int by = details(c, mc, worn, dx, ly, dw, a, Kit.DOLL_NAMES[selDoll] + ": nothing worn.");
+        int by = details(c, mc, worn, dx, ly, dw, a, "");
         if (!worn.isEmpty()) {
             final int d = selDoll;
             by = button(c, dx, by + 4, Math.min(dw, 120), "Take off", () -> KitClient.send(Kit.UNEQUIP, d, 0), a, dt) + 4;
@@ -387,8 +412,11 @@ public class MeditationScreen extends Screen {
         Ui.text(c, textRenderer, "FROM STORAGE", dx, by + 6, 0.5f, Ui.alpha(SOFT, a));
         int n = 0;
         var inv = p.getInventory();
-        for (int i = 0; i < 36; i++) {
-            ItemStack s = inv.getStack(i);
+        List<Integer> all = new ArrayList<>();
+        for (int i = 0; i < 36; i++) all.add(i);
+        for (int i = 0; i < KitClient.packSize; i++) all.add(Kit.PACK_BASE + i);
+        for (int i : all) {
+            ItemStack s = KitClient.get(p, i);
             int f = Kit.fits(p, s);
             if (s.isEmpty() || i == Kit.HAND || f != selDoll && !(selDoll == Kit.WEAPON_2 && f == Kit.WEAPON_1)) continue;
             int cols = Math.max(1, dw / 21);
@@ -398,34 +426,76 @@ public class MeditationScreen extends Screen {
             cell(c, "eq" + i, cx, cy, s, false, a, dt, () -> KitClient.send(Kit.EQUIP, 0, slot));
             n++;
         }
-        if (n == 0) Ui.text(c, textRenderer, "Nothing that fits.", dx, by + 16, 0.65f, Ui.alpha(FAINT, a));
     }
 
     // ---- storage ----
 
+    private float scroll, scrollWant;
+
+    @Override
+    public boolean mouseScrolled(double mx, double my, double h, double v) {
+        if (tab == INVENTORY) {
+            scrollWant = Math.max(0, scrollWant - (float) v * 21);
+            return true;
+        }
+        if (tab == DECK) {
+            deckScrollWant = Math.max(0, deckScrollWant - (float) v * 14);
+            return true;
+        }
+        return super.mouseScrolled(mx, my, h, v);
+    }
+
     private void inventory(DrawContext c, MinecraftClient mc, int x, int y, int w, int h, float a, float dt) {
         var inv = mc.player.getInventory();
         int gridW = Math.min(8 * 21, (int) (w * 0.56f));
-        title(c, x, y, "QUICK USE", "keys 1, 2, 3", a);
+        title(c, x, y, "QUICK USE", "", a);
         for (int q = 0; q < 3; q++) {
-            int cx = x + q * 24, cy = y + 20;
+            int cx = x + q * 24, cy = y + 14;
             final int s = q;
             cell(c, "q" + q, cx, cy, inv.getStack(q), selSlot == q, a * stagger(0.3f, q, 0.04f), dt, () -> selSlot = s);
             Ui.text(c, textRenderer, String.valueOf(q + 1), cx + 2, cy + 2, 0.5f, Ui.alpha(GOLD, a));
         }
-        title(c, x, y + 48, "STORAGE", "everything carried", a);
-        int cols = Math.max(4, gridW / 21), n = 0;
-        for (int i = 3; i < 36; i++) {
-            if (i == Kit.HAND) continue;
-            int cx = x + (n % cols) * 21, cy = y + 68 + (n / cols) * 21;
-            final int s = i;
-            cell(c, "s" + i, cx, cy, inv.getStack(i), selSlot == i, a * stagger(0.35f, n, 0.012f), dt, () -> selSlot = s);
-            n++;
+        title(c, x, y + 40, "STORAGE", "", a);
+        // Every storage slot: the inventory's, then the pack's, then the next row still locked.
+        List<Integer> slots = new ArrayList<>();
+        for (int i = 3; i < 36; i++) if (i != Kit.HAND) slots.add(i);
+        for (int i = 0; i < KitClient.packSize; i++) slots.add(Kit.PACK_BASE + i);
+        int cols = Math.max(4, gridW / 21);
+        int locked = KitClient.packSize < Kit.PACK_MAX ? cols : 0;
+        int total = slots.size() + locked, rows = (total + cols - 1) / cols;
+        int gy = y + 54, viewH = y + h - 6 - gy, contentH = rows * 21;
+        float maxScroll = Math.max(0, contentH - viewH);
+        scrollWant = Math.min(scrollWant, maxScroll);
+        scroll += (scrollWant - scroll) * Math.min(1, dt * 14);
+        c.enableScissor(x - 2, gy - 1, x + cols * 21 + 2, gy + viewH);
+        for (int n = 0; n < total; n++) {
+            int cx = x + (n % cols) * 21, cy = (int) (gy + (n / cols) * 21 - scroll);
+            if (cy + 21 < gy || cy > gy + viewH) continue;
+            if (n < slots.size()) {
+                final int s = slots.get(n);
+                cell(c, "s" + s, cx, cy, KitClient.get(mc.player, s), selSlot == s, a * stagger(0.35f, Math.min(n, 40), 0.012f), dt, () -> selSlot = s);
+            } else {
+                // Locked: more room is bought in the game's shop (when there is one).
+                boolean on = over(cx, cy, 19, 19);
+                float hv = hover("lock" + n, on, dt);
+                c.fill(cx, cy, cx + 19, cy + 19, Ui.alpha(0x000000, 0.18f * a));
+                c.fill(cx + 8, cy + 8, cx + 11, cy + 13, Ui.alpha(0x8C857A, (0.5f + 0.5f * hv) * a));
+                c.fill(cx + 7, cy + 6, cx + 12, cy + 8, Ui.alpha(0x8C857A, (0.5f + 0.5f * hv) * a));
+                if (hasTab("SHOP")) hots.add(new Hot(cx, cy, 19, 19, () -> openTab("SHOP")));
+            }
         }
-        int dx = x + gridW + 14, dw = w - gridW - 14;
+        c.disableScissor();
+        // The scroll bar, when it runs past.
+        if (maxScroll > 0) {
+            int bx = x + cols * 21 + 3, bh = Math.max(12, (int) (viewH * viewH / (float) contentH));
+            int by = gy + (int) ((viewH - bh) * (scroll / maxScroll));
+            c.fill(bx, gy, bx + 1, gy + viewH, Ui.alpha(0xF0E9DC, 0.08f * a));
+            c.fill(bx - 1, by, bx + 2, by + bh, Ui.alpha(VERMILION, 0.8f * a));
+        }
+        int dx = x + gridW + 18, dw = w - gridW - 18;
         c.fill(dx - 7, y, dx - 6, y + h - 10, Ui.alpha(0xF0E9DC, 0.1f * a));
-        ItemStack s = selSlot >= 0 ? inv.getStack(selSlot) : ItemStack.EMPTY;
-        int by = details(c, mc, s, dx, y, dw, a, "Pick something to look at it.");
+        ItemStack s = selSlot >= 0 ? KitClient.get(mc.player, selSlot) : ItemStack.EMPTY;
+        int by = details(c, mc, s, dx, y, dw, a, "");
         if (s.isEmpty() || dw < 70) return;
         final int slot = selSlot;
         var food = s.get(DataComponentTypes.FOOD);
@@ -470,10 +540,7 @@ public class MeditationScreen extends Screen {
 
     /** An item's details: icon, name, protection, weight, what it does, its lore. Returns the y under it. */
     private int details(DrawContext c, MinecraftClient mc, ItemStack s, int x, int y, int w, float a, String empty) {
-        if (s.isEmpty()) {
-            Ui.text(c, textRenderer, empty, x, y + 2, 0.7f, Ui.alpha(FAINT, a));
-            return y + 14;
-        }
+        if (s.isEmpty()) return y + 14;
         var p = mc.player;
         c.fill(x, y, x + 22, y + 22, Ui.alpha(0x000000, 0.35f * a));
         c.drawItem(s, x + 3, y + 3);
@@ -517,38 +584,92 @@ public class MeditationScreen extends Screen {
         return y + 11;
     }
 
-    // ---- the combat deck ----
+    // ---- the combat deck: edited right here ----
 
-    private void deck(DrawContext c, MinecraftClient mc, int x, int y, int w, float a, float dt) {
+    private int deckRow = -1, deckSlot = -1;
+    private float deckScroll, deckScrollWant;
+    private static final String[] ROWS = {"FRONT RIGHT", "FRONT LEFT", "BACK RIGHT", "BACK LEFT", "AIR"};
+
+    private void deck(DrawContext c, MinecraftClient mc, int x, int y, int w, int h, float a, float dt) {
         var st = Deck.style();
-        int col = 0xFF000000 | st.color();
-        title(c, x, y, st.name().toUpperCase(), "the style you fight in", a);
-        c.fill(x, y + 17, x + 30, y + 18, Ui.alpha(col, a));
-        String[] rows = {"FRONT RIGHT", "FRONT LEFT", "BACK RIGHT", "BACK LEFT", "AIR"};
-        int yy = y + 26;
-        for (int q = 0; q < 5; q++) {
+        // The styles you know: pick the one you fight in.
+        int sx = x;
+        for (Fighting.Style s : Deck.known()) {
+            String nm = s.name().toUpperCase();
+            int sw = (int) Ui.width(textRenderer, nm, 0.65f) + 14;
+            boolean sel = s == st, on = over(sx, y, sw, 14);
+            float hv = hover("style" + s.id(), on || sel, dt);
+            int col = 0xFF000000 | s.color();
+            c.fill(sx, y, sx + sw, y + 14, Ui.alpha(sel ? col : 0xF0E9DC, (sel ? 0.85f : 0.05f + 0.08f * hv) * a));
+            if (!sel) c.fill(sx, y + 13, sx + (int) (sw * hv), y + 14, Ui.alpha(col, a));
+            Ui.text(c, textRenderer, nm, sx + 7, y + 4, 0.65f, Ui.alpha(PAPER, a));
+            hots.add(new Hot(sx, y, sw, 14, () -> {
+                Deck.show(s);
+                deckRow = deckSlot = -1;
+            }));
+            sx += sw + 4;
+        }
+        // The rows of the deck: click a slot, then what goes in it.
+        int listW = Math.min(250, (int) (w * 0.6f)), yy = y + 24;
+        int slotW = (listW - 6) / 4;
+        for (int q = 0; q < Fighting.ROWS; q++) {
             float in = stagger(0.3f, q, 0.05f) * a;
-            int rx = (int) (x + 10 * (1 - in));
-            Ui.text(c, textRenderer, rows[q], rx, yy, 0.5f, Ui.alpha(SOFT, in));
-            int mx = rx;
+            Ui.text(c, textRenderer, ROWS[q], x, yy, 0.5f, Ui.alpha(SOFT, in));
             for (int i = 0; i < Fighting.SLOTS; i++) {
+                int bx = x + i * (slotW + 2), by = yy + 7;
                 int id = Deck.slot(q, i);
-                if (id < 0) continue;
                 Fighting.Move m = Deck.move(id);
-                String nm = m.name();
-                float nw = Ui.width(textRenderer, nm, 0.65f) + 10;
-                if (mx + nw > x + w) break;
-                boolean on = over(mx, yy + 7, (int) nw, 12);
-                float hv = hover("mv" + q + i, on, dt);
-                int fill = i == Fighting.HEAVY_SLOT ? 0xD9A55B : 0xF0E9DC;
-                c.fill(mx, yy + 7, mx + (int) nw - 3, yy + 19, Ui.alpha(fill, (0.07f + 0.12f * hv) * in));
-                if (i == Fighting.HEAVY_SLOT) c.fill(mx, yy + 7, mx + 1, yy + 19, Ui.alpha(GOLD, in));
-                Ui.text(c, textRenderer, nm, mx + 4, yy + 10, 0.65f, Ui.alpha(PAPER, in));
-                mx += (int) nw;
+                boolean heavy = i == Fighting.HEAVY_SLOT, sel = deckRow == q && deckSlot == i, on = over(bx, by, slotW, 15);
+                float hv = hover("ds" + q + i, on || sel, dt);
+                c.fill(bx, by, bx + slotW, by + 15, Ui.alpha(sel ? 0xD9472B : 0xF0E9DC, (sel ? 0.3f : 0.06f + 0.06f * hv) * in));
+                c.fill(bx, by + 14, bx + (int) (slotW * Math.max(hv, sel ? 1 : 0)), by + 15, Ui.alpha(heavy ? GOLD : VERMILION, in));
+                if (heavy) c.fill(bx, by, bx + 1, by + 15, Ui.alpha(GOLD, in));
+                String nm = m == null ? "—" : m.name();
+                while (nm.length() > 2 && Ui.width(textRenderer, nm, 0.6f) > slotW - 8) nm = nm.substring(0, nm.length() - 1);
+                Ui.text(c, textRenderer, nm, bx + 4, by + 5, 0.6f, Ui.alpha(m == null ? FAINT : PAPER, in));
+                final int qq = q, ii = i;
+                hots.add(new Hot(bx, by, slotW, 15, () -> {
+                    deckRow = qq;
+                    deckSlot = ii;
+                    deckScrollWant = 0;
+                }));
             }
             yy += 26;
         }
-        button(c, x, yy + 4, Math.min(w, 180), "Edit the combat deck", () -> MinecraftClient.getInstance().setScreen(new DeckScreen()), a, dt);
+        button(c, x, yy + 4, Math.min(listW, 150), "Starter deck", () -> {
+            Deck.reset();
+            deckRow = deckSlot = -1;
+        }, a, dt);
+        // What could go in the chosen slot (the moves you've learned of this style that fit there).
+        int dx = x + listW + 14, dw = w - listW - 14;
+        c.fill(dx - 7, y + 22, dx - 6, y + h - 10, Ui.alpha(0xF0E9DC, 0.1f * a));
+        if (deckRow < 0 || dw < 80) return;
+        Ui.text(c, textRenderer, ROWS[deckRow] + (deckSlot == Fighting.HEAVY_SLOT ? "  ·  HEAVY" : "  ·  " + (deckSlot + 1)), dx, y + 24, 0.55f, Ui.alpha(SOFT, a));
+        List<Fighting.Move> fit = new ArrayList<>();
+        for (Fighting.Move m : Deck.learned(st)) if (m.fits(deckRow, deckSlot)) fit.add(m);
+        int top = y + 36, view = y + h - 8 - top, ch = 18;
+        float max = Math.max(0, (fit.size() + 1) * ch - view);
+        deckScrollWant = Math.min(deckScrollWant, max);
+        deckScroll += (deckScrollWant - deckScroll) * Math.min(1, dt * 14);
+        c.enableScissor(dx - 2, top, dx + dw, top + view);
+        int cur = Deck.slot(deckRow, deckSlot);
+        for (int n = 0; n <= fit.size(); n++) {
+            int ry = (int) (top + n * ch - deckScroll);
+            if (ry + ch < top || ry > top + view) continue;
+            Fighting.Move m = n < fit.size() ? fit.get(n) : null;
+            boolean in = m != null ? Fighting.id(m) == cur : cur < 0, on = over(dx, ry, dw, ch - 2);
+            float hv = hover("cand" + n, on, dt);
+            c.fill(dx, ry, dx + dw, ry + ch - 2, Ui.alpha(in ? 0xD9472B : 0xF0E9DC, (in ? 0.25f : 0.04f + 0.08f * hv) * a));
+            c.fill(dx, ry, dx + (int) (dw * hv), ry + ch - 2, Ui.alpha(0xD9472B, 0.15f * hv * a));
+            if (m != null) {
+                Ui.text(c, textRenderer, m.name(), dx + 6 + 3 * hv, ry + 3, 0.7f, Ui.alpha(PAPER, a));
+                String info = (m.hits() > 1 ? m.hits() + " hits  ·  " : "") + String.format("%.1f", m.damage()) + " dmg  ·  " + m.path().name().toLowerCase().replace('_', ' ');
+                Ui.text(c, textRenderer, info, dx + 6 + 3 * hv, ry + 11, 0.45f, Ui.alpha(SOFT, a));
+            } else Ui.text(c, textRenderer, "Empty", dx + 6 + 3 * hv, ry + 5, 0.7f, Ui.alpha(FAINT, a));
+            final int id = m != null ? Fighting.id(m) : -1;
+            hots.add(new Hot(dx, ry, dw, ch - 2, () -> Deck.set(deckRow, deckSlot, id)));
+        }
+        c.disableScissor();
     }
 
     // ---- the system ----
@@ -578,8 +699,7 @@ public class MeditationScreen extends Screen {
         c.fill(sx, y, sx + w, y + h - 3, Ui.alpha(0xF0E9DC, (0.04f + 0.04f * hv) * in));
         c.fill(sx, y, sx + (int) (w * hv), y + h - 3, Ui.alpha(0xD9472B, 0.22f * hv * in));
         c.fill(sx, y, sx + 2, y + h - 3, Ui.alpha(hv > 0.01f ? VERMILION : 0x5F5A52, in));
-        Ui.text(c, textRenderer, label, sx + 10 + 4 * hv, y + 4, 0.85f, Ui.alpha(PAPER, in));
-        Ui.text(c, textRenderer, sub, sx + 10 + 4 * hv, y + 13, 0.5f, Ui.alpha(SOFT, in));
+        Ui.text(c, textRenderer, label, sx + 10 + 4 * hv, y + 7, 0.85f, Ui.alpha(PAPER, in));
         Ui.text(c, textRenderer, "›", sx + w - 12 - 4 * (1 - hv), y + 6, 1f, Ui.alpha(PAPER, hv * in));
         hots.add(new Hot(sx, y, w, h - 3, run));
         return y + h;
@@ -598,13 +718,32 @@ public class MeditationScreen extends Screen {
 
     // ---- shared pieces ----
 
-    private void title(DrawContext c, int x, int y, String t, String sub, float a) {
+    /** A heading (no subtext: the heading says it). */
+    public void title(DrawContext c, int x, int y, String t, String sub, float a) {
         Ui.text(c, textRenderer, t, x, y, 0.85f, Ui.alpha(PAPER, a));
-        Ui.text(c, textRenderer, sub, x + Ui.width(textRenderer, t, 0.85f) + 8, y + 2, 0.55f, Ui.alpha(FAINT, a));
+    }
+
+    /** Text for a tab a game mod adds. */
+    public void text(DrawContext c, String s, float x, float y, float scale, int col, float a) {
+        Ui.text(c, textRenderer, s, x, y, scale, Ui.alpha(col, a));
+    }
+
+    /** Open a tab by its name (a game mod's: "SHOP"); false if there's none. */
+    public boolean openTab(String name) {
+        for (int i = 0; i < EXTRA.size(); i++) if (EXTRA.get(i).name().equals(name)) {
+            tabTo(SEALS.length + i);
+            return true;
+        }
+        return false;
+    }
+
+    public static boolean hasTab(String name) {
+        for (Tab t : EXTRA) if (t.name().equals(name)) return true;
+        return false;
     }
 
     /** An ink button: the fill sweeps in from the left under the mouse, the label eases right. Returns the y under it. */
-    private int button(DrawContext c, int x, int y, int w, String label, Runnable run, float a, float dt) {
+    public int button(DrawContext c, int x, int y, int w, String label, Runnable run, float a, float dt) {
         int h = 18;
         boolean on = over(x, y, w, h);
         float hv = hover("b" + label + x, on, dt);

@@ -48,11 +48,18 @@ public final class KitClient {
     public static KeyBinding interactKey, drawKey;
     /** Kata's own gear slots (shoulder, elbow, gloves, belt, weapon I, weapon II), as the server last said. */
     static List<ItemStack> gear = new ArrayList<>();
+    /** The pack (storage past the inventory) and how many slots of it they have. */
+    static List<ItemStack> pack = new ArrayList<>();
+    static int packSize = Kit.PACK_START;
 
     static void init() {
         interactKey = KeyBindingHelper.registerKeyBinding(new KeyBinding("key.kata_core.interact", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_F, "category.kata_core"));
         drawKey = KeyBindingHelper.registerKeyBinding(new KeyBinding("key.kata_core.draw", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_X, "category.kata_core"));
-        ClientPlayNetworking.registerGlobalReceiver(KataNet.GearOf.ID, (payload, ctx) -> gear = new ArrayList<>(payload.items()));
+        ClientPlayNetworking.registerGlobalReceiver(KataNet.GearOf.ID, (payload, ctx) -> {
+            gear = new ArrayList<>(payload.items());
+            pack = new ArrayList<>(payload.pack());
+            packSize = payload.packSize();
+        });
     }
 
     public static boolean kata(PlayerEntity p) {
@@ -70,6 +77,13 @@ public final class KitClient {
                 yield i < gear.size() ? gear.get(i) : ItemStack.EMPTY;
             }
         };
+    }
+
+    /** A slot in the kit's numbering (0-35 the inventory, 100+ the pack), as this side knows it. */
+    static ItemStack get(PlayerEntity p, int slot) {
+        if (slot >= 0 && slot < 36) return p.getInventory().getStack(slot);
+        int i = slot - Kit.PACK_BASE;
+        return i >= 0 && i < pack.size() ? pack.get(i) : ItemStack.EMPTY;
     }
 
     static void send(int op, int arg, int slot) {
@@ -205,9 +219,21 @@ public final class KitClient {
         return null;
     }
 
-    /** The prompt by the crosshair: [F] and what it does. */
+    /** The prompt by the crosshair: [F] and what it does; under it, using something that takes time (a bandage), how far along. */
     static void hud(DrawContext c) {
         MinecraftClient mc = MinecraftClient.getInstance();
+        if (mc.player != null && mc.player.isUsingItem() && !mc.options.hudHidden && mc.currentScreen == null) {
+            ItemStack s = mc.player.getActiveItem();
+            int max = s.getMaxUseTime(mc.player);
+            if (max > 0 && max < 72000) {
+                float k = MathHelper.clamp((max - mc.player.getItemUseTimeLeft()) / (float) max, 0, 1);
+                int w = c.getScaledWindowWidth(), h = c.getScaledWindowHeight(), bw = 44, x = w / 2 - bw / 2, y = h / 2 + 34;
+                c.fill(x - 1, y - 1, x + bw + 1, y + 4, 0x9A0E0F11);
+                c.fill(x, y, x + (int) (bw * k), y + 3, 0xFFE0A64A);
+                String n = s.getName().getString();
+                Ui.text(c, mc.textRenderer, n, w / 2f - Ui.width(mc.textRenderer, n, 0.6f) / 2, y + 6, 0.6f, 0xFFE8E2D6);
+            }
+        }
         if (target == null || mc.options.hudHidden || mc.currentScreen != null) return;
         var tr = mc.textRenderer;
         String key = interactKey.getBoundKeyLocalizedText().getString().toUpperCase(java.util.Locale.ROOT);

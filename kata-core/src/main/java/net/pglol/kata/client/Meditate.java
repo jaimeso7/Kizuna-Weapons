@@ -85,7 +85,7 @@ public final class Meditate {
         l.offset[0] = 0;
         l.offset[2] = 0;
         // Sitting would put the hips on the floor (12 down); it floats a little above that, bobbing.
-        l.offset[1] = 8 - 1.2f * MathHelper.sin(t * 0.9f);
+        l.offset[1] = 3 - 1.2f * MathHelper.sin(t * 0.9f); // well clear of the ground
         l.gait = true;
         Pose blended = Pose.lerp(out, l, e);
         out.keep(blended, 0); // copy the blend into out

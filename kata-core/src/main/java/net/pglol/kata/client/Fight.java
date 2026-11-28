@@ -908,6 +908,11 @@ public final class Fight {
 
     private static void light(ClientPlayerEntity p) {
         if (staggered()) return;
+        // A heavy being held or waiting to go: this press is the heavy's, not another light.
+        if (charging || pendingHeavy >= 0) {
+            pendingLight = false;
+            return;
+        }
         if (cur != null) {
             // Pressed during a strike: the next in the chain follows straight on (not across ground and air).
             // (A flying kick is the exception: it carries straight on into the air row, an aerial assault.)
@@ -951,7 +956,10 @@ public final class Fight {
         if (m.heavy() && m.from() != Fighting.From.AIR && !m.turns()) curStart -= (long) (m.contact() * (m.leg() ? 0.3f : 0.6f) * 1e9);
         nextHit = 0;
         limbNow = limbPrev = limbMid = limbMidPrev = null;
-        if (m.heavy()) chain = 0;
+        if (m.heavy()) {
+            chain = 0;
+            pendingLight = false; // a light queued before the hold doesn't follow the heavy
+        }
         boolean right = Fighting.rightLimb(m, stance, 0);
         // A spinning strike turns you as you throw it, its side leading the turn.
         if (m.turns()) {
@@ -2605,10 +2613,11 @@ public final class Fight {
                 // out and round, the other trailing.
                 float mid = MathHelper.sin(MathHelper.PI * u);
                 float ext = MathHelper.clamp(1 - Math.abs(u - c) / 0.25f, 0, 1);
-                toward(out, leg, 1, MathHelper.lerp(ext, -30, -80), 0, side * (20 + 25 * ext));
-                toward(out, shin, 1, MathHelper.lerp(ext, 60, 3), 0, 0);
-                toward(out, sLeg, mid, 15, 0, -side * 25);
-                toward(out, sShin, mid, 30, 0, 0);
+                // Both legs kept straight through the turn (a bent knee spun round reads as a broken one).
+                toward(out, leg, 1, MathHelper.lerp(ext, -35, -85), 0, side * (18 + 22 * ext));
+                toward(out, shin, 1, 4, 0, 0);
+                toward(out, sLeg, mid, 12, 0, -side * 22);
+                toward(out, sShin, mid, 6, 0, 0);
                 out.set(Bone.RIGHT_ARM, Pose.ROLL, out.get(Bone.RIGHT_ARM, Pose.ROLL) + 15 * mid);
                 out.set(Bone.LEFT_ARM, Pose.ROLL, out.get(Bone.LEFT_ARM, Pose.ROLL) - 15 * mid);
                 out.offset[1] -= 5 * mid;
