@@ -212,6 +212,8 @@ public final class KitClient {
         BlockState st = mc.world.getBlockState(bh.getBlockPos());
         Block b = st.getBlock();
         String name = b.getName().getString();
+        // Iron doors and trapdoors only open with redstone: nothing to offer.
+        if (b == Blocks.IRON_DOOR || b == Blocks.IRON_TRAPDOOR) return null;
         if (b instanceof DoorBlock || b instanceof TrapdoorBlock || b instanceof FenceGateBlock)
             return st.contains(Properties.OPEN) && st.get(Properties.OPEN) ? "Close" : "Open";
         if (b instanceof ButtonBlock || b instanceof LeverBlock) return "Use";
@@ -246,7 +248,8 @@ public final class KitClient {
         String label = target.label;
         int w = c.getScaledWindowWidth(), h = c.getScaledWindowHeight();
         int kw = tr.getWidth(key) + 8, lw = tr.getWidth(label);
-        int total = kw + 6 + lw, x = w / 2 - total / 2, y = h / 2 + 18;
+        // Off to the right of the crosshair, out of the way of what you're looking at.
+        int total = kw + 6 + lw, x = w / 2 + 26, y = h / 2 + 8;
         c.fill(x - 4, y - 3, x + total + 4, y + 12, 0x9A0E0F11);
         c.fill(x, y - 1, x + kw, y + 10, 0xFFE0A64A);
         c.drawText(tr, key, x + 4, y + 1, 0xFF111111, false);
