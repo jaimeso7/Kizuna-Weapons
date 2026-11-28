@@ -72,6 +72,8 @@ public final class Grapple {
                 h.phase = DRAG;
                 h.drag = 1;
                 h.since = now;
+                // Limp: a real ragdoll, held up by the head (each game pins it to the holder's hand).
+                Fighting.knockdown(h.held, new Vec3d(0, 0.05, 0));
                 sound(h.held, SoundEvents.ENTITY_PLAYER_ATTACK_KNOCKBACK, 0.7f);
                 announce(h);
             } else release(h, false);
@@ -81,6 +83,16 @@ public final class Grapple {
         if (busy(t) || p.squaredDistanceTo(t) > 2.0 * 2.0 || Meditation.untouchable(t)) return;
         if (t instanceof ServerPlayerEntity tp && (tp.isCreative() || tp.isSpectator())) return;
         if (t instanceof Dummy d && d.down() > 0) return;
+        // A raised guard pushes a grab off: the reach is caught and shoved away, and you're left open.
+        if (Fighting.guarding(t)) {
+            Vec3d back = p.getPos().subtract(t.getPos()).multiply(1, 0, 1);
+            back = back.lengthSquared() > 1e-4 ? back.normalize() : Vec3d.ZERO;
+            p.setVelocity(back.multiply(0.35).add(0, 0.05, 0));
+            p.velocityModified = true;
+            Fighting.stagger(p, 12);
+            sound(t, SoundEvents.ITEM_SHIELD_BLOCK, 1.3f);
+            return;
+        }
         Vec3d face = Vec3d.fromPolar(0, p.getYaw()), to = t.getPos().subtract(p.getPos()).multiply(1, 0, 1);
         if (to.lengthSquared() > 1e-4 && to.normalize().dotProduct(face) < 0.3) return; // in front of you
         // From behind they're caught worse; dazed, worse still.
@@ -206,11 +218,13 @@ public final class Grapple {
                 release(h, true);
                 continue;
             }
-            Vec3d fwd = Vec3d.fromPolar(0, by.getYaw());
-            Vec3d spot = h.phase == CHOKE ? by.getPos().add(fwd.multiply(0.55)) : by.getPos().add(fwd.multiply(0.95)).add(0, 0.15, 0);
+            Vec3d fwd = Vec3d.fromPolar(0, by.getYaw()), right = new Vec3d(-fwd.z, 0, fwd.x);
+            // Choked: right up against the chest. Dragged: at your side and trailing, out of your way.
+            Vec3d spot = h.phase == CHOKE ? by.getPos().add(fwd.multiply(0.4)) : by.getPos().add(fwd.multiply(-0.6)).add(right.multiply(0.55));
+            if (h.phase == DRAG && t instanceof Dummy d) d.keepDown(10);
             Vec3d v = spot.subtract(t.getPos()).multiply(0.5);
             if (v.length() > 0.7) v = v.normalize().multiply(0.7);
-            t.setVelocity(v.x, h.phase == CHOKE ? Math.min(t.getVelocity().y, 0.05) : v.y, v.z);
+            t.setVelocity(v.x, h.phase == CHOKE ? Math.min(t.getVelocity().y, 0.05) : Math.min(t.getVelocity().y, 0.1), v.z);
             t.velocityModified = true;
             t.fallDistance = 0;
             if (h.phase == CHOKE) {

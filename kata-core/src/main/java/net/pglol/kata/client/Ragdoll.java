@@ -82,6 +82,8 @@ public final class Ragdoll {
     final boolean[] wet = new boolean[N];
     /** Hands caught on a ledge while limp (world points they're held to), or null. */
     Vec3d pinR, pinL;
+    /** Held up by the head (a grapple's drag): the head kept there, the body hanging and trailing from it. */
+    Vec3d pinHead;
     /** Floating in water it lies there until told to come round (a movement key). */
     boolean wake;
     float lastSplash = -1;
@@ -276,6 +278,7 @@ public final class Ragdoll {
             for (int i = 0; i < N; i++) collide(w, i);
             if (pinR != null) hold(RH, pinR);
             if (pinL != null) hold(LH, pinL);
+            if (pinHead != null) hold(HEAD, pinHead);
         }
         double speed = moved / N / (steps * h);
         still = speed < 0.35 ? still + dt : 0;
@@ -525,6 +528,18 @@ public final class Ragdoll {
         double k = Math.min(1, dt * 6);
         double ey = Math.abs(err.y) > 1 ? (err.y - Math.signum(err.y)) * k : 0;
         carry(new Vec3d(err.x * k, ey, err.z * k));
+    }
+
+    /** Held by the head at this point (null: let go). While held it stays down, however still it lies. */
+    public void headAt(Vec3d at) {
+        pinHead = at;
+        if (at != null) {
+            still = 0;
+            age = Math.min(age, 0.3f);
+            getUp = -1;
+            comeRound = false;
+            quickUp = false;
+        }
     }
 
     /** Catch the ledge: the hands are held at these points, the body hangs and swings from them. */

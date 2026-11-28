@@ -50,6 +50,7 @@ public final class KataClient implements ClientModInitializer {
             float dt = lastFrame == 0 ? 0 : Math.min(0.1f, (now - lastFrame) / 1e9f);
             lastFrame = now;
             Fight.frame(MinecraftClient.getInstance(), ctx.tickCounter().getTickDelta(false), dt);
+            Grip.frame(MinecraftClient.getInstance(), ctx.tickCounter().getTickDelta(false));
         });
         net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents.AFTER_ENTITIES.register(Stance::render);
         net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry.register(net.pglol.kata.KataEntities.DUMMY, DummyRenderer::new);

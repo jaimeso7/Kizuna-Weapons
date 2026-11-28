@@ -115,7 +115,7 @@ public final class KataNet {
     /** Grappling (see Grapple): CLINCH asks to grab (and, holding, to drag or let go); CLINCH_HIT a strike to the side or leg,
      *  or in a drag a slam; CLINCH_THROW a throw; STRUGGLE the held one fighting it. Back out: HOLD (who holds whom: a = the
      *  held one's id, or -1; with the phase in the top bits) and GRIP (grip %, drag left %). */
-    public static final int CLINCH = 45, CLINCH_HIT = 46, CLINCH_THROW = 47, STRUGGLE = 48, HOLD = 49, GRIP = 50;
+    public static final int CLINCH = 45, CLINCH_HIT = 46, CLINCH_THROW = 47, STRUGGLE = 48, HOLD = 49, GRIP = 50, CLINCH_TRY = 51;
 
     /** Act mode meaning "crouched to catch a landing" (for the server's fall damage; not shown). */
     public static final int BRACE = 31;
@@ -158,6 +158,7 @@ public final class KataNet {
                 case CLINCH_HIT -> Grapple.hit(p, payload.a());
                 case CLINCH_THROW -> Grapple.throwThem(p, payload.a(), payload.b());
                 case STRUGGLE -> Grapple.struggle(p);
+                case CLINCH_TRY -> Fighting.relay(p, CLINCH_TRY, 0); // the reach for a grab, for everyone to see
                 case PICKUP -> Kit.pickup(p, payload.a());
                 case KIT -> Kit.handle(p, payload.a(), payload.b());
                 default -> { }

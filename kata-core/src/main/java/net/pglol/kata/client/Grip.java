@@ -59,6 +59,8 @@ public final class Grip {
             drag = ((a >> 8) & 0xFF) / 100f;
             phase = (a >> 16) & 0xF;
             slams = (a >> 20) & 0xF;
+        } else if (kind == KataNet.CLINCH_TRY) {
+            tried(holder);
         } else if (kind == KataNet.CLINCH_HIT) {
             HITS.put(holder, System.nanoTime());
             if (HITS.size() > 128) HITS.clear();
@@ -86,8 +88,22 @@ public final class Grip {
         return holding() || held();
     }
 
-    /** Left click: in a hold, it's the hold's (a strike or a slam), held, fighting it. True if it was taken. */
+    // ---- the grab: guard held, then a click: both hands reach in (quicker than any strike) ----
+
+    /** Reaching for a grab, by whose id, since when (for the arms, everyone's). */
+    private static final Map<Integer, Long> TRIES = new HashMap<>();
+    private static long tryAt;
+    private static boolean tryDone = true;
+    private static final float TRY_CONTACT = 0.14f, TRY_LEN = 0.32f;
+
+    static void tried(int entity) {
+        TRIES.put(entity, System.nanoTime());
+        if (TRIES.size() > 128) TRIES.clear();
+    }
+
+    /** Left click: with the guard up, a grab; in a hold, the hold's (a strike, a slam); held, fighting it. True if taken. */
     static boolean click(ClientPlayerEntity p) {
+        MinecraftClient mc = MinecraftClient.getInstance();
         if (holding()) {
             // Looking down at them: the leg; otherwise the side.
             Fight.send(KataNet.CLINCH_HIT, p.getPitch() > 25 ? 1 : 0, 0);
@@ -97,8 +113,32 @@ public final class Grip {
             Fight.send(KataNet.STRUGGLE, 0, 0);
             return true;
         }
+        if (mc.options.useKey.isPressed() && KitClient.kata(p) && Fight.fists(p) && (System.nanoTime() - tryAt) / 1e9f > 0.6f) {
+            tryAt = System.nanoTime();
+            tryDone = false;
+            tried(p.getId());
+            Fight.send(KataNet.CLINCH_TRY, 0, 0);
+            return true;
+        }
         return false;
     }
+
+    /** The reach lands: if the hands really met a body, that's the grab. */
+    private static void reach(MinecraftClient mc, ClientPlayerEntity p) {
+        tryDone = true;
+        Pose pose = Animator.pose(p, 1);
+        Vector3f[] j = Ragdoll.joints(pose);
+        float yaw = p.bodyYaw;
+        var pos = p.getPos();
+        java.util.List<Entity> near = new java.util.ArrayList<>();
+        for (Entity e : p.getWorld().getOtherEntities(p, p.getBoundingBox().expand(2.5)))
+            if (e instanceof LivingEntity && e.isAlive() && !(e instanceof net.minecraft.entity.decoration.ArmorStandEntity)) near.add(e);
+        Hitbox.Contact c = Hitbox.sweep(near, 1, Ragdoll.toWorld(j[Ragdoll.RS], pos, yaw), Ragdoll.toWorld(j[Ragdoll.RH], pos, yaw), 0.2);
+        if (c == null) c = Hitbox.sweep(near, 1, Ragdoll.toWorld(j[Ragdoll.LS], pos, yaw), Ragdoll.toWorld(j[Ragdoll.LH], pos, yaw), 0.2);
+        if (c != null) Fight.send(KataNet.CLINCH, c.entity().getId(), 0);
+    }
+
+    private static boolean useWas;
 
     static void tick(MinecraftClient mc) {
         ClientPlayerEntity p = mc.player;
@@ -106,74 +146,133 @@ public final class Grip {
             HOLDS.clear();
             return;
         }
-        while (grabKey.wasPressed()) {
-            if (mc.currentScreen != null || !KitClient.kata(p)) continue;
-            if (holding()) Fight.send(KataNet.CLINCH, -1, 0);
-            else if (!held()) {
-                Entity t = Fight.targetEntity(mc);
-                if (t == null) t = Fight.softTarget(p, null);
-                if (t instanceof LivingEntity && t.squaredDistanceTo(p) < 2.2 * 2.2) Fight.send(KataNet.CLINCH, t.getId(), 0);
-            }
-        }
-        // Right click while holding: the throw.
-        if (holding()) while (mc.options.useKey.wasPressed()) Fight.send(KataNet.CLINCH_THROW, Math.round(p.getPitch()), 0);
+        if (!tryDone && (System.nanoTime() - tryAt) / 1e9f >= TRY_CONTACT) reach(mc, p);
+        // G holding someone: drag them (worn down) or let go.
+        while (grabKey.wasPressed()) if (mc.currentScreen == null && holding()) Fight.send(KataNet.CLINCH, -1, 0);
+        // Right click holding: the throw (the press itself; Minecraft's own use of the key never sees it).
+        boolean use = mc.options.useKey.isPressed() && mc.currentScreen == null;
+        if (holding() && use && !useWas) Fight.send(KataNet.CLINCH_THROW, Math.round(p.getPitch()), 0);
+        useWas = use;
         gripShown += (grip - gripShown) * 0.35f;
+    }
+
+    /** Where a holder's dragging hand is (world): low at the side, a little behind; up and over in a slam. */
+    private static net.minecraft.util.math.Vec3d hand(LivingEntity by, float td) {
+        float yaw = net.minecraft.util.math.MathHelper.lerpAngleDegrees(td, by.prevBodyYaw, by.bodyYaw);
+        net.minecraft.util.math.Vec3d fwd = net.minecraft.util.math.Vec3d.fromPolar(0, yaw), right = new net.minecraft.util.math.Vec3d(-fwd.z, 0, fwd.x);
+        net.minecraft.util.math.Vec3d at = by.getLerpedPos(td).add(0, 0.72, 0).add(right.multiply(0.5)).add(fwd.multiply(-0.15));
+        Long hit = HITS.get(by.getId());
+        float k = hit == null ? 1 : MathHelper.clamp((System.nanoTime() - hit) / 1e9f / 0.45f, 0, 1);
+        if (k < 1) {
+            // The slam: up over the shoulder, then down hard in front.
+            float up = MathHelper.sin(MathHelper.PI * Math.min(1, k / 0.6f));
+            float down = MathHelper.clamp((k - 0.5f) / 0.5f, 0, 1);
+            at = at.add(0, 1.1 * up - 0.6 * down, 0).add(fwd.multiply(0.9 * down));
+        }
+        return at;
+    }
+
+    /** Every frame: anyone dragged hangs by the head from the holder's hand (their ragdoll pinned there). */
+    static void frame(MinecraftClient mc, float td) {
+        if (mc.world == null) return;
+        for (var en : HOLDS.entrySet()) {
+            if (en.getValue().phase != Grapple.DRAG) continue;
+            Entity by = mc.world.getEntityById(en.getKey()), t = mc.world.getEntityById(en.getValue().held);
+            if (!(by instanceof LivingEntity lb) || !(t instanceof LivingEntity lt)) continue;
+            Ragdoll r = Ragdoll.of(lt);
+            if (r != null) r.headAt(hand(lb, td));
+        }
+        // Let go: no longer pinned.
+        for (Entity e : mc.world.getEntities()) {
+            if (!(e instanceof LivingEntity l)) continue;
+            Ragdoll r = Ragdoll.of(l);
+            if (r != null && r.pinHead != null && dragger(e.getId()) < 0) r.headAt(null);
+        }
+    }
+
+    private static int dragger(int id) {
+        for (var en : HOLDS.entrySet()) if (en.getValue().held == id && en.getValue().phase == Grapple.DRAG) return en.getKey();
+        return -1;
     }
 
     // ---- the bodies ----
 
-    /** Holding someone, or held: the pose over whatever the body was doing. */
+    /** Holding someone, held, or reaching for a grab: the pose over whatever the body was doing. */
     static void pose(LivingEntity e, Pose out) {
         int id = e.getId();
         Hold mine = HOLDS.get(id);
         int by = heldBy(id);
         float t = (System.nanoTime() % 62_831_853_000L) / 1e9f;
+        if (mine == null && by < 0) {
+            Long tr = TRIES.get(id);
+            if (tr == null) return;
+            float u = (System.nanoTime() - tr) / 1e9f / TRY_LEN;
+            if (u >= 1) {
+                TRIES.remove(id);
+                return;
+            }
+            // Both hands shoot out low and wide to take hold, and come back.
+            float k = MathHelper.sin(MathHelper.PI * Math.min(1, u * 1.3f));
+            out.set(Bone.RIGHT_ARM, MathHelper.lerp(k, out.get(Bone.RIGHT_ARM, Pose.PITCH), -88), MathHelper.lerp(k, out.get(Bone.RIGHT_ARM, Pose.YAW), 14), MathHelper.lerp(k, out.get(Bone.RIGHT_ARM, Pose.ROLL), 4));
+            out.set(Bone.LEFT_ARM, MathHelper.lerp(k, out.get(Bone.LEFT_ARM, Pose.PITCH), -88), MathHelper.lerp(k, out.get(Bone.LEFT_ARM, Pose.YAW), -14), MathHelper.lerp(k, out.get(Bone.LEFT_ARM, Pose.ROLL), -4));
+            out.set(Bone.RIGHT_FOREARM, Pose.PITCH, MathHelper.lerp(k, out.get(Bone.RIGHT_FOREARM, Pose.PITCH), 18));
+            out.set(Bone.LEFT_FOREARM, Pose.PITCH, MathHelper.lerp(k, out.get(Bone.LEFT_FOREARM, Pose.PITCH), 18));
+            out.set(Bone.CHEST, Pose.PITCH, out.get(Bone.CHEST, Pose.PITCH) + 14 * k);
+            out.offset[2] -= 2.5f * k;
+            return;
+        }
         if (mine != null) {
             Long hit = HITS.get(id);
-            float swing = hit == null ? 0 : MathHelper.clamp(1 - (System.nanoTime() - hit) / 1e9f / 0.3f, 0, 1);
-            float s = MathHelper.sin(MathHelper.PI * (1 - swing));
+            float since = hit == null ? 9 : (System.nanoTime() - hit) / 1e9f;
+            out.gait = false;
             if (mine.phase == Grapple.CHOKE) {
-                // The right arm locked round the neck, the left hand on it to cinch it; a strike: the left
-                // drives a short hook into the ribs (or a knee into the leg) and comes back.
-                out.set(Bone.RIGHT_ARM, -78, 38, 8).set(Bone.RIGHT_FOREARM, 112, 0, 0);
-                out.set(Bone.LEFT_ARM, MathHelper.lerp(s, -70, -40), MathHelper.lerp(s, -30, 10), MathHelper.lerp(s, -6, -30)).set(Bone.LEFT_FOREARM, MathHelper.lerp(s, 100, 60), 0, 0);
-                out.set(Bone.CHEST, 10, out.get(Bone.CHEST, Pose.YAW) - 8 * s, 0);
-                out.set(Bone.HEAD, 10, 0, 0);
-                out.set(Bone.RIGHT_LEG, -12, 0, 6).set(Bone.RIGHT_SHIN, 20, 0, 0);
-                out.set(Bone.LEFT_LEG, 10, 0, -6).set(Bone.LEFT_SHIN, 14, 0, 0);
+                // The right arm hooked across their throat; the left cocked low at the side, and on each
+                // strike driven in a short hook to the ribs and drawn back.
+                out.set(Bone.RIGHT_ARM, -96, 34, 0).set(Bone.RIGHT_FOREARM, 96, 0, 0);
+                float s = since < 0.3f ? MathHelper.sin(MathHelper.PI * since / 0.3f) : 0;
+                out.set(Bone.LEFT_ARM, MathHelper.lerp(s, -38, -78), MathHelper.lerp(s, 0, -34), MathHelper.lerp(s, -24, -6)).set(Bone.LEFT_FOREARM, MathHelper.lerp(s, 96, 34), 0, 0);
+                out.set(Bone.CHEST, 6, out.get(Bone.CHEST, Pose.YAW) + 10 * s, 0);
+                out.set(Bone.HEAD, 12, 0, 0);
             } else {
-                // By the head: the right arm out and down holding them up; a slam: it comes up and over.
-                float up = s;
-                out.set(Bone.RIGHT_ARM, MathHelper.lerp(up, -62, -165), -6, 10).set(Bone.RIGHT_FOREARM, MathHelper.lerp(up, 18, 30), 0, 0);
-                out.set(Bone.LEFT_ARM, -20, 0, -24).set(Bone.LEFT_FOREARM, 40, 0, 0);
-                out.set(Bone.CHEST, 18 + 14 * up, 0, 0);
+                // Their head in the right hand, down at the side; leaning into the pull. A slam: the arm
+                // swings up over the shoulder and down in front.
+                float k = since < 0.45f ? since / 0.45f : 1;
+                float up = k < 1 ? MathHelper.sin(MathHelper.PI * Math.min(1, k / 0.6f)) : 0;
+                float down = k < 1 ? MathHelper.clamp((k - 0.5f) / 0.5f, 0, 1) : 0;
+                out.set(Bone.RIGHT_ARM, MathHelper.lerp(up, 18, -170) + -80 * down, -4, 22).set(Bone.RIGHT_FOREARM, 14, 0, 0);
+                out.set(Bone.LEFT_ARM, -30, 0, -22).set(Bone.LEFT_FOREARM, 50, 0, 0);
+                out.set(Bone.CHEST, 14 + 20 * down, out.get(Bone.CHEST, Pose.YAW), -6);
             }
             return;
         }
-        if (by < 0) return;
         Hold h = HOLDS.get(by);
-        if (h == null) return;
-        if (h.phase == Grapple.CHOKE) {
-            // Clawing at the arm round the neck, head forced up, feet scrabbling.
-            float claw = MathHelper.sin(t * 9) * 8;
-            out.set(Bone.RIGHT_ARM, -128 + claw, -18, 14).set(Bone.RIGHT_FOREARM, 88, 0, 0);
-            out.set(Bone.LEFT_ARM, -122 - claw, 18, -14).set(Bone.LEFT_FOREARM, 92, 0, 0);
-            out.set(Bone.HEAD, -26, 0, 0).set(Bone.CHEST, -10, 0, 0);
-            out.set(Bone.RIGHT_LEG, -8 + MathHelper.sin(t * 7) * 14, 0, 4).set(Bone.RIGHT_SHIN, 24, 0, 0);
-            out.set(Bone.LEFT_LEG, -8 - MathHelper.sin(t * 7) * 14, 0, -4).set(Bone.LEFT_SHIN, 24, 0, 0);
-            out.headFollow = 0;
-        } else {
-            // Hanging limp off a hand by the head, the legs trailing; slammed: flat on the ground for a beat.
-            Long hit = HITS.get(by);
-            float slam = hit == null ? 0 : MathHelper.clamp(1 - (System.nanoTime() - hit) / 1e9f / 0.45f, 0, 1);
-            out.set(Bone.HEAD, 20, 0, 0).set(Bone.CHEST, 16, 0, 0);
-            out.set(Bone.RIGHT_ARM, 8, 0, 14).set(Bone.RIGHT_FOREARM, 10, 0, 0);
-            out.set(Bone.LEFT_ARM, 8, 0, -14).set(Bone.LEFT_FOREARM, 12, 0, 0);
-            out.set(Bone.RIGHT_LEG, 18, 0, 6).set(Bone.RIGHT_SHIN, 22, 0, 0);
-            out.set(Bone.LEFT_LEG, 24, 0, -6).set(Bone.LEFT_SHIN, 30, 0, 0);
-            Fight.tip(out, new Vector3f(1, 0, 0), -(50 + 40 * slam)); // laid back off the hand, slammed flatter
-            out.offset[1] += 6 + 8 * slam;
+        if (h == null || h.phase != Grapple.CHOKE) return; // a drag: the ragdoll does it
+        // Choked: held tight against the holder's chest, feet off the floor, clawing at the arm, the
+        // legs dangling and swinging as they're carried.
+        MinecraftClient mc = MinecraftClient.getInstance();
+        Entity holder = mc.world == null ? null : mc.world.getEntityById(by);
+        if (holder instanceof LivingEntity hl) {
+            float td = mc.getRenderTickCounter().getTickDelta(false);
+            float yaw = net.minecraft.util.math.MathHelper.lerpAngleDegrees(td, hl.prevBodyYaw, hl.bodyYaw);
+            net.minecraft.util.math.Vec3d want = hl.getLerpedPos(td).add(net.minecraft.util.math.Vec3d.fromPolar(0, yaw).multiply(0.36)).add(0, 0.14, 0);
+            net.minecraft.util.math.Vec3d at = e.getLerpedPos(td);
+            float vy = net.minecraft.util.math.MathHelper.lerpAngleDegrees(td, e.prevBodyYaw, e.bodyYaw);
+            Vector3f a = Animator.toModel(want, at, vy), b = Animator.toModel(at, at, vy);
+            out.offset[0] += a.x - b.x;
+            out.offset[1] += a.y - b.y;
+            out.offset[2] += a.z - b.z;
+            out.set(Bone.ROOT, 0, MathHelper.wrapDegrees(yaw - vy), 0);
+            double sp = Math.min(1, hl.getVelocity().horizontalLength() * 6);
+            float swing = MathHelper.sin(t * 6) * (6 + 16 * (float) sp);
+            out.set(Bone.RIGHT_LEG, 10 + 22 * (float) sp + swing, 0, 4).set(Bone.RIGHT_SHIN, 26, 0, 0);
+            out.set(Bone.LEFT_LEG, 10 + 22 * (float) sp - swing, 0, -4).set(Bone.LEFT_SHIN, 30, 0, 0);
         }
+        float claw = MathHelper.sin(t * 9) * 8;
+        out.set(Bone.RIGHT_ARM, -128 + claw, -18, 14).set(Bone.RIGHT_FOREARM, 88, 0, 0);
+        out.set(Bone.LEFT_ARM, -122 - claw, 18, -14).set(Bone.LEFT_FOREARM, 92, 0, 0);
+        out.set(Bone.HEAD, -26, 0, 0).set(Bone.CHEST, -10, 0, 0);
+        out.headFollow = 0;
+        out.gait = false;
     }
 
     // ---- the bar ----

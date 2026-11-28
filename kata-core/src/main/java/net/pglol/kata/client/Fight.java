@@ -132,7 +132,7 @@ public final class Fight {
     }
 
     /** Bare fists, free to fight (on your feet or in the air). */
-    static boolean fists(ClientPlayerEntity p) {
+    public static boolean fists(ClientPlayerEntity p) {
         Parkour.Mode m = Parkour.view(p).mode();
         return p.getMainHandStack().isEmpty() && !p.isSpectator() && (m == Parkour.Mode.NONE || m == Parkour.Mode.LAND);
     }
@@ -898,8 +898,8 @@ public final class Fight {
         ClientPlayerEntity p = MinecraftClient.getInstance().player;
         if (p == null) return false;
         if (limp(p)) return true; // a limp body throws nothing (and doesn't swing either)
-        if (!fists(p)) return false;
-        if (Grip.click(p)) return true; // in a hold, the click is the hold's
+        if (!fists(p) && !Grip.involved()) return false;
+        if (Grip.click(p)) return true; // a grab (guard up and a click), or in a hold the hold's
         // Coming out of a dodge: not lost, it goes the moment you can.
         if (recovering() && !guard) {
             pendingLight = true;
@@ -1613,7 +1613,7 @@ public final class Fight {
     private static final Map<Integer, Long> CHARGES = new HashMap<>(), HANGS = new HashMap<>(), CONCUSSED = new HashMap<>();
 
     static void remote(int entity, int kind, int a) {
-        if (kind == KataNet.HOLD || kind == KataNet.GRIP || kind == KataNet.CLINCH_HIT) {
+        if (kind == KataNet.HOLD || kind == KataNet.GRIP || kind == KataNet.CLINCH_HIT || kind == KataNet.CLINCH_TRY) {
             Grip.heard(entity, kind, a);
             return;
         }
@@ -3221,7 +3221,7 @@ public final class Fight {
         if (concussed(p)) s *= 0.55f;
         // Reeling from a hit: rooted where you stand for its moment, so the next one in the string finds you.
         if (flinching()) s *= 0.35f;
-        if (Grip.holding()) s *= 0.45f; // carrying someone
+        if (Grip.holding()) s *= 0.8f; // carrying someone (dragging, you can still run)
         if (Grip.held()) s = 0; // held: you go where you're taken
         return s;
     }

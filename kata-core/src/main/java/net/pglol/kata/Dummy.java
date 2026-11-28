@@ -175,6 +175,11 @@ public class Dummy extends PathAwareEntity {
         calmAt = age + ticks;
     }
 
+    /** Kept down (a grapple's drag): limp for at least this long. */
+    public void keepDown(int ticks) {
+        dataTracker.set(DOWN, Math.max(down(), ticks));
+    }
+
     /** Leave off whoever it's fighting (a referee's "yame"). */
     public void calm() {
         foe = null;
@@ -354,7 +359,8 @@ public class Dummy extends PathAwareEntity {
         }
 
         if (busy) return;
-        if (foe != null) fight(foe);
+        if (Grapple.busy(this)) getNavigation().stop(); // caught in a hold: it goes where it's taken
+        else if (foe != null) fight(foe);
         else {
             // Back to its spot, then stands easy and rests.
             if (home != null && home.getSquaredDistance(getPos()) > 2.5) {
