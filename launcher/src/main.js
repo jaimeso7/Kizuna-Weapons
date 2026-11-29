@@ -28,7 +28,10 @@ party.configure({
     const mine = (s.friends || []).filter((n) => n.toLowerCase() !== name.toLowerCase());
     if (op === 'add') mine.push(name);
     store.settings.set({ friends: mine.slice(0, 200) });
-    party.setWatch(mine);
+    // The service watches everyone you're friends with: these, and friends made in our other games.
+    const all = [...mine];
+    for (const f of gameFriends().values()) if (!all.some((n) => n.toLowerCase() === f.name.toLowerCase())) all.push(f.name);
+    party.setWatch(all);
     send('party', { t: 'friends' });
   },
   onFatal: async (m) => {

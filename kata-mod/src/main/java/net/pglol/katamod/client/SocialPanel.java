@@ -210,24 +210,78 @@ public final class SocialPanel implements MeditationScreen.Tab {
             yy = row(c, x, yy, w, a, n, "added you", GOLD, new String[] {sent("add", n) ? "ADDED" : "ADD BACK"}, new Runnable[] {() -> act("add", "name", n)});
         }
         yy += 8;
-        // ---- on this server ----
-        if (mc.getNetworkHandler() != null && yy < bottom - 24) {
+        // ---- near you (and anyone by name) ----
+        if (mc.getNetworkHandler() != null && mc.player != null && yy < bottom - 24) {
             List<String> here = new ArrayList<>();
-            for (PlayerListEntry e : mc.getNetworkHandler().getPlayerList()) {
-                String n = e.getProfile().getName();
-                if (n.equalsIgnoreCase(mc.getSession().getUsername())) continue;
+            for (var pl : mc.world.getPlayers()) {
+                if (pl == mc.player || pl.squaredDistanceTo(mc.player) > 24 * 24) continue;
+                String n = pl.getGameProfile().getName();
                 if (friends.stream().anyMatch(f -> f.name.equalsIgnoreCase(n)) || requests.stream().anyMatch(r -> r.equalsIgnoreCase(n))) continue;
                 here.add(n);
             }
-            if (!here.isEmpty()) {
-                s.title(c, x, yy, "ON THIS SERVER", "", a);
-                yy += 16;
-                for (String n : here) {
-                    if (yy > bottom - 16) break;
-                    yy = row(c, x, yy, w, a, n, "", DIM, new String[] {sent("add", n) ? "ADDED" : "+ ADD"}, new Runnable[] {() -> act("add", "name", n)});
-                }
+            s.title(c, x, yy, "NEAR YOU", "", a);
+            yy = small(c, x + w - 90, yy - 2, "ADD BY NAME", () -> mc.setScreen(new AddFriendScreen(mc.currentScreen)), a) + 6;
+            if (here.isEmpty()) {
+                s.text(c, "Nobody close by.", x, yy, 0.7f, DIM, a);
+                yy += 12;
+            }
+            for (String n : here) {
+                if (yy > bottom - 16) break;
+                yy = row(c, x, yy, w, a, n, "", DIM, new String[] {sent("add", n) ? "SENT" : "+ ADD"}, new Runnable[] {() -> act("add", "name", n)});
             }
         }
+    }
+
+    // ---- notices: a friend request or a party invite pops up wherever you are ----
+
+    private static final java.util.Set<String> SEEN = new java.util.HashSet<>();
+    private static boolean primed;
+    private static String notice = "", noticeSub = "";
+    private static long noticeAt;
+
+    static void tick() {
+        read();
+        if (!linked) return;
+        java.util.Set<String> now = new java.util.HashSet<>();
+        for (String r : requests) now.add("r:" + r.toLowerCase());
+        for (String i : invites) now.add("i:" + i.toLowerCase());
+        if (primed) {
+            for (String k : now) {
+                if (SEEN.contains(k)) continue;
+                String who = k.substring(2);
+                for (String r : requests) if (r.equalsIgnoreCase(who) && k.startsWith("r:")) who = r;
+                for (String i : invites) if (i.equalsIgnoreCase(who) && k.startsWith("i:")) who = i;
+                notice = k.startsWith("r:") ? who + " wants to be friends" : who + " invites you to their party";
+                noticeSub = "Esc  \u00b7  System";
+                noticeAt = System.nanoTime();
+                MinecraftClient mc = MinecraftClient.getInstance();
+                if (mc.player != null) mc.player.playSound(net.minecraft.sound.SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, 0.8f, 1.3f);
+            }
+        }
+        SEEN.clear();
+        SEEN.addAll(now);
+        primed = true;
+    }
+
+    static void hud(DrawContext c) {
+        if (notice.isEmpty()) return;
+        float s = (System.nanoTime() - noticeAt) / 1e9f;
+        if (s > 6) {
+            notice = "";
+            return;
+        }
+        MinecraftClient mc = MinecraftClient.getInstance();
+        if (mc.options.hudHidden) return;
+        float in = Math.min(1, s / 0.3f), out = Math.min(1, (6 - s) / 0.5f), k = Math.min(in, out);
+        var tr = mc.textRenderer;
+        int w = c.getScaledWindowWidth();
+        int tw = (int) Math.max(tr.getWidth(notice) * 0.8f, tr.getWidth(noticeSub) * 0.6f) + 26;
+        int x = w - tw - 10 + (int) (20 * (1 - in)), y = 40;
+        c.fill(x, y, x + tw, y + 26, Ui.alpha(INK, 0.9f * k));
+        c.fill(x, y, x + 2, y + 26, Ui.alpha(VERMILION, k));
+        net.pglol.kata.client.KataBrand.emblem(c, x + 11, y + 13, 10, 0, Ui.alpha(GOLD, k));
+        Ui.text(c, tr, notice, x + 20, y + 5, 0.8f, Ui.alpha(PAPER, k));
+        Ui.text(c, tr, noticeSub, x + 20, y + 15, 0.6f, Ui.alpha(DIM, k));
     }
 
     private static String place(Person p) {

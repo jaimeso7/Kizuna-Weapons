@@ -30,6 +30,10 @@ public final class KataModClient implements ClientModInitializer {
         MeditationScreen.addTab(new ShopTab());
         // Friends and party beside the System tab's buttons (the launcher's, mirrored).
         MeditationScreen.systemSide = new SocialPanel();
+        net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback.EVENT.register((c, tick) -> SocialPanel.hud(c));
+        ClientTickEvents.END_CLIENT_TICK.register(mc -> {
+            if (mc.player != null && mc.player.age % 20 == 0) SocialPanel.tick();
+        });
         net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.registerGlobalReceiver(net.pglol.katamod.Shop.WalletOf.ID, (payload, ctx) -> ShopTab.heard(payload));
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
             while (lockerKey.wasPressed()) if (mc.currentScreen == null && mc.player != null) mc.setScreen(new LockerScreen());
