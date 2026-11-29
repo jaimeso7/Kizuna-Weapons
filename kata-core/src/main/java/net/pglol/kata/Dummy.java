@@ -55,12 +55,12 @@ public class Dummy extends PathAwareEntity {
     private BlockPos home;
     private LivingEntity foe;
 
-    /** Who it's fighting, on either side (null for no one). */
     /** In a fight with someone (even someone too far off for this screen to have loaded). */
-    public boolean fighting() {
+    public boolean inFight() {
         return getWorld().isClient ? dataTracker.get(FOE) >= 0 : foe != null;
     }
 
+    /** Who it's fighting, on either side (null for no one). */
     public LivingEntity foe() {
         if (!getWorld().isClient) return foe;
         int id = dataTracker.get(FOE);

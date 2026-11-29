@@ -169,7 +169,7 @@ public final class DummyAnim {
         MinecraftClient mc = MinecraftClient.getInstance();
         // Hands up whenever it's in a fight (anyone it's after, seen from any distance), or squaring up to
         // you close by; otherwise at ease.
-        boolean near = d.fighting() || mc.player != null && mc.player.squaredDistanceTo(d) < 6 * 6;
+        boolean near = d.inFight() || mc.player != null && mc.player.squaredDistanceTo(d) < 6 * 6;
         Pose o;
         if (d.guarding()) {
             o = Presets.GUARD.copy();
