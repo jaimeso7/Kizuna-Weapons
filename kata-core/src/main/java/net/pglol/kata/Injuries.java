@@ -236,7 +236,7 @@ public final class Injuries {
         int[] m = KataNet.MODES.get(p.getUuid());
         if (m == null) return false;
         int mode = m[0];
-        return mode == 2 || mode == 4 || mode == 5 || mode == 7; // HANG, PULL, MANTLE, CORNER
+        return mode == 2 || mode == 4 || mode == 5 || mode == 7 || (mode >= 12 && mode <= 14); // HANG, PULL, MANTLE, CORNER; holding a chain, bars, a rope
     }
 
     private static void load(MinecraftServer s) {

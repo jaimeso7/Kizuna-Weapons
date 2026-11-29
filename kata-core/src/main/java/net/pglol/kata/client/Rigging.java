@@ -1,0 +1,624 @@
+package net.pglol.kata.client;
+
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.minecraft.block.BlockState;
+import net.minecraft.block.Blocks;
+import net.minecraft.block.ChainBlock;
+import net.minecraft.block.FenceBlock;
+import net.minecraft.block.RodBlock;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.network.ClientPlayerEntity;
+import net.minecraft.entity.MovementType;
+import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.state.property.Properties;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Direction;
+import net.minecraft.util.math.MathHelper;
+import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.World;
+import net.pglol.kata.KataNet;
+import net.pglol.kata.rig.Bone;
+import net.pglol.kata.rig.Pose;
+import org.joml.Vector3f;
+
+import java.util.HashMap;
+import java.util.Map;
+
+/**
+ * Thin things to hold on to: chains, iron bars, fences, rods. Not walls (nothing to put your back to),
+ * but everything for the hands.
+ *
+ *  - Columns (an upright chain, a stack of bars or fences, a standing rod): caught in the air, or jumped
+ *    at from the ground, you climb them. Forward/back up and down, sideways round a chain or along a
+ *    lattice, crouch to slide, jump to leap off. At the top, forward pulls you over.
+ *  - Lines overhead (a chain strung across, a rod sticking out): caught as you go past, you hang and
+ *    swing from it like a bar. The speed you came in with becomes the swing; forward pumps it, sideways
+ *    goes hand over hand along it, jump lets go with the swing's speed (at the front of the swing, up and
+ *    away). Sprinting into it, you're flung through and off at the top on your own: a quick swing.
+ *  - Lines underfoot: falling near one, you're drawn onto it and land on it, and walk it like a rope,
+ *    arms out. Crouch drops you to hang under it; jump hops off.
+ *
+ * The body is posed to it (hands on it), for everyone watching too (the server is told which, and works
+ * fall damage out with it: a catch is not a landing).
+ */
+public final class Rigging {
+    private Rigging() {}
+
+    public enum Mode { NONE, CLIMB, HANG, ROPE }
+
+    /** Sent as parkour acts (after Parkour's own modes): climbing, hanging, on a rope. */
+    public static final int ACT_BASE = 12;
+
+    private static Mode mode = Mode.NONE;
+    /** The column (climbing) or line (hanging, on it). */
+    private static BlockPos at;
+    private static Direction.Axis axis = Direction.Axis.Y;
+    private static boolean lattice;
+    // Climbing: which side of it you're on (flat, from the column out to you).
+    private static Vec3d side = new Vec3d(0, 0, 1);
+    // Hanging: the swing (radians, radians a tick) and the slide along it (blocks, blocks a tick); the
+    // line's height; on a rope, its top.
+    private static double theta, omega, along, alongV, lineY;
+    private static boolean quick, lastJump = true, lastSneak = true;
+    private static int cooldown, ticks, beat;
+    private static BlockPos lastLine;
+
+    private static final double HANG_R = 2.0, COM_R = 1.25, G = 0.08;
+
+    public static boolean active() {
+        return mode != Mode.NONE;
+    }
+
+    public static Mode mode() {
+        return mode;
+    }
+
+    // ---- what's what ----
+
+    /** Something to hold: a chain, iron bars, a fence, a rod. */
+    static boolean grip(BlockState s) {
+        return s.getBlock() instanceof ChainBlock || s.isOf(Blocks.IRON_BARS) || s.getBlock() instanceof FenceBlock || s.getBlock() instanceof RodBlock;
+    }
+
+    /** Which way it runs: an upright one is Y. */
+    private static Direction.Axis axisOf(BlockState s) {
+        if (s.getBlock() instanceof ChainBlock) return s.get(Properties.AXIS);
+        if (s.getBlock() instanceof RodBlock) return s.get(Properties.FACING).getAxis();
+        return Direction.Axis.Y;
+    }
+
+    private static boolean column(World w, BlockPos b) {
+        BlockState s = w.getBlockState(b);
+        return grip(s) && axisOf(s) == Direction.Axis.Y;
+    }
+
+    private static boolean line(World w, BlockPos b, Direction.Axis a) {
+        BlockState s = w.getBlockState(b);
+        return grip(s) && axisOf(s) == a && a != Direction.Axis.Y;
+    }
+
+    private static Vec3d unit(Direction.Axis a) {
+        return a == Direction.Axis.X ? new Vec3d(1, 0, 0) : new Vec3d(0, 0, 1);
+    }
+
+    private static Vec3d perp(Direction.Axis a) {
+        return a == Direction.Axis.X ? new Vec3d(0, 0, 1) : new Vec3d(1, 0, 0);
+    }
+
+    private static double coord(Vec3d v, Direction.Axis a) {
+        return a == Direction.Axis.X ? v.x : v.z;
+    }
+
+    /** The top of a line (what a foot stands on). */
+    private static double top(World w, BlockPos b) {
+        var shape = w.getBlockState(b).getCollisionShape(w, b);
+        return b.getY() + (shape.isEmpty() ? 0.6 : shape.getMax(Direction.Axis.Y));
+    }
+
+    /** Near something to hold (for the wall cling to leave it alone). */
+    public static boolean near(PlayerEntity p) {
+        World w = p.getWorld();
+        BlockPos.Mutable m = new BlockPos.Mutable();
+        for (int dx = -1; dx <= 1; dx++)
+            for (int dz = -1; dz <= 1; dz++)
+                for (int dy = 0; dy <= 2; dy++) {
+                    m.set(p.getX() + dx * 0.6, p.getY() + dy, p.getZ() + dz * 0.6);
+                    if (grip(w.getBlockState(m))) return true;
+                }
+        return false;
+    }
+
+    // ---- moving: in Minecraft's own movement step (true = this moved you) ----
+
+    public static boolean travel(ClientPlayerEntity p) {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        boolean jump = mc.options.jumpKey.isPressed() && mc.currentScreen == null;
+        boolean sneak = mc.options.sneakKey.isPressed() && mc.currentScreen == null;
+        boolean jumpEdge = jump && !lastJump, sneakEdge = sneak && !lastSneak;
+        lastJump = jump;
+        lastSneak = sneak;
+        if (cooldown > 0) cooldown--;
+        boolean free = p.getAbilities().flying || p.isSpectator() || p.hasVehicle() || p.isTouchingWater() || p.isFallFlying() || p.isDead()
+            || Parkour.view(p).mode() == Parkour.Mode.RAGDOLL || Grip.involved() || Meditate.local;
+        if (free) {
+            if (mode != Mode.NONE) leave(p, Vec3d.ZERO);
+            return false;
+        }
+        if (mode == Mode.NONE) {
+            if (cooldown == 0) catchOne(p, jumpEdge);
+            if (mode == Mode.NONE) return false;
+        }
+        ticks++;
+        p.fallDistance = 0;
+        boolean done = switch (mode) {
+            case CLIMB -> climb(p, mc, jumpEdge, sneak);
+            case HANG -> hang(p, mc, jumpEdge, sneakEdge);
+            case ROPE -> rope(p, mc, jumpEdge, sneakEdge);
+            default -> false;
+        };
+        sync();
+        return done;
+    }
+
+    /** Jumping is ours while holding on. */
+    public static boolean preJump(ClientPlayerEntity p) {
+        return mode != Mode.NONE;
+    }
+
+    /** Looking for something to catch: a line to land on below, a line to hang from above, a column. */
+    private static void catchOne(ClientPlayerEntity p, boolean jumpEdge) {
+        World w = p.getWorld();
+        Vec3d pos = p.getPos(), v = p.getVelocity();
+        boolean ground = p.isOnGround();
+        double speed = v.horizontalLength();
+        // Drawn further the faster you're going.
+        double reach = 1.0 + Math.min(1.0, speed * 2.5);
+        BlockPos best = null;
+        Mode bestMode = Mode.NONE;
+        double bestD = 99;
+        BlockPos.Mutable m = new BlockPos.Mutable();
+        int r = (int) Math.ceil(reach) + 1;
+        for (int dx = -r; dx <= r; dx++)
+            for (int dz = -r; dz <= r; dz++)
+                for (int dy = -2; dy <= 3; dy++) {
+                    m.set(MathHelper.floor(pos.x) + dx, MathHelper.floor(pos.y) + dy, MathHelper.floor(pos.z) + dz);
+                    BlockState s = w.getBlockState(m);
+                    if (!grip(s)) continue;
+                    Direction.Axis a = axisOf(s);
+                    double cx = m.getX() + 0.5, cz = m.getZ() + 0.5;
+                    if (a == Direction.Axis.Y) {
+                        // A column: within arm's reach of your chest (or a jump at it from the ground).
+                        double hy = m.getY() + 0.5 - pos.y;
+                        double d = Math.hypot(cx - pos.x, cz - pos.z);
+                        boolean airCatch = !ground && hy > 0.6 && hy < 2.3 && d < (v.y < 0 ? 1.0 : 0.85);
+                        boolean groundCatch = ground && jumpEdge && hy > 1.0 && hy < 2.2 && d < 0.85 && facing(p, cx, cz);
+                        if ((airCatch || groundCatch) && d < bestD && !m.equals(lastLine)) {
+                            bestD = d;
+                            best = m.toImmutable();
+                            bestMode = Mode.CLIMB;
+                        }
+                        continue;
+                    }
+                    if (ground) continue;
+                    double off = Math.abs(coord(pos, a == Direction.Axis.X ? Direction.Axis.Z : Direction.Axis.X) - (a == Direction.Axis.X ? cz : cx));
+                    // Underfoot, coming down onto it: the rope.
+                    double above = pos.y - top(w, m);
+                    if (v.y < 0.05 && above > -0.15 && above < 1.8 && off < reach) {
+                        if (off < bestD) {
+                            bestD = off;
+                            best = m.toImmutable();
+                            bestMode = Mode.ROPE;
+                        }
+                        continue;
+                    }
+                    // Overhead, at the hands: the bar.
+                    double hands = pos.y + HANG_R - (m.getY() + 0.5);
+                    if (hands > -0.7 && hands < 0.6 && off < Math.min(1.3, reach) && off + 0.3 < bestD && !m.equals(lastLine)) {
+                        bestD = off + 0.3;
+                        best = m.toImmutable();
+                        bestMode = Mode.HANG;
+                    }
+                }
+        if (best == null) return;
+        if (bestMode == Mode.ROPE) {
+            // Drawn in: the fall bends towards it, and you land on it once it's under your feet.
+            Direction.Axis a = axisOf(w.getBlockState(best));
+            Vec3d n = perp(a);
+            double off = coord(pos, a == Direction.Axis.X ? Direction.Axis.Z : Direction.Axis.X) - coord(Vec3d.ofCenter(best), a == Direction.Axis.X ? Direction.Axis.Z : Direction.Axis.X);
+            double above = pos.y - top(w, best);
+            if (above < 0.25 + Math.max(0, -v.y) && Math.abs(off) < 0.45) {
+                start(p, Mode.ROPE, best, a);
+                lineY = top(w, best);
+                along = coord(pos, a);
+                alongV = v.dotProduct(unit(a));
+                p.setPosition(snap(pos, best, a).x, lineY, snap(pos, best, a).z);
+                p.setVelocity(Vec3d.ZERO);
+                return;
+            }
+            Vec3d pull = n.multiply(-off * 0.28);
+            p.setVelocity(v.add(pull.x, 0, pull.z));
+            return;
+        }
+        if (bestMode == Mode.HANG) {
+            Direction.Axis a = axisOf(w.getBlockState(best));
+            start(p, Mode.HANG, best, a);
+            lineY = best.getY() + 0.5;
+            Vec3d piv = new Vec3d(best.getX() + 0.5, lineY, best.getZ() + 0.5);
+            Vec3d d = pos.subtract(piv), n = perp(a);
+            theta = MathHelper.clamp(Math.atan2(d.dotProduct(n), Math.max(0.3, -d.y)), -1.1, 1.1);
+            omega = MathHelper.clamp((v.dotProduct(n) * Math.cos(theta) + v.y * Math.sin(theta)) / COM_R, -0.35, 0.35);
+            along = coord(pos, a);
+            alongV = v.dotProduct(unit(a)) * 0.6;
+            quick = MinecraftClient.getInstance().player.isSprinting() && Math.abs(omega) > 0.08;
+            p.setVelocity(Vec3d.ZERO);
+            return;
+        }
+        // A column.
+        start(p, Mode.CLIMB, best, Direction.Axis.Y);
+        BlockState s = w.getBlockState(best);
+        lattice = !(s.getBlock() instanceof ChainBlock) && !(s.getBlock() instanceof RodBlock);
+        Vec3d out = new Vec3d(pos.x - (best.getX() + 0.5), 0, pos.z - (best.getZ() + 0.5));
+        if (out.lengthSquared() < 1e-4) out = Vec3d.fromPolar(0, p.getYaw()).multiply(-1);
+        out = out.normalize();
+        if (lattice) {
+            // Bars and fences: flat on to the face of it.
+            Direction d = Direction.getFacing(out.x, 0, out.z);
+            out = new Vec3d(d.getOffsetX(), 0, d.getOffsetZ());
+        }
+        side = out;
+        p.setVelocity(Vec3d.ZERO);
+    }
+
+    private static boolean facing(PlayerEntity p, double x, double z) {
+        Vec3d to = new Vec3d(x - p.getX(), 0, z - p.getZ());
+        return to.lengthSquared() < 1e-4 || to.normalize().dotProduct(Vec3d.fromPolar(0, p.getYaw())) > 0.3;
+    }
+
+    private static Vec3d snap(Vec3d pos, BlockPos b, Direction.Axis a) {
+        return a == Direction.Axis.X ? new Vec3d(pos.x, pos.y, b.getZ() + 0.5) : new Vec3d(b.getX() + 0.5, pos.y, pos.z);
+    }
+
+    private static void start(ClientPlayerEntity p, Mode m, BlockPos b, Direction.Axis a) {
+        mode = m;
+        at = b;
+        axis = a;
+        ticks = 0;
+        quick = false;
+        p.setSprinting(m == Mode.ROPE && p.isSprinting());
+        p.fallDistance = 0;
+        p.getWorld().playSound(p.getX(), p.getY() + 1.6, p.getZ(), net.minecraft.sound.SoundEvents.BLOCK_CHAIN_STEP, net.minecraft.sound.SoundCategory.PLAYERS, 0.7f, 0.9f, false);
+    }
+
+    private static void leave(ClientPlayerEntity p, Vec3d v) {
+        lastLine = mode == Mode.HANG || mode == Mode.CLIMB ? at : null;
+        mode = Mode.NONE;
+        cooldown = 8;
+        p.setVelocity(v);
+        sync();
+    }
+
+    // ---- climbing ----
+
+    private static boolean climb(ClientPlayerEntity p, MinecraftClient mc, boolean jumpEdge, boolean sneak) {
+        World w = p.getWorld();
+        float fwd = p.input.movementForward, sw = p.input.movementSideways;
+        if (jumpEdge) {
+            // Off it: the way you look (pushed out from it if you look into it), up a little.
+            Vec3d look = Vec3d.fromPolar(0, p.getYaw());
+            if (look.dotProduct(side) < -0.2) look = side;
+            leave(p, look.multiply(0.42).add(0, 0.45, 0));
+            return true;
+        }
+        double speed = Move.sprintHeld(mc) && !Move.winded() ? 0.15 : 0.1;
+        double dy = sneak ? -0.32 : fwd > 0.1 ? speed : fwd < -0.1 ? -speed : 0;
+        // The hands need something to hold: the highest grip within reach above you.
+        double feet = p.getY();
+        boolean above = column(w, BlockPos.ofFloored(at.getX() + 0.5, feet + 2.0 + Math.max(0, dy), at.getZ() + 0.5));
+        boolean held = column(w, BlockPos.ofFloored(at.getX() + 0.5, feet + 1.4, at.getZ() + 0.5)) || column(w, BlockPos.ofFloored(at.getX() + 0.5, feet + 0.6, at.getZ() + 0.5));
+        if (dy > 0 && !above) {
+            // At the top: pulled up over it.
+            if (fwd > 0.1) {
+                leave(p, side.multiply(-0.18).add(0, 0.5, 0));
+                return true;
+            }
+            dy = 0;
+        }
+        if (!held && dy <= 0) {
+            leave(p, new Vec3d(0, -0.1, 0));
+            return true;
+        }
+        if (Move.sprintHeld(mc) && dy > 0 && !p.isCreative() && ticks % 10 == 0) Move.spend(0.02f);
+        // Round a chain, along a lattice.
+        int step = sw > 0.1f ? 1 : sw < -0.1f ? -1 : 0;
+        if (step != 0) {
+            Vec3d right = new Vec3d(side.z, 0, -side.x); // to your right, facing it
+            if (lattice) {
+                BlockPos next = at.offset(Direction.getFacing(-right.x * step, 0, -right.z * step));
+                Vec3d mine = new Vec3d(p.getX() - (at.getX() + 0.5), 0, p.getZ() - (at.getZ() + 0.5));
+                double lateral = mine.dotProduct(right.multiply(-step));
+                if (lateral > 0.45 && (column(w, next.withY(MathHelper.floor(feet + 1.4))) || column(w, next.withY(MathHelper.floor(feet + 0.6)))))
+                    at = next.withY(at.getY());
+                else if (lateral < 0.45) p.move(MovementType.SELF, right.multiply(-step * 0.08));
+            } else {
+                double turn = -step * 0.12;
+                side = new Vec3d(side.x * Math.cos(turn) - side.z * Math.sin(turn), 0, side.x * Math.sin(turn) + side.z * Math.cos(turn)).normalize();
+            }
+        }
+        // Held at the column's side (lattice: slide sideways freely across it).
+        Vec3d c = new Vec3d(at.getX() + 0.5, 0, at.getZ() + 0.5);
+        Vec3d want = c.add(side.multiply(lattice ? 0.45 : 0.36));
+        Vec3d now = p.getPos();
+        double mx = want.x - now.x, mz = want.z - now.z;
+        if (lattice) {
+            // Only the distance out from the face is held; across it the hands go where you move them.
+            double out = mx * side.x + mz * side.z;
+            mx = side.x * out;
+            mz = side.z * out;
+        }
+        p.move(MovementType.SELF, new Vec3d(mx * 0.5, dy, mz * 0.5));
+        p.setVelocity(Vec3d.ZERO);
+        if (p.isOnGround() && dy < 0) leave(p, Vec3d.ZERO);
+        // Face it.
+        float face = (float) Math.toDegrees(Math.atan2(side.x, -side.z));
+        p.setBodyYaw(face);
+        if (dy != 0 && ticks % 7 == 0)
+            w.playSound(p.getX(), p.getY() + 1, p.getZ(), net.minecraft.sound.SoundEvents.BLOCK_CHAIN_STEP, net.minecraft.sound.SoundCategory.PLAYERS, 0.35f, 1.1f, false);
+        return true;
+    }
+
+    // ---- hanging and swinging ----
+
+    private static Vec3d pivot() {
+        Vec3d u = unit(axis);
+        Vec3d base = new Vec3d(at.getX() + 0.5, lineY, at.getZ() + 0.5);
+        return base.add(u.multiply(along - coord(base, axis)));
+    }
+
+    private static boolean hang(ClientPlayerEntity p, MinecraftClient mc, boolean jumpEdge, boolean sneakEdge) {
+        World w = p.getWorld();
+        Vec3d n = perp(axis), u = unit(axis), up = new Vec3d(0, 1, 0);
+        // Which way you face across it.
+        double faceSign = Math.signum(Vec3d.fromPolar(0, p.getYaw()).dotProduct(n));
+        if (faceSign == 0) faceSign = 1;
+        Vec3d swingV = n.multiply(Math.cos(theta)).add(up.multiply(Math.sin(theta))).multiply(omega * COM_R * 1.35);
+        // A quick swing: through, and off at the front of it, flung up and out.
+        boolean fling = quick && omega * Math.signum(omega) > 0.02 && theta * Math.signum(omega) > 0.75;
+        if (jumpEdge || fling) {
+            boolean front = theta * Math.signum(omega) > 0.2;
+            Vec3d v = swingV.multiply(front ? 1.25 : 1.0).add(u.multiply(alongV)).add(0, front ? 0.18 : 0.1, 0);
+            if (Math.abs(omega) < 0.03) v = v.add(n.multiply(faceSign * 0.25)).add(0, 0.25, 0); // from still: a hop off the way you face
+            leave(p, v);
+            return true;
+        }
+        if (sneakEdge) {
+            leave(p, swingV.add(u.multiply(alongV)));
+            return true;
+        }
+        float fwd = p.input.movementForward, sw = p.input.movementSideways;
+        // The pendulum, and the legs pumping it.
+        omega += -(G / COM_R) * Math.sin(theta);
+        if (fwd > 0.1) omega += Math.abs(omega) > 0.004 ? 0.0045 * Math.signum(omega) * (Math.cos(theta) > 0.5 ? 1 : 0) : 0.004 * faceSign;
+        if (fwd < -0.1) omega *= 0.93;
+        omega *= 0.988;
+        theta += omega;
+        if (Math.abs(theta) > 1.55) {
+            theta = Math.signum(theta) * 1.55;
+            omega = 0;
+        }
+        // Hand over hand along it (sideways is along it, the way you face).
+        Vec3d right = new Vec3d(-Vec3d.fromPolar(0, p.getYaw()).z, 0, Vec3d.fromPolar(0, p.getYaw()).x);
+        double want = sw > 0.1f ? -1 : sw < -0.1f ? 1 : 0;
+        double dirAlong = Math.signum(right.dotProduct(u));
+        if (dirAlong == 0) dirAlong = 1;
+        if (want != 0) alongV += (want * dirAlong * -0.085 - alongV) * 0.25;
+        alongV *= 0.86;
+        double next = along + alongV;
+        Vec3d nb = new Vec3d(at.getX() + 0.5, lineY, at.getZ() + 0.5).add(u.multiply(next - coord(new Vec3d(at.getX() + 0.5, 0, at.getZ() + 0.5), axis)));
+        BlockPos cb = BlockPos.ofFloored(nb.x, lineY, nb.z);
+        if (line(w, cb, axis)) {
+            along = next;
+            at = cb;
+        } else alongV = 0;
+        // Where the body is on the swing.
+        Vec3d feet = pivot().add(n.multiply(Math.sin(theta) * HANG_R)).add(0, -Math.cos(theta) * HANG_R, 0);
+        Vec3d move = feet.subtract(p.getPos());
+        Vec3d before = p.getPos();
+        p.move(MovementType.SELF, move);
+        Vec3d did = p.getPos().subtract(before);
+        if (move.lengthSquared() > 1e-4 && did.lengthSquared() < move.lengthSquared() * 0.4) omega *= -0.3; // swung into something
+        p.setVelocity(Vec3d.ZERO);
+        if (p.isOnGround() && Math.abs(theta) < 0.4 && omega * omega < 0.001) leave(p, Vec3d.ZERO);
+        if (!line(w, at, axis)) leave(p, swingV);
+        return true;
+    }
+
+    // ---- on a rope ----
+
+    private static boolean rope(ClientPlayerEntity p, MinecraftClient mc, boolean jumpEdge, boolean sneakEdge) {
+        World w = p.getWorld();
+        Vec3d u = unit(axis);
+        if (jumpEdge) {
+            Vec3d look = Vec3d.fromPolar(0, p.getYaw());
+            leave(p, u.multiply(alongV).add(look.multiply(0.12)).add(0, 0.42, 0));
+            return true;
+        }
+        if (sneakEdge) {
+            // Down: drop and catch it, hanging underneath.
+            mode = Mode.HANG;
+            lineY = at.getY() + 0.5;
+            theta = 0;
+            omega = 0;
+            p.setPosition(pivot().x, lineY - HANG_R, pivot().z);
+            return true;
+        }
+        float fwd = p.input.movementForward;
+        Vec3d look = Vec3d.fromPolar(0, p.getYaw());
+        double dirAlong = Math.signum(look.dotProduct(u));
+        double speed = p.isSprinting() || Move.sprintHeld(mc) ? 0.17 : 0.1;
+        double target = fwd > 0.1 ? speed * dirAlong : fwd < -0.1 ? -0.06 * dirAlong : 0;
+        alongV += (target - alongV) * 0.3;
+        double next = along + alongV;
+        Vec3d base = new Vec3d(at.getX() + 0.5, 0, at.getZ() + 0.5);
+        Vec3d nb = base.add(u.multiply(next - coord(base, axis)));
+        BlockPos under = BlockPos.ofFloored(nb.x, at.getY() + 0.5, nb.z);
+        if (!line(w, under, axis)) {
+            // Off the end: carried on, falling.
+            leave(p, u.multiply(alongV).add(0, 0, 0));
+            return false;
+        }
+        at = under;
+        along = next;
+        Vec3d feet = new Vec3d(nb.x, lineY, nb.z);
+        // Kept to the middle of it.
+        p.move(MovementType.SELF, feet.subtract(p.getPos()));
+        p.setVelocity(Vec3d.ZERO);
+        p.setOnGround(true);
+        if (Math.abs(alongV) > 0.02 && ticks % 6 == 0)
+            w.playSound(p.getX(), p.getY(), p.getZ(), net.minecraft.sound.SoundEvents.BLOCK_CHAIN_STEP, net.minecraft.sound.SoundCategory.PLAYERS, 0.3f, 1.2f, false);
+        return true;
+    }
+
+    // ---- telling the server and everyone (as a parkour act) ----
+
+    private static Mode sent = Mode.NONE;
+
+    private static void sync() {
+        boolean again = mode != Mode.NONE && ++beat >= 20;
+        if (mode == sent && !again) return;
+        beat = 0;
+        sent = mode;
+        if (ClientPlayNetworking.canSend(KataNet.Act.ID))
+            ClientPlayNetworking.send(new KataNet.Act(mode == Mode.NONE ? 0 : ACT_BASE + mode.ordinal() - 1, 0));
+    }
+
+    private static final Map<Integer, Mode> REMOTE = new HashMap<>();
+    private static final Map<Integer, Long> HEARD = new HashMap<>();
+
+    /** Someone else's act: theirs if it's one of these, else they've let go. */
+    static void remote(int entity, int act) {
+        int k = act - ACT_BASE + 1;
+        if (k >= 1 && k <= 3) {
+            REMOTE.put(entity, Mode.values()[k]);
+            HEARD.put(entity, System.nanoTime());
+        } else REMOTE.remove(entity);
+        if (REMOTE.size() > 256) REMOTE.clear();
+    }
+
+    static Mode of(PlayerEntity p) {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        if (mc.player != null && p.getId() == mc.player.getId()) return mode;
+        Mode m = REMOTE.get(p.getId());
+        if (m == null) return Mode.NONE;
+        Long h = HEARD.get(p.getId());
+        return h != null && System.nanoTime() - h < 4_000_000_000L ? m : Mode.NONE;
+    }
+
+    // ---- the body ----
+
+    private static final Vector3f R_SHOULDER = new Vector3f(-5, 2, 0), L_SHOULDER = new Vector3f(5, 2, 0);
+
+    private static void handTo(Pose out, boolean right, Vector3f target, Vector3f pole) {
+        org.joml.Matrix4f inv = Animator.armFrame(out).invert();
+        if (right) Animator.reach(out, Bone.RIGHT_ARM, Bone.RIGHT_FOREARM, R_SHOULDER, target, inv, 1, pole);
+        else Animator.reach(out, Bone.LEFT_ARM, Bone.LEFT_FOREARM, L_SHOULDER, target, inv, 1, pole);
+    }
+
+    /** Climbing, hanging or on a rope: the body to it. Others' too, worked out from where they are. */
+    static void pose(PlayerEntity p, float td, Pose out) {
+        Mode m = of(p);
+        if (m == Mode.NONE) return;
+        World w = p.getWorld();
+        Vec3d pos = p.getLerpedPos(td);
+        float bodyYaw = MathHelper.lerpAngleDegrees(td, p.prevBodyYaw, p.bodyYaw);
+        float t = (System.nanoTime() % 62_831_853_000L) / 1e9f;
+        boolean local = p == MinecraftClient.getInstance().player;
+        switch (m) {
+            case CLIMB -> {
+                // Find what they're on (the nearest column at the hands).
+                BlockPos col = local ? at : nearest(w, pos, true);
+                if (col == null) return;
+                Vec3d c = new Vec3d(col.getX() + 0.5, 0, col.getZ() + 0.5);
+                Vec3d out_ = new Vec3d(pos.x - c.x, 0, pos.z - c.z);
+                if (out_.lengthSquared() < 1e-4) return;
+                out_ = out_.normalize();
+                float face = (float) Math.toDegrees(Math.atan2(out_.x, -out_.z));
+                out.set(Bone.ROOT, 0, MathHelper.wrapDegrees(face - bodyYaw), 0);
+                out.set(Bone.CHEST, 8, 0, 0).set(Bone.HEAD, -18, 0, 0);
+                // Hand over hand, by how high up you are.
+                float ph = (float) (pos.y * 5.5);
+                Vec3d right = new Vec3d(out_.z, 0, -out_.x).multiply(-1);
+                boolean lat = !(w.getBlockState(col).getBlock() instanceof ChainBlock) && !(w.getBlockState(col).getBlock() instanceof RodBlock);
+                double spread = lat ? 0.28 : 0.1, hx = lat ? 0.02 : 0.12;
+                double base = pos.y + 1.75;
+                Vec3d rh = c.add(out_.multiply(hx)).add(right.multiply(spread)).add(0, base + 0.22 * Math.sin(ph), 0);
+                Vec3d lh = c.add(out_.multiply(hx)).add(right.multiply(-spread)).add(0, base - 0.22 * Math.sin(ph), 0);
+                out.set(Bone.RIGHT_ARM, -150, 0, 10).set(Bone.LEFT_ARM, -150, 0, -10);
+                handTo(out, true, Animator.toModel(rh, pos, bodyYaw), new Vector3f(-1, 0.6f, 0.4f));
+                handTo(out, false, Animator.toModel(lh, pos, bodyYaw), new Vector3f(1, 0.6f, 0.4f));
+                float k = MathHelper.sin(ph);
+                out.set(Bone.RIGHT_LEG, -38 - 22 * k, 0, 6).set(Bone.RIGHT_SHIN, 70 + 15 * k, 0, 0);
+                out.set(Bone.LEFT_LEG, -38 + 22 * k, 0, -6).set(Bone.LEFT_SHIN, 70 - 15 * k, 0, 0);
+                out.offset[2] += 1.0f;
+                out.gait = false;
+            }
+            case HANG -> {
+                BlockPos ln = local ? at : nearest(w, pos, false);
+                if (ln == null) return;
+                Direction.Axis a = local ? axis : axisOf(w.getBlockState(ln));
+                if (a == Direction.Axis.Y) return;
+                Vec3d n = perp(a), u = unit(a);
+                double ly = ln.getY() + 0.5;
+                Vec3d onLine = new Vec3d(ln.getX() + 0.5, ly, ln.getZ() + 0.5);
+                onLine = onLine.add(u.multiply(coord(pos, a) - coord(onLine, a)));
+                double faceSign = Math.signum(Vec3d.fromPolar(0, MathHelper.lerpAngleDegrees(td, p.prevHeadYaw, p.headYaw)).dotProduct(n));
+                if (faceSign == 0) faceSign = 1;
+                Vec3d facing = n.multiply(faceSign);
+                float face = (float) Math.toDegrees(Math.atan2(-facing.x, facing.z));
+                // The swing's angle from where they are under it (towards where they face is forward).
+                Vec3d d = pos.subtract(onLine);
+                double th = Math.atan2(d.dotProduct(facing), Math.max(0.2, -d.y));
+                out.set(Bone.ROOT, 0, MathHelper.wrapDegrees(face - bodyYaw), 0);
+                double sw = local ? omega * faceSign : 0;
+                // The whole body hangs along the swing: leaned through it, legs trailing.
+                out.set(Bone.CHEST, (float) -Math.toDegrees(th) * 0.35f, 0, 0).set(Bone.HEAD, -12, 0, 0);
+                float trail = (float) MathHelper.clamp(sw * 260, -40, 40);
+                out.set(Bone.RIGHT_LEG, (float) -Math.toDegrees(th) * 0.5f + trail + 6, 0, 3).set(Bone.RIGHT_SHIN, 18 + Math.abs(trail) * 0.4f, 0, 0);
+                out.set(Bone.LEFT_LEG, (float) -Math.toDegrees(th) * 0.5f + trail - 4, 0, -3).set(Bone.LEFT_SHIN, 24 + Math.abs(trail) * 0.4f, 0, 0);
+                out.set(Bone.RIGHT_ARM, -175, 0, 8).set(Bone.LEFT_ARM, -175, 0, -8);
+                handTo(out, true, Animator.toModel(onLine.add(u.multiply(-0.18 * Math.signum(u.dotProduct(new Vec3d(-facing.z, 0, facing.x))))), pos, bodyYaw), new Vector3f(-1, 0, 0.3f));
+                handTo(out, false, Animator.toModel(onLine.add(u.multiply(0.18 * Math.signum(u.dotProduct(new Vec3d(-facing.z, 0, facing.x))))), pos, bodyYaw), new Vector3f(1, 0, 0.3f));
+                out.gait = false;
+            }
+            case ROPE -> {
+                // Arms out for balance, swaying; the body rocks over the feet.
+                float sway = MathHelper.sin(t * 2.3f) * 9 + MathHelper.sin(t * 5.1f) * 3;
+                out.set(Bone.RIGHT_ARM, -10, 0, 78 + sway).set(Bone.RIGHT_FOREARM, 12, 0, 0);
+                out.set(Bone.LEFT_ARM, -10, 0, -78 + sway).set(Bone.LEFT_FOREARM, 12, 0, 0);
+                out.set(Bone.CHEST, 6, 0, -sway * 0.35f);
+                out.set(Bone.RIGHT_LEG, out.get(Bone.RIGHT_LEG, Pose.PITCH), 0, -2).set(Bone.LEFT_LEG, out.get(Bone.LEFT_LEG, Pose.PITCH), 0, 2);
+            }
+            default -> { }
+        }
+    }
+
+    /** The nearest thing to hold near a body (a column when climbing, else a line overhead). */
+    private static BlockPos nearest(World w, Vec3d pos, boolean col) {
+        BlockPos best = null;
+        double bd = 99;
+        BlockPos.Mutable m = new BlockPos.Mutable();
+        for (int dx = -1; dx <= 1; dx++)
+            for (int dz = -1; dz <= 1; dz++)
+                for (int dy = 0; dy <= 3; dy++) {
+                    m.set(MathHelper.floor(pos.x) + dx, MathHelper.floor(pos.y) + dy, MathHelper.floor(pos.z) + dz);
+                    BlockState s = w.getBlockState(m);
+                    if (!grip(s) || (axisOf(s) == Direction.Axis.Y) != col) continue;
+                    double d = col ? Math.hypot(m.getX() + 0.5 - pos.x, m.getZ() + 0.5 - pos.z) + Math.abs(m.getY() + 0.5 - (pos.y + 1.4)) * 0.3
+                        : Math.abs(m.getY() + 0.5 - (pos.y + HANG_R)) + (axisOf(s) == Direction.Axis.X ? Math.abs(m.getZ() + 0.5 - pos.z) : Math.abs(m.getX() + 0.5 - pos.x));
+                    if (d < bd) {
+                        bd = d;
+                        best = m.toImmutable();
+                    }
+                }
+        return best;
+    }
+}

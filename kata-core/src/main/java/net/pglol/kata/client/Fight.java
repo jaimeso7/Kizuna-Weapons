@@ -240,6 +240,19 @@ public final class Fight {
         send(KataNet.DODGE, dir, 0);
     }
 
+    /**
+     * Something you can put your back or feet to as a wall: solid, and not a thin thing hanging in the
+     * air (a chain, a fence post, a bar): those are for the hands (see Chains), not a cling.
+     */
+    static boolean wallAt(net.minecraft.world.World w, net.minecraft.util.math.BlockPos b) {
+        var st = w.getBlockState(b);
+        if (st.getBlock() instanceof net.minecraft.block.ChainBlock) return false;
+        var shape = st.getCollisionShape(w, b);
+        if (shape.isEmpty()) return false;
+        var box = shape.getBoundingBox();
+        return Math.max(box.getLengthX(), box.getLengthZ()) >= 0.5;
+    }
+
     static boolean clinging() {
         return clock() < clingUntil;
     }
@@ -253,7 +266,7 @@ public final class Fight {
             boolean solid = false;
             for (int up = 0; up <= 1; up++) {
                 net.minecraft.util.math.BlockPos b = net.minecraft.util.math.BlockPos.ofFloored(p.getX(), p.getY() + 0.4 + up * 0.9, p.getZ()).offset(d);
-                if (!w.getBlockState(b).getCollisionShape(w, b).isEmpty()) solid = true;
+                if (wallAt(w, b)) solid = true;
             }
             if (!solid) continue;
             // How far you are from that face.
@@ -273,7 +286,7 @@ public final class Fight {
 
     /** Land on the wall, sideways and crouched like a spider, for up to 1.5 s. */
     private static void cling(ClientPlayerEntity p, Vec3d normal) {
-        if (!canCling(normal)) return;
+        if (!canCling(normal) || Rigging.active() || Rigging.near(p)) return; // something to hold instead
         if (clungThisJump && clingGrant > 0 && (lastCling == null || normal.dotProduct(lastCling) >= 0.3)) clingGrant--;
         lastCling = normal;
         thrustUntil = 0;
@@ -407,16 +420,16 @@ public final class Fight {
         var w = p.getWorld();
         for (double up : new double[] {2.3, 3.2, 4.1}) {
             net.minecraft.util.math.BlockPos b = net.minecraft.util.math.BlockPos.ofFloored(p.getX() - n.x * 0.8, p.getY() + up, p.getZ() - n.z * 0.8);
-            if (w.getBlockState(b).getCollisionShape(w, b).isEmpty()) return false;
+            if (!wallAt(w, b)) return false;
         }
         for (double up = 0.6; up <= 3.4; up += 0.4) {
             net.minecraft.util.math.BlockPos wallB = net.minecraft.util.math.BlockPos.ofFloored(p.getX() - n.x * 0.8, p.getY() + up, p.getZ() - n.z * 0.8);
-            var shape = w.getBlockState(wallB).getCollisionShape(w, wallB);
+            var shape = wallAt(w, wallB) ? w.getBlockState(wallB).getCollisionShape(w, wallB) : net.minecraft.util.shape.VoxelShapes.empty();
             if (!shape.isEmpty() && shape.getMax(net.minecraft.util.math.Direction.Axis.Y) < 0.99) return false; // a slab or step lip in the wall
             net.minecraft.util.math.BlockPos ahead = net.minecraft.util.math.BlockPos.ofFloored(p.getX() - n.x * 0.35, p.getY() + up, p.getZ() - n.z * 0.35);
             if (!ahead.equals(net.minecraft.util.math.BlockPos.ofFloored(p.getX(), p.getY() + up, p.getZ()))
-                || !w.getBlockState(ahead).getCollisionShape(w, ahead).isEmpty()) {
-                if (!w.getBlockState(ahead).getCollisionShape(w, ahead).isEmpty()) return false; // something sticking out of the wall to grab
+                || wallAt(w, ahead)) {
+                if (wallAt(w, ahead)) return false; // something sticking out of the wall to grab
             }
         }
         return true;
@@ -433,7 +446,7 @@ public final class Fight {
     private static boolean wallAtHead(ClientPlayerEntity p, Vec3d n) {
         var w = p.getWorld();
         net.minecraft.util.math.BlockPos b = net.minecraft.util.math.BlockPos.ofFloored(p.getX() - n.x * 0.8, p.getY() + 1.5, p.getZ() - n.z * 0.8);
-        return !w.getBlockState(b).getCollisionShape(w, b).isEmpty();
+        return wallAt(w, b);
     }
 
     static boolean wallRunning() {

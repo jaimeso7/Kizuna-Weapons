@@ -280,6 +280,7 @@ public final class Parkour {
     private static final Map<Integer, Remote> REMOTE = new HashMap<>();
 
     public static void remote(int entity, int m, int s) {
+        Rigging.remote(entity, m);
         Mode md = m >= 0 && m < Mode.values().length ? Mode.values()[m] : Mode.NONE;
         if (md == Mode.NONE) REMOTE.remove(entity);
         else {
@@ -401,6 +402,14 @@ public final class Parkour {
         if (p == null) {
             mode = Mode.NONE;
             marker = null;
+            return;
+        }
+        if (Rigging.active()) {
+            // Holding on to something thin (see Rigging): parkour waits, and the drop starts again from here.
+            if (mode != Mode.NONE && mode != Mode.RAGDOLL) set(Mode.NONE);
+            peakY = p.getY();
+            sentMode = Mode.NONE; // Rigging says what we're doing meanwhile
+            lastJump = true;
             return;
         }
         boolean jump = mc.options.jumpKey.isPressed() && mc.currentScreen == null;
