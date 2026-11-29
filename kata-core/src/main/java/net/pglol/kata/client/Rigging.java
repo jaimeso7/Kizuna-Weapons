@@ -59,6 +59,10 @@ public final class Rigging {
     // Hanging: the swing (radians, radians a tick) and the slide along it (blocks, blocks a tick); the
     // line's height; on a rope, its top.
     private static double theta, omega, along, alongV, lineY, goodTheta;
+    // On a rope: how far off its middle you still are (eased in, never snapped), and how far you've
+    // walked (a footfall sounds every ROPE_STEP, the same spacing the feet are drawn at).
+    private static double ropeLat, ropeWalk;
+    static final double ROPE_STEP = 0.42;
     private static boolean quick, lastJump = true, lastSneak = true;
     private static int cooldown, ticks, beat;
     private static BlockPos lastLine;
@@ -200,7 +204,17 @@ public final class Rigging {
                         }
                         continue;
                     }
-                    if (ground) continue;
+                    if (ground) {
+                        // Walking (or running) out onto it: straight onto the rope, the pace kept.
+                        double offG = Math.abs(coord(pos, a == Direction.Axis.X ? Direction.Axis.Z : Direction.Axis.X) - (a == Direction.Axis.X ? cz : cx));
+                        double aboveG = pos.y - top(w, m);
+                        if (Math.abs(coord(pos, a) - (a == Direction.Axis.X ? cx : cz)) <= 0.65 && aboveG > -0.1 && aboveG < 0.12 && offG < 0.35 && offG < bestD) {
+                            bestD = offG;
+                            best = m.toImmutable();
+                            bestMode = Mode.ROPE;
+                        }
+                        continue;
+                    }
                     double off = Math.abs(coord(pos, a == Direction.Axis.X ? Direction.Axis.Z : Direction.Axis.X) - (a == Direction.Axis.X ? cz : cx));
                     // Along it: only the piece you're actually by (not one further down the line).
                     if (Math.abs(coord(pos, a) - (a == Direction.Axis.X ? cx : cz)) > 0.65) continue;
@@ -233,8 +247,10 @@ public final class Rigging {
                 start(p, Mode.ROPE, best, a);
                 lineY = top(w, best);
                 along = coord(pos, a);
-                alongV = v.dotProduct(unit(a));
-                p.setPosition(snap(pos, best, a).x, lineY, snap(pos, best, a).z);
+                alongV = MathHelper.clamp(v.dotProduct(unit(a)), -0.3, 0.3);
+                // Eased onto the middle of it over the next few steps rather than put there.
+                ropeLat = off;
+                ropeWalk = 0;
                 p.setVelocity(Vec3d.ZERO);
                 return;
             }
@@ -642,9 +658,10 @@ public final class Rigging {
         float fwd = p.input.movementForward;
         Vec3d look = Vec3d.fromPolar(0, p.getYaw());
         double dirAlong = Math.signum(look.dotProduct(u));
-        double speed = p.isSprinting() || Move.sprintHeld(mc) ? 0.17 : 0.1;
+        double speed = p.isSprinting() || Move.sprintHeld(mc) ? 0.19 : 0.1;
         double target = fwd > 0.1 ? speed * dirAlong : fwd < -0.1 ? -0.06 * dirAlong : 0;
-        alongV += (target - alongV) * 0.3;
+        // Coming on fast (off a run), the pace bleeds off over a moment instead of stopping dead.
+        alongV += (target - alongV) * (Math.abs(alongV) > speed + 0.01 ? 0.12 : 0.3);
         double next = along + alongV;
         Vec3d base = new Vec3d(at.getX() + 0.5, 0, at.getZ() + 0.5);
         Vec3d nb = base.add(u.multiply(next - coord(base, axis)));
@@ -656,13 +673,18 @@ public final class Rigging {
         }
         at = under;
         along = next;
-        Vec3d feet = new Vec3d(nb.x, lineY, nb.z);
-        // Kept to the middle of it.
+        // Drawn to the middle of it (eased, from wherever you came on).
+        ropeLat *= 0.72;
+        if (Math.abs(ropeLat) < 0.005) ropeLat = 0;
+        Vec3d feet = new Vec3d(nb.x, lineY, nb.z).add(perp(axis).multiply(ropeLat));
         p.move(MovementType.SELF, feet.subtract(p.getPos()));
         p.setVelocity(Vec3d.ZERO);
         p.setOnGround(true);
-        if (Math.abs(alongV) > 0.02 && ticks % 6 == 0)
-            w.playSound(p.getX(), p.getY(), p.getZ(), net.minecraft.sound.SoundEvents.BLOCK_CHAIN_STEP, net.minecraft.sound.SoundCategory.PLAYERS, 0.3f, 1.2f, false);
+        // A footfall each time a foot comes down (the same spacing the feet are drawn with).
+        double was = ropeWalk;
+        ropeWalk += Math.abs(alongV);
+        if (Math.floor(ropeWalk / ROPE_STEP) != Math.floor(was / ROPE_STEP))
+            w.playSound(p.getX(), p.getY(), p.getZ(), net.minecraft.sound.SoundEvents.BLOCK_CHAIN_STEP, net.minecraft.sound.SoundCategory.PLAYERS, 0.3f, 1.1f + w.random.nextFloat() * 0.15f, false);
         return true;
     }
 
@@ -705,7 +727,7 @@ public final class Rigging {
 
     private static final Map<Integer, Double> FACE = new HashMap<>(), TH = new HashMap<>(), SWV = new HashMap<>();
     private static final Map<Integer, Float> STILL = new HashMap<>(), MOVE_W = new HashMap<>(), ONE = new HashMap<>(), FACE_YAW = new HashMap<>();
-    private static final Map<Integer, Double> DIST = new HashMap<>(), MOVE_DIR = new HashMap<>(), ALONG_V = new HashMap<>();
+    private static final Map<Integer, Double> DIST = new HashMap<>(), MOVE_DIR = new HashMap<>(), ALONG_V = new HashMap<>(), ROPE_SP = new HashMap<>();
     private static final Map<Integer, Vec3d> LAST_P = new HashMap<>();
     private static final Map<Integer, Long> LAST_N = new HashMap<>();
 
@@ -780,6 +802,7 @@ public final class Rigging {
         if (m == Mode.NONE && LAST_N.remove(p.getId()) != null) {
             LAST_P.remove(p.getId());
             MOVE_W.remove(p.getId());
+            ROPE_SP.remove(p.getId());
         }
         if (m != Mode.HANG && m != Mode.ROPE && FACE.remove(p.getId()) != null) {
             ONE.remove(p.getId());
@@ -962,10 +985,16 @@ public final class Rigging {
                 Vec3d lastP = LAST_P.get(id);
                 LAST_P.put(id, pos);
                 double step = lastP == null ? 0 : Math.hypot(pos.x - lastP.x, pos.z - lastP.z);
+                if (step > 1.0) step = 0; // a teleport, not a step
                 double dist = DIST.getOrDefault(id, 0.0) + step;
                 DIST.put(id, dist);
+                // Walking or standing, from the pace over the last moment (frames where someone else's
+                // position didn't happen to move aren't a stop, so the feet don't flicker between).
+                double sp = ROPE_SP.getOrDefault(id, 0.0);
+                if (dt > 0) sp += (step / dt - sp) * Math.min(1, dt * 5);
+                ROPE_SP.put(id, sp);
                 float mw = MOVE_W.getOrDefault(id, 0f);
-                mw += ((step > 0.002 ? 1 : 0) - mw) * Math.min(1, dt * 7);
+                mw += ((float) MathHelper.clamp((sp - 0.15) / 0.6, 0, 1) - mw) * Math.min(1, dt * 6);
                 MOVE_W.put(id, mw);
                 Vec3d ropeDir = null;
                 // The end of the line near: more of a struggle.
@@ -985,7 +1014,7 @@ public final class Rigging {
                     if (lookU * fs < -0.3) fs = -fs;
                     FACE.put(id, fs);
                     float target = (float) Math.toDegrees(Math.atan2(-u.x * fs, u.z * fs));
-                    float face = FACE_YAW.getOrDefault(id, target);
+                    float face = FACE_YAW.getOrDefault(id, bodyYaw);
                     face += MathHelper.wrapDegrees(target - face) * Math.min(1, dt * 6);
                     FACE_YAW.put(id, face);
                     out.set(Bone.ROOT, Pose.YAW, MathHelper.wrapDegrees(face - bodyYaw));
@@ -995,7 +1024,7 @@ public final class Rigging {
                     // The feet on the line itself, one in front of the other (crossing over it as they
                     // go), each planted while the body passes over it, then lifted and swung through to
                     // the next spot; knees soft, the body a little low over them.
-                    final double S = 0.36; // how far a foot travels in a step (relative to the body)
+                    final double S = ROPE_STEP; // how far a foot travels in a step (relative to the body)
                     out.offset[1] += 1.4f; // knees bent: low and balanced
                     for (int f = 0; f < 2; f++) {
                         boolean rightFoot = f == 0;
@@ -1027,10 +1056,12 @@ public final class Rigging {
                     out.set(Bone.RIGHT_LEG, -24 * sn * mw, 0, -4).set(Bone.RIGHT_SHIN, 6 + 30 * Math.max(0, cs) * mw, 0, 0);
                     out.set(Bone.LEFT_LEG, 24 * sn * mw, 0, 4).set(Bone.LEFT_SHIN, 6 + 30 * Math.max(0, -cs) * mw, 0, 0);
                 }
-                float wob = 1 + 0.6f * mw + 1.3f * edge;
-                float tip = (MathHelper.sin(t * 1.3f) * 4.5f + MathHelper.sin(t * 3.1f + 1.1f) * 2.2f + MathHelper.sin(t * 7.3f + 0.4f) * 0.8f) * wob;
-                out.set(Bone.ROOT, Pose.ROLL, out.get(Bone.ROOT, Pose.ROLL) + tip);
-                out.set(Bone.CHEST, 6, 0, -tip * 0.7f);
+                // The tip is slow (a lean caught, not a shiver), and taken in the body above the hips so
+                // the feet stay set on the line under it.
+                float wob = 1 + 0.4f * mw + 1.2f * edge;
+                float tip = (MathHelper.sin(t * 0.9f) * 4.0f + MathHelper.sin(t * 1.7f + 1.1f) * 1.6f) * wob;
+                out.set(Bone.ROOT, Pose.ROLL, out.get(Bone.ROOT, Pose.ROLL) + tip * 0.25f);
+                out.set(Bone.CHEST, 6, 0, tip * 0.75f);
                 out.set(Bone.HEAD, Pose.ROLL, -tip * 0.4f);
                 // The arms see-saw against the tip to catch it.
                 out.set(Bone.RIGHT_ARM, -10, 0, 78 + tip * 2.6f).set(Bone.RIGHT_FOREARM, 12 + Math.abs(tip), 0, 0);
