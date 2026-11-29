@@ -1646,6 +1646,10 @@ public final class Fight {
             Meditate.heard(entity, a);
             return;
         }
+        if (kind == KataNet.BOW || kind == KataNet.BOW_ASK) {
+            Bow.heard(entity, kind, a);
+            return;
+        }
         if (kind == KataNet.GRAB) {
             KitClient.grabbed(entity);
             return;

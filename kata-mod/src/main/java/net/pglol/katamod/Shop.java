@@ -163,7 +163,7 @@ public final class Shop {
     /** A player's Kata profile: credits, crate keys, the season pass, the cosmetics they own, crate pity. */
     static final class Profile {
         long credits;
-        int keys, xp, pity;
+        int keys, xp, pity, honor;
         boolean premium;
         long freeClaimed, premClaimed;
         List<String> owned = new ArrayList<>();
@@ -230,6 +230,16 @@ public final class Shop {
         of(p.getUuid()).credits += n;
         save();
         send(p);
+    }
+
+    /** Honour (courtesy shown: bows returned). A mark of character, no advantage. */
+    public static void honor(ServerPlayerEntity p, int n) {
+        of(p.getUuid()).honor += n;
+        save();
+    }
+
+    public static int honorOf(java.util.UUID id) {
+        return of(id).honor;
     }
 
     /** Season pass XP (bouts give it). */

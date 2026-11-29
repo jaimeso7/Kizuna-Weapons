@@ -269,6 +269,7 @@ public final class Animator {
         Fight.apply(p, td, out);
         Fight.react(p, out); // a hit landing: the body reacts to where and how it was struck
         Grip.pose(p, out); // a grapple over everything
+        Bow.pose(p, out);
         if (!(Fight.previewing && p == MinecraftClient.getInstance().player)) Afterimages.record(p, out, td);
         s.out = out;
         return out;

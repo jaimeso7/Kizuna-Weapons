@@ -55,8 +55,13 @@ public final class BoutHud {
         TextRenderer tr = mc.textRenderer;
         int w = c.getScaledWindowWidth(), h = c.getScaledWindowHeight(), cx = w / 2;
         float in = ease(secs(shownAt) / 0.45f);
-        if (bout.phase() == 1) {
+        if (bout.phase() == 1 || bout.phase() == 6) {
             waiting(c, tr, cx, (int) (-30 + 40 * in) + net.pglol.kata.client.Hud.topBar());
+            return;
+        }
+        if (bout.phase() == 7) {
+            lineup(c, tr, cx, (int) (-30 + 40 * in) + net.pglol.kata.client.Hud.topBar());
+            callout(c, tr, w, h);
             return;
         }
         // Below the lock-on letterbox bar when it's closed.
@@ -66,11 +71,49 @@ public final class BoutHud {
     }
 
     private static void waiting(DrawContext c, TextRenderer tr, int cx, int y) {
-        String a = "ON THE MAT", b = "Waiting for an opponent  ·  a bot steps up in " + bout.waitSecs();
+        String a = "ON THE MAT", b = bout.phase() == 6 ? bout.aka() + " is choosing the bout"
+            : bout.waitSecs() > 0 ? "Waiting for an opponent  ·  a bot steps up in " + bout.waitSecs() : "Waiting for a challenger  ·  step onto the mat";
         int bw = Math.max(spacedWidth(tr, a, 0.7f, 2), (int) (tr.getWidth(b) * 0.75f)) + 28;
         para(c, cx - bw / 2f, y, bw, 24, 8, INK);
         spaced(c, tr, a, cx, y + 5, 0.7f, 2, GOLD);
         Ui.text(c, tr, b, cx - tr.getWidth(b) * 0.75f / 2, y + 14, 0.75f, PAPER);
+    }
+
+    private static String modeName(int m) {
+        return switch (m) { case BoutNet.KNOCKOUT -> "KENKA"; case BoutNet.KOTH -> "OYAMA NO TAISHO"; default -> "SHOBU SANBON"; };
+    }
+
+    /** King of the hill between rounds: the king, the line, and when the next one steps in. */
+    private static void lineup(DrawContext c, TextRenderer tr, int cx, int y) {
+        String a = "OYAMA NO TAISHO";
+        String b = bout.line().isEmpty() ? "Step onto the mat to join the line" : bout.waitSecs() > 0 ? "Next round in " + bout.waitSecs() : "Next round";
+        int bw = Math.max(200, (int) (tr.getWidth(b) * 0.75f) + 28);
+        para(c, cx - bw / 2f, y, bw, 24, 8, INK);
+        spaced(c, tr, a, cx, y + 5, 0.7f, 2, GOLD);
+        Ui.text(c, tr, b, cx - tr.getWidth(b) * 0.75f / 2, y + 14, 0.75f, PAPER);
+        kingAndLine(c, tr, cx, y + 30, bout.aka(), bout.akaScore());
+    }
+
+    /** The king (crowned) and the line under, each with their points. */
+    private static void kingAndLine(DrawContext c, TextRenderer tr, int cx, int y, String kingName, int kingPts) {
+        java.util.List<String> parts = new java.util.ArrayList<>();
+        if (!kingName.isEmpty()) parts.add("\u2605 " + kingName.toUpperCase() + "  " + kingPts);
+        if (!bout.line().isEmpty()) for (String s : bout.line().split(",")) {
+            int i = s.lastIndexOf(':');
+            parts.add((i > 0 ? s.substring(0, i) : s).toUpperCase() + "  " + (i > 0 ? s.substring(i + 1) : "0"));
+        }
+        if (parts.isEmpty()) return;
+        float sc = 0.6f;
+        int total = 0;
+        for (String p : parts) total += (int) (tr.getWidth(p) * sc) + 14;
+        float x = cx - total / 2f;
+        for (int i = 0; i < parts.size(); i++) {
+            String p = parts.get(i);
+            int pw = (int) (tr.getWidth(p) * sc) + 8;
+            c.fill((int) x, y, (int) x + pw, y + 10, i == 0 && !kingName.isEmpty() ? Ui.alpha(GOLD, 0.85f) : INK);
+            Ui.text(c, tr, p, x + 4, y + 2, sc, i == 0 && !kingName.isEmpty() ? 0xFF111111 : PAPER);
+            x += pw + 6;
+        }
     }
 
     /** The card: aka's plate, the clock, ao's plate. */
@@ -80,12 +123,39 @@ public final class BoutHud {
         para(c, cx - clockW / 2f, y, clockW, ph, 6, INK);
         c.fill(cx - clockW / 2 + 6, y, cx + clockW / 2 - 6, y + 1, GOLD);
         String time = bout.left() / 60 + ":" + String.format("%02d", bout.left() % 60);
-        spaced(c, tr, "SHOBU SANBON", cx, y + 4, 0.45f, 1, DIM);
+        spaced(c, tr, modeName(bout.mode()), cx, y + 4, 0.45f, 1, DIM);
         float ts = 1.35f;
         boolean low = bout.left() <= 15 && bout.phase() == 3;
         Ui.text(c, tr, time, cx - tr.getWidth(time) * ts / 2, y + 12, ts, low && (System.currentTimeMillis() / 400) % 2 == 0 ? AKA : PAPER);
         plate(c, tr, cx - clockW / 2f - 2, y, plateW, ph, true, bout.aka(), bout.akaScore(), bout.akaFouls(), bout.you() == 1, akaFlash);
         plate(c, tr, cx + clockW / 2f + 2, y, plateW, ph, false, bout.ao(), bout.aoScore(), bout.aoFouls(), bout.you() == 2, aoFlash);
+        if (bout.mode() == BoutNet.KNOCKOUT) {
+            // Health, both sides, draining in from the clock.
+            hpBar(c, cx - clockW / 2f - 2, y + ph + 3, plateW, true, bout.akaHp());
+            hpBar(c, cx + clockW / 2f + 2, y + ph + 3, plateW, false, bout.aoHp());
+        }
+        if (bout.mode() == BoutNet.KOTH && !bout.line().isEmpty()) kingAndLine(c, tr, cx, y + ph + 14, "", 0);
+    }
+
+    private static final java.util.Map<Boolean, Float> HP_SHOWN = new java.util.HashMap<>();
+
+    private static void hpBar(DrawContext c, float inner, int y, int bw, boolean left, int hp) {
+        float k = MathHelper.clamp(hp / 100f, 0, 1);
+        float was = HP_SHOWN.getOrDefault(left, k);
+        was += (k - was) * 0.06f; // the lost part trails off
+        if (was < k) was = k;
+        HP_SHOWN.put(left, was);
+        int col = left ? AKA : AO;
+        float x0 = left ? inner - bw : inner;
+        c.fill((int) x0, y, (int) (x0 + bw), y + 6, 0xCC0B0B0D);
+        // From the outer end in: what's left sits against the far edge, draining towards it.
+        if (left) {
+            c.fill((int) (inner - bw * was), y + 1, (int) inner, y + 5, Ui.alpha(0xFFFFFF, 0.5f));
+            c.fill((int) (inner - bw * k), y + 1, (int) inner, y + 5, col);
+        } else {
+            c.fill((int) inner, y + 1, (int) (inner + bw * was), y + 5, Ui.alpha(0xFFFFFF, 0.5f));
+            c.fill((int) inner, y + 1, (int) (inner + bw * k), y + 5, col);
+        }
     }
 
     /** One side's plate, slanting away from the clock: name, pips, penalties, and the score at the inner end. */
@@ -117,7 +187,7 @@ public final class BoutHud {
         float tx = left ? x0 + 14 : inner + 36;
         Ui.text(c, tr, side, tx, y + 4, 0.5f, Ui.alpha(PAPER, 0.7f));
         Ui.text(c, tr, nm, tx, y + 10, 0.7f, PAPER);
-        for (int i = 0; i < 3; i++) {
+        if (bout.mode() == BoutNet.OFFICIAL) for (int i = 0; i < 3; i++) {
             float px = tx + 3 + i * 9, py = y + 22;
             diamond(c, px, py, 3, score > i ? PAPER : Ui.alpha(PAPER, 0.22f));
         }

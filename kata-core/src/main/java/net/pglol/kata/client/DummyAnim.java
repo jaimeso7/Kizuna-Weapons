@@ -151,6 +151,7 @@ public final class DummyAnim {
         s.prev = out.copy();
         Fight.react(d, out); // a hit landing on it
         Grip.pose(d, out); // caught in a hold
+        Bow.pose(d, out);
         Afterimages.record(d, out, td);
         s.shown = out;
         return out;

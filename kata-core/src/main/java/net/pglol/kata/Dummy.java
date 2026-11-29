@@ -134,6 +134,9 @@ public class Dummy extends PathAwareEntity {
         return dataTracker.get(BLOCK);
     }
 
+    /** A fighter (a bout's bot), not a training dummy: its health really runs down (whoever runs it decides what a knockout means). */
+    public boolean mortal;
+
     public int knocks() {
         return dataTracker.get(KNOCKS);
     }
@@ -173,6 +176,7 @@ public class Dummy extends PathAwareEntity {
             }
         }
         // Never knocked out: a hit that would finish it resets it instead.
+        if (mortal) return super.damage(source, amount); // a real fighter (a bout's): it can be knocked out
         if (amount >= getHealth() - 0.5f) setHealth(getMaxHealth());
         return super.damage(source, Math.min(amount, getMaxHealth() - 1));
     }

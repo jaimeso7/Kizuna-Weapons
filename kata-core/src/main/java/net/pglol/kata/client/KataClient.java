@@ -69,7 +69,9 @@ public final class KataClient implements ClientModInitializer {
         HudRenderCallback.EVENT.register((c, tick) -> KitClient.hud(c));
         KitClient.init();
         Grip.init();
+        Bow.init();
         HudRenderCallback.EVENT.register((c, tick) -> Grip.hud(c));
+        HudRenderCallback.EVENT.register((c, tick) -> Bow.hud(c));
         net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.JOIN.register((h, s, mc) -> mc.execute(Deck::sendStyle));
         net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents.AFTER_ENTITIES.register(ctx -> {
             if (ctx.consumers() != null) {
@@ -95,6 +97,7 @@ public final class KataClient implements ClientModInitializer {
         Fight.tick(mc);
         KitClient.tick(mc);
         Grip.tick(mc);
+        Bow.tick(mc);
         Meditate.tick(mc);
         KataCam.tick(mc);
         if (mc.player != null) Ragdoll.syncOut(mc.player);

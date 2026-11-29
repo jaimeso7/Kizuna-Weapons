@@ -17,6 +17,7 @@ public final class KataMod implements ModInitializer {
         BoutNet.register();
         Shop.register();
         Tournament.register();
+        HonorEvent.register();
         KataCore.LOG.info("Kata ready");
     }
 }

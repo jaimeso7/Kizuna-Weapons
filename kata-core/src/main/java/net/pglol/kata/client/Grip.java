@@ -372,12 +372,17 @@ public final class Grip {
                 float down = kind == 2 && hs >= SLAM_UP && hs < SLAM_END ? (hs < SLAM_DOWN ? smooth((hs - SLAM_UP) / (SLAM_DOWN - SLAM_UP)) : 1 - smooth((hs - SLAM_DOWN) / (SLAM_END - SLAM_DOWN))) : 0;
                 boolean aim = AIMS.containsKey(id);
                 float thrown = kind == 3 && hs < 0.4f ? 1 - hs / 0.4f : 0;
-                out.set(Bone.CHEST, 10 - 18 * lift + 42 * down, (aim ? 22 : 0) - 30 * thrown, -6);
-                out.offset[1] += 3.5f * down;
-                out.set(Bone.RIGHT_LEG, -26 * down, 0, 3).set(Bone.RIGHT_SHIN, 50 * down, 0, 0);
-                out.set(Bone.LEFT_LEG, -36 * down, 0, -3).set(Bone.LEFT_SHIN, 58 * down, 0, 0);
+                // Running with them, the legs and the free arm keep the run; only a slam, a throw's wind-up or its
+                // follow-through takes the body over.
+                float busy = Math.max(Math.max(lift, down), Math.max(aim ? 1 : 0, thrown));
+                out.set(Bone.CHEST, out.get(Bone.CHEST, Pose.PITCH) * (1 - busy) + (10 - 18 * lift + 42 * down) * busy,
+                    out.get(Bone.CHEST, Pose.YAW) * (1 - busy) + ((aim ? 22 : 0) - 30 * thrown) * busy, out.get(Bone.CHEST, Pose.ROLL) - 6);
+                if (down > 0) {
+                    out.offset[1] += 3.5f * down;
+                    out.set(Bone.RIGHT_LEG, MathHelper.lerp(down, out.get(Bone.RIGHT_LEG, Pose.PITCH), -26), 0, 3).set(Bone.RIGHT_SHIN, MathHelper.lerp(down, out.get(Bone.RIGHT_SHIN, Pose.PITCH), 50), 0, 0);
+                    out.set(Bone.LEFT_LEG, MathHelper.lerp(down, out.get(Bone.LEFT_LEG, Pose.PITCH), -36), 0, -3).set(Bone.LEFT_SHIN, MathHelper.lerp(down, out.get(Bone.LEFT_SHIN, Pose.PITCH), 58), 0, 0);
+                }
                 out.set(Bone.RIGHT_ARM, 10, 0, 20).set(Bone.RIGHT_FOREARM, 20, 0, 0);
-                out.set(Bone.LEFT_ARM, -30, 0, -22).set(Bone.LEFT_FOREARM, 50, 0, 0);
                 if (thrown > 0) {
                     // The throw's follow-through: the arm whipped round and out in front.
                     out.set(Bone.RIGHT_ARM, -70 - 40 * thrown, -30 * thrown, 10).set(Bone.RIGHT_FOREARM, 10, 0, 0);
