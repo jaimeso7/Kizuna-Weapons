@@ -92,6 +92,8 @@ public final class KataClient implements ClientModInitializer {
     }
 
     private static void tick(MinecraftClient mc) {
+        KataBrand.icon(mc);
+        KataBrand.icon(mc);
         Move.tick(mc);
         Parkour.tick(mc);
         Fight.tick(mc);

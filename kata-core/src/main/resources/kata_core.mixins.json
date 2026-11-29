@@ -29,7 +29,9 @@
     "HurtTiltMixin",
     "GameMenuMixin",
     "SlotAccessor",
-    "ContainerScreenMixin"
+    "ContainerScreenMixin",
+    "SplashMixin",
+    "WindowTitleMixin"
   ],
   "injectors": {
     "defaultRequire": 1
