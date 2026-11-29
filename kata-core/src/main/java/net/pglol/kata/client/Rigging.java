@@ -270,6 +270,9 @@ public final class Rigging {
         }
         side = out;
         p.setVelocity(Vec3d.ZERO);
+        hopT = -1;
+        gripR = pos.y + 1.95;
+        gripL = pos.y + 1.5;
     }
 
     private static boolean facing(PlayerEntity p, double x, double z) {
@@ -408,25 +411,53 @@ public final class Rigging {
             leave(p, look.multiply(0.42).add(0, 0.45, 0));
             return true;
         }
-        double speed = Move.sprintHeld(mc) && !Move.winded() ? 0.15 : 0.1;
-        double dy = sneak ? -0.32 : fwd > 0.1 ? speed : fwd < -0.1 ? -speed : 0;
-        // The hands need something to hold: the highest grip within reach above you.
+        // Hand over hand, in hops: up, a hand reaches for the next hold with the body still, then the
+        // arms pull and the feet push and the body surges up to it; down, the body lets itself drop a
+        // hold and the hands follow. Crouch slides.
         double feet = p.getY();
-        boolean above = column(w, BlockPos.ofFloored(at.getX() + 0.5, feet + 2.0 + Math.max(0, dy), at.getZ() + 0.5));
+        boolean quickHop = Move.sprintHeld(mc) && !Move.winded();
+        boolean above = column(w, BlockPos.ofFloored(at.getX() + 0.5, feet + 2.0 + HOP, at.getZ() + 0.5));
         boolean held = column(w, BlockPos.ofFloored(at.getX() + 0.5, feet + 1.4, at.getZ() + 0.5)) || column(w, BlockPos.ofFloored(at.getX() + 0.5, feet + 0.6, at.getZ() + 0.5));
-        if (dy > 0 && !above) {
-            // At the top: pulled up over it.
-            if (fwd > 0.1) {
-                leave(p, side.multiply(-0.18).add(0, 0.5, 0));
-                return true;
-            }
-            dy = 0;
+        double dy = 0;
+        if (hopT < 0) {
+            if (sneak) {
+                dy = -0.32;
+                gripR = feet + dy + 1.9;
+                gripL = feet + dy + 1.5;
+            } else if (fwd > 0.1) {
+                if (above) startHop(p, 1, quickHop);
+                else {
+                    // At the top: pulled up over it.
+                    leave(p, side.multiply(-0.18).add(0, 0.5, 0));
+                    return true;
+                }
+            } else if (fwd < -0.1) startHop(p, -1, quickHop);
         }
-        if (!held && dy <= 0) {
+        if (hopT >= 0) {
+            float was = hopT;
+            hopT += 1f / (hopTime * 20);
+            float u = Math.min(1, hopT);
+            double target = hopY0 + HOP * hopDir * surge(u, hopDir);
+            dy = target - feet;
+            BlockState gs = w.getBlockState(at);
+            var sg = gs.getSoundGroup();
+            // The hand closing on the next hold, the feet driving off.
+            float grabAt = hopDir > 0 ? REACH : 1.0f, pushAt = hopDir > 0 ? REACH + 0.02f : 0.05f;
+            if (was < grabAt && u >= grabAt) w.playSound(p.getX(), Math.max(gripR, gripL) + (hopDir > 0 ? HOP : 0), p.getZ(), sg.getHitSound(), net.minecraft.sound.SoundCategory.PLAYERS, 0.45f, sg.getPitch() * 1.15f, false);
+            if (was < pushAt && u >= pushAt) w.playSound(p.getX(), feet + 0.3, p.getZ(), sg.getStepSound(), net.minecraft.sound.SoundCategory.PLAYERS, 0.35f, sg.getPitch() * 0.9f, false);
+            if (hopT >= 1) {
+                // The moving hand has its new hold.
+                if (hopRight) gripR = reachTo;
+                else gripL = reachTo;
+                hops++;
+                hopT = -1;
+                if (quickHop && hopDir > 0 && !p.isCreative()) Move.spend(0.015f);
+            }
+        }
+        if (!held && dy <= 0 && hopT < 0) {
             leave(p, new Vec3d(0, -0.1, 0));
             return true;
         }
-        if (Move.sprintHeld(mc) && dy > 0 && !p.isCreative() && ticks % 10 == 0) Move.spend(0.02f);
         // Round a chain, along a lattice.
         int step = sw > 0.1f ? 1 : sw < -0.1f ? -1 : 0;
         if (step != 0) {
@@ -460,9 +491,40 @@ public final class Rigging {
         // Face it.
         float face = (float) Math.toDegrees(Math.atan2(side.x, -side.z));
         p.setBodyYaw(face);
-        if (dy != 0 && ticks % 7 == 0)
-            w.playSound(p.getX(), p.getY() + 1, p.getZ(), net.minecraft.sound.SoundEvents.BLOCK_CHAIN_STEP, net.minecraft.sound.SoundCategory.PLAYERS, 0.35f, 1.1f, false);
+        if (sneak && hopT < 0 && ticks % 4 == 0) {
+            var sg = w.getBlockState(at).getSoundGroup();
+            w.playSound(p.getX(), p.getY() + 1.6, p.getZ(), sg.getStepSound(), net.minecraft.sound.SoundCategory.PLAYERS, 0.25f, sg.getPitch() * 1.3f, false);
+        }
         return true;
+    }
+
+    // Climbing in hops: how far each one goes, how much of it is the hand reaching (the body still).
+    static final double HOP = 0.5;
+    static final float REACH = 0.42f;
+    private static float hopT = -1, hopTime;
+    private static int hopDir, hops;
+    private static double hopY0, gripR, gripL, reachFrom, reachTo;
+    private static boolean hopRight;
+
+    private static void startHop(ClientPlayerEntity p, int dir, boolean quick) {
+        hopT = 0;
+        hopDir = dir;
+        hopY0 = p.getY();
+        hopTime = dir > 0 ? (quick ? 0.28f : 0.38f) : 0.28f;
+        // Up: the lower hand goes over the other. Down: the upper one comes down past it.
+        hopRight = dir > 0 ? gripR <= gripL : gripR >= gripL;
+        reachFrom = hopRight ? gripR : gripL;
+        reachTo = dir > 0 ? Math.max(gripR, gripL) + HOP : Math.min(gripR, gripL) - HOP;
+    }
+
+    /** How far through its rise (or drop) the body is, u through the hop. */
+    static float surge(float u, int dir) {
+        if (dir > 0) {
+            float k = MathHelper.clamp((u - REACH) / (1 - REACH), 0, 1);
+            return 1 - (1 - k) * (1 - k) * (1 - k); // a pull: fast, then easing in
+        }
+        float k = MathHelper.clamp(u / 0.55f, 0, 1);
+        return k * k * (3 - 2 * k);
     }
 
     // ---- hanging and swinging ----
@@ -677,27 +739,62 @@ public final class Rigging {
                 BlockPos col = local ? at : nearest(w, pos, true);
                 if (col == null) return;
                 Vec3d c = new Vec3d(col.getX() + 0.5, 0, col.getZ() + 0.5);
-                Vec3d out_ = new Vec3d(pos.x - c.x, 0, pos.z - c.z);
+                Vec3d out_ = local ? side : new Vec3d(pos.x - c.x, 0, pos.z - c.z);
                 if (out_.lengthSquared() < 1e-4) return;
                 out_ = out_.normalize();
                 float face = (float) Math.toDegrees(Math.atan2(out_.x, -out_.z));
-                out.set(Bone.ROOT, 0, MathHelper.wrapDegrees(face - bodyYaw), 0);
-                out.set(Bone.CHEST, 8, 0, 0).set(Bone.HEAD, -18, 0, 0);
-                // Hand over hand, by how high up you are.
-                float ph = (float) (pos.y * 5.5);
+                out.set(Bone.ROOT, -4, MathHelper.wrapDegrees(face - bodyYaw), 0);
+                out.set(Bone.CHEST, 10, 0, 0).set(Bone.HEAD, -20, 0, 0);
                 Vec3d right = new Vec3d(out_.z, 0, -out_.x); // your right, facing it
-                boolean lat = !(w.getBlockState(col).getBlock() instanceof ChainBlock) && !(w.getBlockState(col).getBlock() instanceof RodBlock);
-                double spread = lat ? 0.28 : 0.1, hx = lat ? 0.02 : 0.12;
-                double base = pos.y + 1.75;
-                Vec3d rh = c.add(out_.multiply(hx)).add(right.multiply(spread)).add(0, base + 0.22 * Math.sin(ph), 0);
-                Vec3d lh = c.add(out_.multiply(hx)).add(right.multiply(-spread)).add(0, base - 0.22 * Math.sin(ph), 0);
-                out.set(Bone.RIGHT_ARM, -150, 0, 10).set(Bone.LEFT_ARM, -150, 0, -10);
-                handTo(out, true, Animator.toModel(rh, pos, bodyYaw), new Vector3f(-1, 0.6f, 0.4f));
-                handTo(out, false, Animator.toModel(lh, pos, bodyYaw), new Vector3f(1, 0.6f, 0.4f));
-                float k = MathHelper.sin(ph);
-                out.set(Bone.RIGHT_LEG, -38 - 22 * k, 0, 6).set(Bone.RIGHT_SHIN, 70 + 15 * k, 0, 0);
-                out.set(Bone.LEFT_LEG, -38 + 22 * k, 0, -6).set(Bone.LEFT_SHIN, 70 - 15 * k, 0, 0);
-                out.offset[2] += 1.0f;
+                BlockState cs = w.getBlockState(col);
+                boolean lat = !(cs.getBlock() instanceof ChainBlock) && !(cs.getBlock() instanceof RodBlock);
+                double spread = lat ? 0.24 : 0.05, hx = lat ? 0.06 : 0.09, fx = lat ? 0.08 : 0.13, fs = lat ? 0.18 : 0.08;
+                // Where the hands hold and the feet press (world heights).
+                double yr, yl, yf;
+                boolean bulgeR = false, bulgeL = false;
+                double bulge = 0;
+                if (local) {
+                    yr = gripR;
+                    yl = gripL;
+                    yf = pos.y + 0.3;
+                    if (hopT >= 0) {
+                        float u = Math.min(1, hopT);
+                        // The moving hand: up, it reaches during the first part; down, it follows at the end.
+                        float hk = hopDir > 0 ? MathHelper.clamp(u / REACH, 0, 1) : MathHelper.clamp((u - 0.55f) / 0.45f, 0, 1);
+                        hk = hk * hk * (3 - 2 * hk);
+                        double hy = MathHelper.lerp(hk, reachFrom, reachTo);
+                        bulge = Math.sin(hk * Math.PI) * 0.1;
+                        if (hopRight) {
+                            yr = hy;
+                            bulgeR = true;
+                        } else {
+                            yl = hy;
+                            bulgeL = true;
+                        }
+                        // The feet: up, they come up under you while you reach and stay planted as you rise
+                        // (the legs driving straight); down, they stay as you drop and follow after.
+                        if (hopDir > 0) yf = u < REACH ? hopY0 + 0.3 + HOP * (u / REACH) * 0.9 : hopY0 + 0.3 + HOP * 0.9;
+                        else yf = u < 0.55f ? hopY0 + 0.3 : MathHelper.lerp((u - 0.55f) / 0.45f, hopY0 + 0.3, hopY0 + 0.3 - HOP);
+                    }
+                } else {
+                    // Someone else: holds on a ladder of heights, hand over hand as they go.
+                    double hi = Math.floor((pos.y + 1.95) / HOP) * HOP;
+                    boolean even = Math.floorMod((int) Math.round(hi / HOP), 2) == 0;
+                    yr = even ? hi : hi - HOP;
+                    yl = even ? hi - HOP : hi;
+                    yf = pos.y + 0.3;
+                }
+                Vec3d rh = c.add(out_.multiply(hx + (bulgeR ? bulge : 0))).add(right.multiply(spread)).add(0, yr, 0);
+                Vec3d lh = c.add(out_.multiply(hx + (bulgeL ? bulge : 0))).add(right.multiply(-spread)).add(0, yl, 0);
+                out.set(Bone.RIGHT_ARM, -160, 0, 8).set(Bone.LEFT_ARM, -160, 0, -8).set(Bone.RIGHT_FOREARM, 30, 0, 0).set(Bone.LEFT_FOREARM, 30, 0, 0);
+                handTo(out, true, Animator.toModel(rh, pos, bodyYaw), new Vector3f(-1, 0.5f, 0.5f));
+                handTo(out, false, Animator.toModel(lh, pos, bodyYaw), new Vector3f(1, 0.5f, 0.5f));
+                // The feet pressed to it, the knees out to the sides.
+                out.set(Bone.RIGHT_LEG, -40, 0, 8).set(Bone.LEFT_LEG, -40, 0, -8).set(Bone.RIGHT_SHIN, 60, 0, 0).set(Bone.LEFT_SHIN, 60, 0, 0);
+                org.joml.Matrix4f invRoot = Ragdoll.rootFrame(out).invert();
+                Vec3d rf = c.add(out_.multiply(fx)).add(right.multiply(fs)).add(0, yf, 0), lf = c.add(out_.multiply(fx)).add(right.multiply(-fs)).add(0, yf + (lat ? 0.25 : 0.12), 0);
+                Animator.stride(out, Bone.RIGHT_LEG, Bone.RIGHT_SHIN, new Vector3f(-1.9f, 12, 0), Animator.toModel(rf, pos, bodyYaw), invRoot);
+                Animator.stride(out, Bone.LEFT_LEG, Bone.LEFT_SHIN, new Vector3f(1.9f, 12, 0), Animator.toModel(lf, pos, bodyYaw), invRoot);
                 out.gait = false;
             }
             case HANG -> {

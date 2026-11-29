@@ -11,7 +11,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * The shop seal (商) in the meditation menu: the Kata server's own, added by this mod. Four sections:
+ * The shop seal (店) in the meditation menu: the Kata server's own, added by this mod. Four sections:
  * cosmetics (owned, and for sale), the season's battle pass (both tracks, tier by tier), crates (the
  * odds on show, the pity counter, the last roll), and utility (pack room, moving credits to another game).
  */
@@ -33,7 +33,7 @@ public final class ShopTab implements MeditationScreen.Tab {
 
     @Override
     public String seal() {
-        return "商";
+        return "店";
     }
 
     @Override

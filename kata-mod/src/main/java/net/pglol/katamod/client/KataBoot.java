@@ -364,7 +364,7 @@ public final class KataBoot extends Screen {
         String kj = "型";
         Ui.text(c, tr, kj, cx - tr.getWidth(kj) * ks / 2, cy - 4.5f * ks - 6 * (1 - kk), ks, a(0xE0A64A, alpha * 0.07f * kk));
         // The emblem turning slowly behind.
-        KataBrand.emblem(c, cx, cy, Math.min(w, h) * 0.5f, t * 0.08f, a(0xE0A64A, alpha * 0.045f));
+        KataBrand.emblem(c, cx, cy, Math.min(w, h) * 0.5f, t * 0.6f, a(0xE0A64A, alpha * 0.045f));
         // Embers.
         for (int i = 0; i < 30; i++) {
             float sx = (MathHelper.sin(i * 12.99f) * 0.5f + 0.5f) * w;

@@ -52,7 +52,7 @@ public final class KataBrand {
             }
             c.fill(0, (int) (cy + bandH / 2f), w, (int) (cy + bandH / 2f) + 1, a(GOLD, a * 0.25f));
             // Turning slowly behind the name: the emblem, four diamonds round a fifth.
-            emblem(c, cx, cy, Math.min(w, h) * 0.32f, t * 0.15f, a(GOLD, a * 0.07f));
+            emblem(c, cx, cy, Math.min(w, h) * 0.32f, t * 0.9f, a(GOLD, a * 0.07f));
             // Embers rising.
             for (int i = 0; i < 26; i++) {
                 float seed = i * 12.9898f;
@@ -102,14 +102,14 @@ public final class KataBrand {
         Ui.tri(c, x - r, y, x, y + r, x + r, y, col);
     }
 
-    /** Kata's emblem: four diamonds round a fifth, turned by ang (radians), size s across. */
+    /**
+     * Kata's emblem: the stance diamond (four folded blades, the small ones between), size s across, one
+     * blade lit; ang (radians) turns which one, clockwise, a quarter at a time. col's alpha is how much shows.
+     */
     public static void emblem(DrawContext c, float x, float y, float s, float ang, int col) {
-        float r = s * 0.17f;
-        diamond(c, x, y, r, col);
-        for (int i = 0; i < 4; i++) {
-            float an = ang + i * MathHelper.HALF_PI;
-            diamond(c, x + MathHelper.cos(an) * s * 0.33f, y + MathHelper.sin(an) * s * 0.33f, r * 0.8f, col);
-        }
+        int[] clockwise = {0, 2, 3, 1}; // TR, BR, BL, TL (the diamond's quadrant order)
+        int step = Math.floorMod((int) Math.floor(ang / MathHelper.HALF_PI), 4);
+        Ui.diamond(c, x, y, s * 0.5f, clockwise[step], -1, (col >>> 24) / 255f, GOLD);
     }
 
     // ---- the window ----

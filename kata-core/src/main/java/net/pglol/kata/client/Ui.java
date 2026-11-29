@@ -92,9 +92,13 @@ public final class Ui {
      * active one in the accent colour, the selected one (if any, -1 for none) outlined bright.
      */
     public static void diamond(DrawContext c, float cx, float cy, float r, int active, int selected, float alpha) {
+        diamond(c, cx, cy, r, active, selected, alpha, accent());
+    }
+
+    /** The diamond with its lit blade in a given colour (Kata's gold for the emblem). */
+    public static void diamond(DrawContext c, float cx, float cy, float r, int active, int selected, float alpha, int acc) {
         float[][] tips = {{0, -r}, {r, 0}, {0, r}, {-r, 0}}; // front, right, back, left
         int[][] quads = {{0, 1}, {0, 3}, {2, 1}, {2, 3}}; // TR, TL, BR, BL: {facing tip, side tip}
-        int acc = accent();
         for (int q = 0; q < 4; q++) {
             float[] a = tips[quads[q][0]], b = tips[quads[q][1]];
             float mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
