@@ -225,6 +225,7 @@ public final class Fighting {
         STYLES = styles.toArray(new Style[0]);
         java.util.List<Move> all = new java.util.ArrayList<>();
         for (Style st : STYLES) all.addAll(java.util.List.of(st.pool()));
+        all.add(RUN_THRUST);
         MOVES = all.toArray(new Move[0]);
     }
 
@@ -281,6 +282,13 @@ public final class Fighting {
     }
 
     /** A move by its id ("taijutsu:jab", or just "jab"), or null. */
+    /**
+     * Thrown off a sprint: one committed straight punch, the run carried into it (an entry, not a
+     * flurry). Not in any deck: a left click while sprinting on the ground is always this.
+     */
+    public static final Move RUN_THRUST = new Move("core:run_thrust", "Running thrust", Path.STRAIGHT, false, false, From.FRONT, false,
+        0.2f, 0.62f, 4, 0.55f, 0.05f, 1, 0, false, false, Role.OPENER);
+
     public static Move byId(String id) {
         if (id == null) return null;
         for (Move m : MOVES) if (m.id().equals(id)) return m;

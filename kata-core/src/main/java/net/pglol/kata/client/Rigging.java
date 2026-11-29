@@ -62,7 +62,12 @@ public final class Rigging {
     // On a rope: how far off its middle you still are (eased in, never snapped), and how far you've
     // walked (a footfall sounds every ROPE_STEP, the same spacing the feet are drawn at).
     private static double ropeLat, ropeWalk;
-    static final double ROPE_STEP = 0.42;
+    static final double ROPE_STEP = 0.55;
+
+    /** How far a foot travels in a step on a rope at this pace (blocks a second): longer when running. */
+    static double ropeStride(double bps) {
+        return ROPE_STEP + MathHelper.clamp((bps - 2.8) / 2.0, 0, 1) * 0.3;
+    }
     private static boolean quick, lastJump = true, lastSneak = true;
     private static int cooldown, ticks, beat;
     private static BlockPos lastLine;
@@ -658,7 +663,7 @@ public final class Rigging {
         float fwd = p.input.movementForward;
         Vec3d look = Vec3d.fromPolar(0, p.getYaw());
         double dirAlong = Math.signum(look.dotProduct(u));
-        double speed = p.isSprinting() || Move.sprintHeld(mc) ? 0.19 : 0.1;
+        double speed = p.isSprinting() || Move.sprintHeld(mc) ? 0.23 : 0.14;
         double target = fwd > 0.1 ? speed * dirAlong : fwd < -0.1 ? -0.06 * dirAlong : 0;
         // Coming on fast (off a run), the pace bleeds off over a moment instead of stopping dead.
         alongV += (target - alongV) * (Math.abs(alongV) > speed + 0.01 ? 0.12 : 0.3);
@@ -682,8 +687,8 @@ public final class Rigging {
         p.setOnGround(true);
         // A footfall each time a foot comes down (the same spacing the feet are drawn with).
         double was = ropeWalk;
-        ropeWalk += Math.abs(alongV);
-        if (Math.floor(ropeWalk / ROPE_STEP) != Math.floor(was / ROPE_STEP))
+        ropeWalk += Math.abs(alongV) / ropeStride(Math.abs(alongV) * 20);
+        if (Math.floor(ropeWalk) != Math.floor(was))
             w.playSound(p.getX(), p.getY(), p.getZ(), net.minecraft.sound.SoundEvents.BLOCK_CHAIN_STEP, net.minecraft.sound.SoundCategory.PLAYERS, 0.3f, 1.1f + w.random.nextFloat() * 0.15f, false);
         return true;
     }
@@ -727,7 +732,7 @@ public final class Rigging {
 
     private static final Map<Integer, Double> FACE = new HashMap<>(), TH = new HashMap<>(), SWV = new HashMap<>();
     private static final Map<Integer, Float> STILL = new HashMap<>(), MOVE_W = new HashMap<>(), ONE = new HashMap<>(), FACE_YAW = new HashMap<>();
-    private static final Map<Integer, Double> DIST = new HashMap<>(), MOVE_DIR = new HashMap<>(), ALONG_V = new HashMap<>(), ROPE_SP = new HashMap<>();
+    private static final Map<Integer, Double> DIST = new HashMap<>(), MOVE_DIR = new HashMap<>(), ALONG_V = new HashMap<>(), ROPE_SP = new HashMap<>(), PHASE = new HashMap<>();
     private static final Map<Integer, Vec3d> LAST_P = new HashMap<>();
     private static final Map<Integer, Long> LAST_N = new HashMap<>();
 
@@ -751,9 +756,20 @@ public final class Rigging {
         if (m0 == Mode.NONE) {
             SHOWN.remove(id);
             SHOWN_N.remove(id);
+            ENTER_FROM.remove(id);
             poseIn(p, td, out);
             return;
         }
+        // On it, the body is ours from a still start: nothing of the run, the jump, the landing or a cling
+        // underneath carries on (no limbs twitching through from them), eased in from how it came on.
+        long nowE = System.nanoTime();
+        if (ENTER_MODE.get(id) != m0 || !ENTER_FROM.containsKey(id)) {
+            ENTER_FROM.put(id, out.copy());
+            ENTER_N.put(id, nowE);
+            ENTER_MODE.put(id, m0);
+        }
+        for (Bone b : Bone.values()) out.set(b, 0, 0, 0);
+        out.offset[0] = out.offset[1] = out.offset[2] = 0;
         poseIn(p, td, out);
         // The head goes with the body on it (where you look turns the camera, not the neck): no snapping
         // round as you turn. Minecraft's own look is taken back out of it.
@@ -782,7 +798,22 @@ public final class Rigging {
         }
         SHOWN.put(id, out.copy());
         if (SHOWN.size() > 128) SHOWN.clear();
+        // Getting on (or from hanging to standing on it): from the body as it came, over a moment.
+        float age = (nowE - ENTER_N.getOrDefault(id, 0L)) / 1e9f;
+        Pose from = ENTER_FROM.get(id);
+        if (from != null && age < 0.3f) {
+            float k = smooth01(age / 0.3f);
+            for (Bone b : Bone.values()) for (int ax = 0; ax < 3; ax++) {
+                float a0 = from.get(b, ax);
+                out.set(b, ax, a0 + MathHelper.wrapDegrees(out.get(b, ax) - a0) * k);
+            }
+            for (int a = 0; a < 3; a++) out.offset[a] = MathHelper.lerp(k, from.offset[a], out.offset[a]);
+        }
     }
+
+    private static final Map<Integer, Pose> ENTER_FROM = new HashMap<>();
+    private static final Map<Integer, Long> ENTER_N = new HashMap<>();
+    private static final Map<Integer, Mode> ENTER_MODE = new HashMap<>();
 
     private static final Map<Integer, Pose> SHOWN = new HashMap<>();
     private static final Map<Integer, Long> SHOWN_N = new HashMap<>();
@@ -803,6 +834,7 @@ public final class Rigging {
             LAST_P.remove(p.getId());
             MOVE_W.remove(p.getId());
             ROPE_SP.remove(p.getId());
+            PHASE.remove(p.getId());
         }
         if (m != Mode.HANG && m != Mode.ROPE && FACE.remove(p.getId()) != null) {
             ONE.remove(p.getId());
@@ -1024,11 +1056,15 @@ public final class Rigging {
                     // The feet on the line itself, one in front of the other (crossing over it as they
                     // go), each planted while the body passes over it, then lifted and swung through to
                     // the next spot; knees soft, the body a little low over them.
-                    final double S = ROPE_STEP; // how far a foot travels in a step (relative to the body)
-                    out.offset[1] += 1.4f; // knees bent: low and balanced
+                    final double S = ropeStride(sp); // how far a foot travels in a step (relative to the body)
+                    // Where in the step cycle they are, carried on by the distance walked (so a longer
+                    // stride at a run is fewer, longer steps rather than the feet going faster).
+                    double phase = PHASE.getOrDefault(id, 0.0) + step / (2 * S);
+                    PHASE.put(id, phase);
+                    out.offset[1] = 1.4f; // knees bent: low and balanced
                     for (int f = 0; f < 2; f++) {
                         boolean rightFoot = f == 0;
-                        double k = ((dist / (2 * S)) + (rightFoot ? 0 : 0.5)) % 1.0;
+                        double k = (phase + (rightFoot ? 0 : 0.5)) % 1.0;
                         double rel, lift;
                         if (k < 0.5) {
                             // Planted: the body goes over it.
@@ -1037,7 +1073,7 @@ public final class Rigging {
                         } else {
                             double kk = (k - 0.5) / 0.5;
                             rel = -S / 2 + S * (kk * kk * (3 - 2 * kk));
-                            lift = Math.sin(Math.PI * kk) * 0.13;
+                            lift = Math.sin(Math.PI * kk) * (0.1 + 0.06 * MathHelper.clamp((sp - 2.8) / 2.0, 0, 1));
                         }
                         // Standing still: one foot a little in front of the other.
                         double restRel = rightFoot ? 0.1 : -0.1;

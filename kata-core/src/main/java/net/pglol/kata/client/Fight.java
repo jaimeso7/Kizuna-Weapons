@@ -963,10 +963,26 @@ public final class Fight {
             pendingLight = true; // too soon: it goes on the beat
             return;
         }
+        // Off a sprint on the ground: the running thrust, once (a way in, not a flurry). It doesn't lock
+        // on; it bends onto anyone close ahead, or goes straight.
+        if (p.isSprinting() && p.isOnGround() && !airborne(p)) {
+            if (clock() < thrustReadyAt) return; // not again straight away: no spamming it
+            thrustReadyAt = clock() + 1_100_000_000L;
+            runThrustSpeed = p.getVelocity().horizontalLength();
+            chain = 0;
+            begin(p, Fighting.RUN_THRUST, 1);
+            pendingLight = false;
+            if (cur == Fighting.RUN_THRUST) p.setSprinting(false); // the run ends in the punch
+            return;
+        }
         if (secs(lastEnd) > 0.55f) chain = 0;
         begin(p, Deck.pick(row(p), false, chain), 1);
         chain++;
     }
+
+    /** When the running thrust can go again, and how fast you were running into it. */
+    private static long thrustReadyAt;
+    private static double runThrustSpeed;
 
     private static void begin(ClientPlayerEntity p, Move m, float power) {
         if (flinching()) return; // reeling from a hit: block or parry, not throw
@@ -1073,6 +1089,22 @@ public final class Fight {
         if (tg == null) tg = lungeTarget(p);
         Vec3d f = Vec3d.fromPolar(0, p.getYaw());
         double max = (m.heavy() ? 1.0 + 0.9 * curPower : m.leg() ? 0.95 : 0.9) * Fighting.lungeScale(m);
+        if (m == Fighting.RUN_THRUST) {
+            // The run carries into it: further the faster you came, drawn onto who's close (within a couple
+            // of blocks and a narrow cone), otherwise a straight drive on.
+            max = 1.6 + MathHelper.clamp(runThrustSpeed * 4, 0, 1.2);
+            Entity near = lungeTarget(p);
+            tg = near != null && near.distanceTo(p) < 3.6 ? near : null;
+            if (tg == null) {
+                lungeDir = f;
+                lungeLeft = max * 0.8;
+                lungeAt = -1;
+                lungeTurn = 1;
+                lungeTicks = Math.max(3, Math.round(m.contactOf(0) * 20 * 0.9f));
+                lungeTotal = lungeTicks;
+                return;
+            }
+        }
         if (Fighting.hop(m) > 0) max += 0.5; // a flying kick covers ground
         lungeTurn = Math.min(1.4f, Fighting.lungeScale(m));
         double stop = m.leg() ? 1.45 : 1.15; // centre to centre where the limb lands at full extension
