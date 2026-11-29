@@ -272,6 +272,9 @@ public final class Animator {
         Fight.react(p, out); // a hit landing: the body reacts to where and how it was struck
         Grip.pose(p, out); // a grapple over everything
         Bow.pose(p, out);
+        // Last: nothing jumps from one frame to the next (not for a frame export, whose frames are posed
+        // out of time: those show the raw shape, snaps and all, for reviewing the moves themselves).
+        if (Fight.previewFixed < 0) Fluid.settle(p.getId(), out);
         if (!(Fight.previewing && p == MinecraftClient.getInstance().player)) Afterimages.record(p, out, td);
         s.out = out;
         return out;
@@ -1048,11 +1051,26 @@ public final class Animator {
         Vector3f axis = new Vector3f(d).div(n);
         Quaternionf q = new Quaternionf().rotationTo(hb, axis).mul(base);
         // Then twist the bent limb about the reach line until the elbow (or knee) points the natural
-        // way, instead of wherever the shortest turn happened to leave it.
-        Vector3f mid = q.transform(new Vector3f(0, l1, 0));
-        Vector3f ep = new Vector3f(mid).sub(new Vector3f(axis).mul(mid.dot(axis)));
+        // way, instead of wherever the shortest turn happened to leave it. Which way the joint points is
+        // taken from the limb's own bend direction (defined even with the limb straight, where the
+        // joint's position alone says nothing and the twist would flip from frame to frame).
+        Vector3f bendRef = base.transform(new Vector3f(0, 0, -sign));
+        bendRef.sub(new Vector3f(hb).mul(bendRef.dot(hb)));
+        Vector3f ep = q.transform(bendRef);
+        ep.sub(new Vector3f(axis).mul(ep.dot(axis)));
         Vector3f pp = new Vector3f(pole).sub(new Vector3f(axis).mul(pole.dot(axis)));
-        if (ep.lengthSquared() > 1e-4f && pp.lengthSquared() > 1e-4f) {
+        // A pole along the limb itself (a knee asked to point forward on a leg kicking forward) says
+        // nothing either: there the joint is drawn to point up instead, blended in smoothly.
+        float pl = pole.length();
+        if (pl > 1e-4f) {
+            float alone = MathHelper.clamp(1 - pp.length() / (pl * 0.5f), 0, 1);
+            if (alone > 0) {
+                Vector3f up = new Vector3f(0, -1, 0).sub(new Vector3f(axis).mul(-axis.y));
+                if (up.lengthSquared() < 1e-4f) up = new Vector3f(0, 0, -1).sub(new Vector3f(axis).mul(-axis.z));
+                pp.add(up.normalize().mul(alone * pl));
+            }
+        }
+        if (ep.lengthSquared() > 1e-6f && pp.lengthSquared() > 1e-4f) {
             float ang = (float) Math.atan2(axis.dot(new Vector3f(ep).cross(pp)), ep.dot(pp));
             q = new Quaternionf().rotationAxis(ang, axis).mul(q);
         }
@@ -1065,7 +1083,9 @@ public final class Animator {
         float ap = pd + 180, ay = 180 - yd, ar = rd + 180;
         float d1 = Math.abs(MathHelper.wrapDegrees(pd - cp)) + Math.abs(MathHelper.wrapDegrees(yd - cy)) + Math.abs(MathHelper.wrapDegrees(rd - cr));
         float d2 = Math.abs(MathHelper.wrapDegrees(ap - cp)) + Math.abs(MathHelper.wrapDegrees(ay - cy)) + Math.abs(MathHelper.wrapDegrees(ar - cr));
-        if (d2 < d1) {
+        // Fully driven (weight 1), the angles are always written the one standard way, so whatever is
+        // layered on after (an authored shape, a tuck) means the same thing every frame.
+        if (weight < 1 && d2 < d1) {
             pd = ap;
             yd = ay;
             rd = ar;

@@ -2516,9 +2516,7 @@ public final class Fight {
 
     /** Blend a bone's three angles towards (pitch, yaw, roll) by w. */
     private static void toward(Pose out, Bone b, float w, float pitch, float yaw, float roll) {
-        out.set(b, Pose.PITCH, MathHelper.lerp(w, out.get(b, Pose.PITCH), pitch));
-        out.set(b, Pose.YAW, MathHelper.lerp(w, out.get(b, Pose.YAW), yaw));
-        out.set(b, Pose.ROLL, MathHelper.lerp(w, out.get(b, Pose.ROLL), roll));
+        Fluid.toward(out, b, w, pitch, yaw, roll); // as one rotation (see Fluid)
     }
 
     /**
@@ -2950,10 +2948,8 @@ public final class Fight {
         out.set(Bone.RIGHT_FOREARM, Pose.PITCH, MathHelper.lerp(w, out.get(Bone.RIGHT_FOREARM, Pose.PITCH), 4 + 50 * tuck));
         out.set(Bone.LEFT_FOREARM, Pose.PITCH, MathHelper.lerp(w, out.get(Bone.LEFT_FOREARM, Pose.PITCH), 4 + 50 * tuck));
         // Arched: back bowed, legs swept back behind, a little apart and bent; tucking draws them up.
-        out.set(Bone.RIGHT_LEG, Pose.PITCH, MathHelper.lerp(w, out.get(Bone.RIGHT_LEG, Pose.PITCH), MathHelper.lerp(tuck, 22, -90)));
-        out.set(Bone.LEFT_LEG, Pose.PITCH, MathHelper.lerp(w, out.get(Bone.LEFT_LEG, Pose.PITCH), MathHelper.lerp(tuck, 14, -90)));
-        out.set(Bone.RIGHT_LEG, Pose.ROLL, MathHelper.lerp(w, out.get(Bone.RIGHT_LEG, Pose.ROLL), 3));
-        out.set(Bone.LEFT_LEG, Pose.ROLL, MathHelper.lerp(w, out.get(Bone.LEFT_LEG, Pose.ROLL), -3));
+        toward(out, Bone.RIGHT_LEG, w, MathHelper.lerp(tuck, 22, -90), out.get(Bone.RIGHT_LEG, Pose.YAW), 3);
+        toward(out, Bone.LEFT_LEG, w, MathHelper.lerp(tuck, 14, -90), out.get(Bone.LEFT_LEG, Pose.YAW), -3);
         out.set(Bone.RIGHT_SHIN, Pose.PITCH, MathHelper.lerp(w, out.get(Bone.RIGHT_SHIN, Pose.PITCH), MathHelper.lerp(tuck, 24, 120)));
         out.set(Bone.LEFT_SHIN, Pose.PITCH, MathHelper.lerp(w, out.get(Bone.LEFT_SHIN, Pose.PITCH), MathHelper.lerp(tuck, 34, 120)));
         out.set(Bone.CHEST, Pose.PITCH, MathHelper.lerp(w, out.get(Bone.CHEST, Pose.PITCH), MathHelper.lerp(tuck, -16, 35)));

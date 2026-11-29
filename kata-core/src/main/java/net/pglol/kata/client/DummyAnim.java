@@ -159,6 +159,7 @@ public final class DummyAnim {
         Fight.react(d, out); // a hit landing on it
         Grip.pose(d, out); // caught in a hold
         Bow.pose(d, out);
+        Fluid.settle(d.getId(), out); // last: nothing jumps from one frame to the next
         Afterimages.record(d, out, td);
         s.shown = out;
         return out;
