@@ -249,7 +249,7 @@ public final class Rigging {
             Vec3d piv = new Vec3d(best.getX() + 0.5, lineY, best.getZ() + 0.5);
             Vec3d d = pos.subtract(piv), n = perp(a);
             theta = MathHelper.clamp(Math.atan2(d.dotProduct(n), Math.max(0.3, -d.y)), -1.1, 1.1);
-            omega = MathHelper.clamp((v.dotProduct(n) * Math.cos(theta) + v.y * Math.sin(theta)) / COM_R, -0.35, 0.35);
+            omega = MathHelper.clamp((v.dotProduct(n) * Math.cos(theta) + v.y * Math.sin(theta)) / COM_R, -0.25, 0.25);
             along = coord(pos, a);
             alongV = v.dotProduct(unit(a)) * 0.6;
             quick = MinecraftClient.getInstance().player.isSprinting() && Math.abs(omega) > 0.08;
@@ -561,7 +561,8 @@ public final class Rigging {
         omega += -(G / COM_R) * Math.sin(theta);
         if (fwd > 0.1) omega += Math.abs(omega) > 0.004 ? 0.0045 * Math.signum(omega) * (Math.cos(theta) > 0.5 ? 1 : 0) : 0.004 * faceSign;
         if (fwd < -0.1) omega *= 0.93;
-        omega *= 0.988;
+        // A swing dies away and the body comes to rest under its hands (kept going by pumping it).
+        omega *= fwd > 0.1 ? 0.988 : 0.965;
         theta += omega;
         if (Math.abs(theta) > 1.55) {
             theta = Math.signum(theta) * 1.55;
@@ -586,8 +587,9 @@ public final class Rigging {
         // Swung into something (a wall, not the chain you hold): it stops you there and you swing back.
         if (clear(w, p, feet)) p.setPosition(feet);
         else {
-            omega *= -0.3;
-            theta += omega;
+            // Swung into a wall: it stops there and eases back under the line (no bouncing against it).
+            omega = -omega * 0.2;
+            theta *= 0.95;
         }
         p.setVelocity(Vec3d.ZERO);
         if (p.isOnGround() && Math.abs(theta) < 0.4 && omega * omega < 0.001) leave(p, Vec3d.ZERO);
@@ -741,6 +743,9 @@ public final class Rigging {
             float dt = MathHelper.clamp((now - lastN) / 1e9f, 0, 0.1f);
             float f = 1 - (float) Math.exp(-dt * 16);
             for (Bone b : SMOOTHED) for (int ax = 0; ax < 3; ax++) {
+                // (Not the body's turn: that's relative to Minecraft's own, which moves on its own; eased,
+                // it wobbled side to side.)
+                if (b == Bone.ROOT && ax == Pose.YAW) continue;
                 float was = prev.get(b, ax);
                 out.set(b, ax, was + MathHelper.wrapDegrees(out.get(b, ax) - was) * f);
             }
@@ -752,8 +757,7 @@ public final class Rigging {
 
     private static final Map<Integer, Pose> SHOWN = new HashMap<>();
     private static final Map<Integer, Long> SHOWN_N = new HashMap<>();
-    private static final Bone[] SMOOTHED = {Bone.ROOT, Bone.CHEST, Bone.RIGHT_ARM, Bone.LEFT_ARM, Bone.RIGHT_FOREARM, Bone.LEFT_FOREARM,
-        Bone.RIGHT_LEG, Bone.LEFT_LEG, Bone.RIGHT_SHIN, Bone.LEFT_SHIN};
+    private static final Bone[] SMOOTHED = {Bone.ROOT, Bone.CHEST, Bone.RIGHT_LEG, Bone.LEFT_LEG, Bone.RIGHT_SHIN, Bone.LEFT_SHIN};
 
     /** Bone b part way (f) from prev to out, as one rotation (not angle by angle), written back as angles. */
     private static void ease(Pose out, Pose prev, Bone b, float f) {
@@ -770,7 +774,7 @@ public final class Rigging {
             LAST_P.remove(p.getId());
             MOVE_W.remove(p.getId());
         }
-        if (m != Mode.HANG && FACE.remove(p.getId()) != null) {
+        if (m != Mode.HANG && m != Mode.ROPE && FACE.remove(p.getId()) != null) {
             ONE.remove(p.getId());
             FACE_YAW.remove(p.getId());
             TH.remove(p.getId());
@@ -967,6 +971,17 @@ public final class Rigging {
                     double inside = coord(pos, a) - Math.floor(coord(pos, a));
                     if (!line(w, fore, a) && inside > 0.4) edge = 1;
                     if (!line(w, aft, a) && inside < 0.6) edge = 1;
+                    // Facing along it (the way you look along it), turning round smoothly.
+                    Vec3d u = unit(a);
+                    double lookU = Vec3d.fromPolar(0, MathHelper.lerpAngleDegrees(td, p.prevHeadYaw, p.headYaw)).dotProduct(u);
+                    double fs = FACE.getOrDefault(id, lookU >= 0 ? 1.0 : -1.0);
+                    if (lookU * fs < -0.3) fs = -fs;
+                    FACE.put(id, fs);
+                    float target = (float) Math.toDegrees(Math.atan2(-u.x * fs, u.z * fs));
+                    float face = FACE_YAW.getOrDefault(id, target);
+                    face += MathHelper.wrapDegrees(target - face) * Math.min(1, dt * 6);
+                    FACE_YAW.put(id, face);
+                    out.set(Bone.ROOT, Pose.YAW, MathHelper.wrapDegrees(face - bodyYaw));
                 }
                 float wob = 1 + 0.6f * mw + 1.3f * edge;
                 float tip = (MathHelper.sin(t * 1.3f) * 4.5f + MathHelper.sin(t * 3.1f + 1.1f) * 2.2f + MathHelper.sin(t * 7.3f + 0.4f) * 0.8f) * wob;

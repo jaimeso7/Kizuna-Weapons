@@ -104,7 +104,7 @@ public final class DummyAnim {
                 // Tell the server where the body is: as it flies (so the dummy really is there, to be hit
                 // again where it lies), and once more when it comes to rest (then it gets up there).
                 boolean rest = r.resting() && !s.reported;
-                if (rest || now - s.lastReport > 150_000_000L) {
+                if (!Grip.isDragged(d.getId()) && (rest || now - s.lastReport > 150_000_000L)) {
                     s.lastReport = now;
                     if (rest) s.reported = true;
                     Vec3d off = r.pelvis().subtract(d.getPos()).add(0, -0.7, 0);

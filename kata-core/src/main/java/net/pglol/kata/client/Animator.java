@@ -149,12 +149,14 @@ public final class Animator {
                 r.step(p.getWorld(), dt);
                 if (!local) {
                     Vec3d at = p.getLerpedPos(td);
-                    r.follow(at, s.carried, dt);
+                    // Dragged: their body hangs from the holder's hand (the pin): it isn't carried along too.
+                    boolean draggedNow = Grip.isDragged(p.getId());
+                    if (!draggedNow) r.follow(at, s.carried, dt);
                     s.carried = at;
                     // Lying exactly as it does for them: pulled onto their game's own points.
                     short[] theirs = Ragdoll.heardFor(p.getId());
                     r.followsOwner = true;
-                    if (theirs != null) {
+                    if (theirs != null && !draggedNow) {
                         r.match(theirs, at, Math.min(1, dt * 12));
                         if (theirs.length > Ragdoll.N * 3 && theirs[Ragdoll.N * 3] >= 0) r.comeRound = true; // theirs is getting up
                     } else if (s.ragdollSince != 0 && System.nanoTime() - s.ragdollSince > 3_000_000_000L) r.followsOwner = false; // nothing heard: its own way
