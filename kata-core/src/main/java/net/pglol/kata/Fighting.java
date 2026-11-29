@@ -76,6 +76,13 @@ public final class Fighting {
      *  - hits: how many strikes the move throws, interval apart; alternate: switching limbs each hit
      *  - knockdown: lands hard enough to put them down (for a heavy, only near full charge)
      */
+    /**
+     * Thrown off a sprint: one committed straight punch, the run carried into it (an entry, not a
+     * flurry). Not in any deck: a left click while sprinting on the ground is always this.
+     */
+    public static final Move RUN_THRUST = new Move("core:run_thrust", "Running thrust", Path.STRAIGHT, false, false, From.FRONT, false,
+        0.2f, 0.62f, 4, 0.55f, 0.05f, 1, 0, false, false, Role.OPENER);
+
     public record Move(String id, String name, Path path, boolean lead, boolean heavy, From from, boolean spin,
                        float contact, float length, float damage, float push, float lift,
                        int hits, float interval, boolean alternate, boolean knockdown, Role role) {
@@ -282,13 +289,6 @@ public final class Fighting {
     }
 
     /** A move by its id ("taijutsu:jab", or just "jab"), or null. */
-    /**
-     * Thrown off a sprint: one committed straight punch, the run carried into it (an entry, not a
-     * flurry). Not in any deck: a left click while sprinting on the ground is always this.
-     */
-    public static final Move RUN_THRUST = new Move("core:run_thrust", "Running thrust", Path.STRAIGHT, false, false, From.FRONT, false,
-        0.2f, 0.62f, 4, 0.55f, 0.05f, 1, 0, false, false, Role.OPENER);
-
     public static Move byId(String id) {
         if (id == null) return null;
         for (Move m : MOVES) if (m.id().equals(id)) return m;
