@@ -202,6 +202,8 @@ public final class Rigging {
                     }
                     if (ground) continue;
                     double off = Math.abs(coord(pos, a == Direction.Axis.X ? Direction.Axis.Z : Direction.Axis.X) - (a == Direction.Axis.X ? cz : cx));
+                    // Along it: only the piece you're actually by (not one further down the line).
+                    if (Math.abs(coord(pos, a) - (a == Direction.Axis.X ? cx : cz)) > 0.65) continue;
                     // Underfoot, coming down onto it: the rope.
                     double above = pos.y - top(w, m);
                     if (v.y < 0.05 && above > -0.15 && above < 1.8 && off < reach) {
@@ -508,7 +510,7 @@ public final class Rigging {
         double want = sw > 0.1f ? -1 : sw < -0.1f ? 1 : 0;
         double dirAlong = Math.signum(right.dotProduct(u));
         if (dirAlong == 0) dirAlong = 1;
-        if (want != 0) alongV += (want * dirAlong * -0.085 - alongV) * 0.25;
+        if (want != 0) alongV += (want * dirAlong * 0.085 - alongV) * 0.25; // right key, to your right
         alongV *= 0.86;
         double next = along + alongV;
         Vec3d nb = new Vec3d(at.getX() + 0.5, lineY, at.getZ() + 0.5).add(u.multiply(next - coord(new Vec3d(at.getX() + 0.5, 0, at.getZ() + 0.5), axis)));
@@ -519,14 +521,31 @@ public final class Rigging {
         } else alongV = 0;
         // Where the body is on the swing.
         Vec3d feet = pivot().add(n.multiply(Math.sin(theta) * HANG_R)).add(0, -Math.cos(theta) * HANG_R, 0);
-        Vec3d move = feet.subtract(p.getPos());
-        Vec3d before = p.getPos();
-        p.move(MovementType.SELF, move);
-        Vec3d did = p.getPos().subtract(before);
-        if (move.lengthSquared() > 1e-4 && did.lengthSquared() < move.lengthSquared() * 0.4) omega *= -0.3; // swung into something
+        // Swung into something (a wall, not the chain you hold): it stops you there and you swing back.
+        if (clear(w, p, feet)) p.setPosition(feet);
+        else {
+            omega *= -0.3;
+            theta += omega;
+        }
         p.setVelocity(Vec3d.ZERO);
         if (p.isOnGround() && Math.abs(theta) < 0.4 && omega * omega < 0.001) leave(p, Vec3d.ZERO);
         if (!line(w, at, axis)) leave(p, swingV);
+        return true;
+    }
+
+    /** Room for the body at feet (whatever you're holding doesn't count). */
+    private static boolean clear(World w, PlayerEntity p, Vec3d feet) {
+        net.minecraft.util.math.Box box = p.getDimensions(p.getPose()).getBoxAt(feet).contract(0.02);
+        BlockPos.Mutable m = new BlockPos.Mutable();
+        for (int x = MathHelper.floor(box.minX); x <= MathHelper.floor(box.maxX); x++)
+            for (int y = MathHelper.floor(box.minY); y <= MathHelper.floor(box.maxY); y++)
+                for (int z = MathHelper.floor(box.minZ); z <= MathHelper.floor(box.maxZ); z++) {
+                    m.set(x, y, z);
+                    BlockState s = w.getBlockState(m);
+                    if (s.isAir() || grip(s)) continue;
+                    var shape = s.getCollisionShape(w, m);
+                    for (net.minecraft.util.math.Box b : shape.getBoundingBoxes()) if (b.offset(x, y, z).intersects(box)) return false;
+                }
         return true;
     }
 
@@ -615,7 +634,8 @@ public final class Rigging {
     // ---- the body ----
 
     private static final Map<Integer, Double> FACE = new HashMap<>(), TH = new HashMap<>(), SWV = new HashMap<>();
-    private static final Map<Integer, Float> STILL = new HashMap<>();
+    private static final Map<Integer, Float> STILL = new HashMap<>(), MOVE_W = new HashMap<>();
+    private static final Map<Integer, Double> DIST = new HashMap<>(), MOVE_DIR = new HashMap<>();
     private static final Map<Integer, Vec3d> LAST_P = new HashMap<>();
     private static final Map<Integer, Long> LAST_N = new HashMap<>();
 
@@ -635,6 +655,10 @@ public final class Rigging {
     /** Climbing, hanging or on a rope: the body to it. Others' too, worked out from where they are. */
     static void pose(PlayerEntity p, float td, Pose out) {
         Mode m = of(p);
+        if (m == Mode.NONE && LAST_N.remove(p.getId()) != null) {
+            LAST_P.remove(p.getId());
+            MOVE_W.remove(p.getId());
+        }
         if (m != Mode.HANG && FACE.remove(p.getId()) != null) {
             TH.remove(p.getId());
             SWV.remove(p.getId());
@@ -719,12 +743,27 @@ public final class Rigging {
                 float thDeg = (float) Math.toDegrees(th);
                 out.set(Bone.ROOT, -thDeg, MathHelper.wrapDegrees(face - bodyYaw) + 18 * one, 7 * one);
                 out.set(Bone.CHEST, 0, 0, 0).set(Bone.HEAD, -14 + 6 * one, 0, 0);
-                float trail = (float) MathHelper.clamp(swV * 14, -35, 35);
-                float idle = MathHelper.sin(t * 1.4f) * 3 * one;
-                out.set(Bone.RIGHT_LEG, trail + 6 + idle, 0, 3).set(Bone.RIGHT_SHIN, 14 + Math.abs(trail) * 0.5f, 0, 0);
-                out.set(Bone.LEFT_LEG, trail - 4 - idle, 0, -3).set(Bone.LEFT_SHIN, 22 + Math.abs(trail) * 0.5f, 0, 0);
+                // The legs hang together, straight, a beat behind the swing.
+                float trail = (float) MathHelper.clamp(swV * 9, -22, 22);
+                float idle = MathHelper.sin(t * 1.4f) * 2 * one;
+                out.set(Bone.RIGHT_LEG, trail + 2 + idle, 0, 1).set(Bone.RIGHT_SHIN, 6 + Math.abs(trail) * 0.3f, 0, 0);
+                out.set(Bone.LEFT_LEG, trail + 1 + idle, 0, -1).set(Bone.LEFT_SHIN, 7 + Math.abs(trail) * 0.3f, 0, 0);
                 out.set(Bone.RIGHT_ARM, -175, 0, 6).set(Bone.LEFT_ARM, -175, 0, -6);
-                Vec3d rh = onLine.add(rightV.multiply(0.2 * (1 - one))), lh = onLine.add(rightV.multiply(-0.2));
+                // Hand over hand along it: each hand in turn lifts off and reaches on ahead, the other
+                // catching up past it, the body rocking under whichever hand is holding.
+                double moved = lastP == null ? 0 : (pos.x - lastP.x) * u.x + (pos.z - lastP.z) * u.z;
+                double dist = DIST.getOrDefault(id, 0.0) + Math.abs(moved);
+                DIST.put(id, dist);
+                float mw = MOVE_W.getOrDefault(id, 0f);
+                mw += ((Math.abs(moved) > 0.002 ? 1 : 0) - mw) * Math.min(1, dt * 8);
+                MOVE_W.put(id, mw);
+                if (Math.abs(moved) > 0.002) MOVE_DIR.put(id, Math.signum(moved));
+                double dirU = MOVE_DIR.getOrDefault(id, 1.0);
+                double ph = dist / 0.42 * Math.PI;
+                double sR = Math.sin(ph), sL = Math.sin(ph + Math.PI);
+                Vec3d rh = onLine.add(rightV.multiply(0.2 * (1 - one))).add(u.multiply(dirU * 0.17 * sR * mw)).add(0, 0.08 * Math.max(0, Math.cos(ph)) * mw, 0);
+                Vec3d lh = onLine.add(rightV.multiply(-0.2)).add(u.multiply(dirU * 0.17 * sL * mw)).add(0, 0.08 * Math.max(0, -Math.cos(ph)) * mw, 0);
+                out.set(Bone.ROOT, Pose.ROLL, out.get(Bone.ROOT, Pose.ROLL) + (float) (sR * 5 * mw));
                 handTo(out, true, Animator.toModel(rh, pos, bodyYaw), new Vector3f(-1, 0, 0.3f));
                 handTo(out, false, Animator.toModel(lh, pos, bodyYaw), new Vector3f(1, 0, 0.3f));
                 if (one > 0) {
@@ -735,12 +774,46 @@ public final class Rigging {
                 out.gait = false;
             }
             case ROPE -> {
-                // Arms out for balance, swaying; the body rocks over the feet.
-                float sway = MathHelper.sin(t * 2.3f) * 9 + MathHelper.sin(t * 5.1f) * 3;
-                out.set(Bone.RIGHT_ARM, -10, 0, 78 + sway).set(Bone.RIGHT_FOREARM, 12, 0, 0);
-                out.set(Bone.LEFT_ARM, -10, 0, -78 + sway).set(Bone.LEFT_FOREARM, 12, 0, 0);
-                out.set(Bone.CHEST, 6, 0, -sway * 0.35f);
-                out.set(Bone.RIGHT_LEG, out.get(Bone.RIGHT_LEG, Pose.PITCH), 0, -2).set(Bone.LEFT_LEG, out.get(Bone.LEFT_LEG, Pose.PITCH), 0, 2);
+                // Walking a line: one foot in front of the other on it, arms out, the body tipping one way
+                // and the other and caught each time (more near the end of it, and standing still less).
+                int id = p.getId();
+                long nowN = System.nanoTime();
+                Long lastN = LAST_N.get(id);
+                float dt = lastN == null ? 0 : MathHelper.clamp((nowN - lastN) / 1e9f, 0, 0.1f);
+                LAST_N.put(id, nowN);
+                Vec3d lastP = LAST_P.get(id);
+                LAST_P.put(id, pos);
+                double step = lastP == null ? 0 : Math.hypot(pos.x - lastP.x, pos.z - lastP.z);
+                double dist = DIST.getOrDefault(id, 0.0) + step;
+                DIST.put(id, dist);
+                float mw = MOVE_W.getOrDefault(id, 0f);
+                mw += ((step > 0.002 ? 1 : 0) - mw) * Math.min(1, dt * 7);
+                MOVE_W.put(id, mw);
+                float ph = (float) (dist / 0.55 * Math.PI);
+                float sn = MathHelper.sin(ph), cs = MathHelper.cos(ph);
+                out.set(Bone.RIGHT_LEG, -24 * sn * mw, 0, -4).set(Bone.RIGHT_SHIN, 6 + 30 * Math.max(0, cs) * mw, 0, 0);
+                out.set(Bone.LEFT_LEG, 24 * sn * mw, 0, 4).set(Bone.LEFT_SHIN, 6 + 30 * Math.max(0, -cs) * mw, 0, 0);
+                out.offset[1] += 0.5f * Math.abs(sn) * mw; // dipping onto each foot
+                // The end of the line near: more of a struggle.
+                BlockPos under = BlockPos.ofFloored(pos.x, pos.y - 0.25, pos.z);
+                BlockState us = w.getBlockState(under);
+                float edge = 0;
+                if (grip(us) && axisOf(us) != Direction.Axis.Y) {
+                    Direction.Axis a = axisOf(us);
+                    BlockPos fore = a == Direction.Axis.X ? under.east() : under.south(), aft = a == Direction.Axis.X ? under.west() : under.north();
+                    double inside = coord(pos, a) - Math.floor(coord(pos, a));
+                    if (!line(w, fore, a) && inside > 0.4) edge = 1;
+                    if (!line(w, aft, a) && inside < 0.6) edge = 1;
+                }
+                float wob = 1 + 0.6f * mw + 1.3f * edge;
+                float tip = (MathHelper.sin(t * 1.3f) * 4.5f + MathHelper.sin(t * 3.1f + 1.1f) * 2.2f + MathHelper.sin(t * 7.3f + 0.4f) * 0.8f) * wob;
+                out.set(Bone.ROOT, Pose.ROLL, out.get(Bone.ROOT, Pose.ROLL) + tip);
+                out.set(Bone.CHEST, 6, 0, -tip * 0.7f);
+                out.set(Bone.HEAD, Pose.ROLL, -tip * 0.4f);
+                // The arms see-saw against the tip to catch it.
+                out.set(Bone.RIGHT_ARM, -10, 0, 78 + tip * 2.6f).set(Bone.RIGHT_FOREARM, 12 + Math.abs(tip), 0, 0);
+                out.set(Bone.LEFT_ARM, -10, 0, -78 + tip * 2.6f).set(Bone.LEFT_FOREARM, 12 + Math.abs(tip), 0, 0);
+                out.gait = false;
             }
             default -> { }
         }

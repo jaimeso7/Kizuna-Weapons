@@ -860,7 +860,7 @@ public class MeditationScreen extends Screen {
         if (mc.isIntegratedServerRunning() && mc.getServer() != null && !mc.getServer().isRemote())
             yy = sysButton(c, x, yy, bw, "Open to LAN", "", () -> child(new net.minecraft.client.gui.screen.OpenToLanScreen(this)), a, dt, i++);
         yy += 8;
-        sysButton(c, x, yy, bw, mc.isInSingleplayer() ? "Save and quit" : "Disconnect", mc.isInSingleplayer() ? "to the title screen" : "leave the server", this::disconnect, a, dt, i);
+        sysButton(c, x, yy, bw, "Quit game", "", this::disconnect, a, dt, i);
     }
 
     private int sysButton(DrawContext c, int x, int y, int w, String label, String sub, Runnable run, float a, float dt, int i) {
@@ -885,8 +885,8 @@ public class MeditationScreen extends Screen {
         if (mc.world != null) mc.world.disconnect();
         if (single) mc.disconnect(new net.minecraft.client.gui.screen.MessageScreen(Text.translatable("menu.savingLevel")));
         else mc.disconnect();
-        net.minecraft.client.gui.screen.TitleScreen title = new net.minecraft.client.gui.screen.TitleScreen();
-        mc.setScreen(single ? title : new net.minecraft.client.gui.screen.multiplayer.MultiplayerScreen(title));
+        // Kata is played on its server only: leaving it is leaving the game.
+        mc.scheduleStop();
     }
 
     // ---- shared pieces ----

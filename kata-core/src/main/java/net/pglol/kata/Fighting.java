@@ -1129,7 +1129,9 @@ public final class Fighting {
         // The hit's reaction, for everyone to see: where it landed, what kind of strike, from which side.
         Vec3d from = by.getPos().subtract(t.getPos());
         double ty = Math.toRadians(t.getYaw());
-        boolean fromRight = from.x * -Math.cos(ty) + from.z * -Math.sin(ty) > 0;
+        // The side it comes in on: from the limb that threw it (a right hand lands on their left), not
+        // from where the striker happened to stand (a straight jab from dead ahead could read either way).
+        boolean fromRight = strikeRight != null ? !strikeRight : from.x * -Math.cos(ty) + from.z * -Math.sin(ty) > 0;
         // How charged a heavy was (0 barely, 1 half, 2 well): the impact frame it gets.
         int tier = !m.heavy() ? 0 : power < 0.4f ? 0 : power < 0.8f ? 1 : 2;
         int react = part.ordinal() | m.path().ordinal() << 2 | (fromRight ? 1 << 7 : 0) | (m.heavy() ? 1 << 8 : 0) | tier << 9;
