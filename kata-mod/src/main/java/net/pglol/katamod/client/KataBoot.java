@@ -84,7 +84,7 @@ public final class KataBoot extends Screen {
 
     private float skip;
 
-    static final float ZOOM_END = 3.6f, DOORS = 3.0f, FLASH = 3.7f, TITLE = 4.4f, CONNECT = 5.8f;
+    static final float ZOOM_END = 2.4f, DOORS = 1.9f, FLASH = 2.5f, TITLE = 3.0f, CONNECT = 4.0f;
 
     static String address() {
         for (Path p : new Path[] {
@@ -137,7 +137,7 @@ public final class KataBoot extends Screen {
 
     private String[] statuses(float t) {
         String name = client != null ? client.getSession().getUsername() : "";
-        return new String[] {"SIGNED IN  " + name.toUpperCase(), "REACHING THE DOJO"};
+        return new String[] {t < CONNECT - 0.2f ? "SIGNED IN  " + name.toUpperCase() : "REACHING THE DOJO"};
     }
 
     private void menu(DrawContext c, int mx, int my, float t) {
@@ -276,12 +276,12 @@ public final class KataBoot extends Screen {
         m.scale(zoom, zoom, 1);
         float fy = MathHelper.lerp(zk, -20, 4);
         m.translate(0, -fy, 0);
-        float open = ease((t - DOORS) / 1.0f);
+        float open = ease((t - DOORS) / 0.8f);
         building(c, t, open);
         m.pop();
         petals(c, w, h, t, 1);
         // The light through the doors, filling everything, then giving way to the name.
-        float flash = MathHelper.clamp((t - FLASH) / 0.6f, 0, 1);
+        float flash = MathHelper.clamp((t - FLASH) / 0.5f, 0, 1);
         if (flash > 0) c.fill(0, 0, w, h, a(0xFFF1D8, flash * flash));
         if (fade < 1) c.fill(0, 0, w, h, a(0x000000, 1 - fade));
     }
@@ -398,7 +398,7 @@ public final class KataBoot extends Screen {
         String kj = "型";
         Ui.text(c, tr, kj, cx - tr.getWidth(kj) * ks / 2, cy - 4.5f * ks - 6 * (1 - kk), ks, a(0xE0A64A, alpha * 0.07f * kk));
         // The emblem turning slowly behind.
-        KataBrand.emblem(c, cx, cy, Math.min(w, h) * 0.5f, t * 0.6f, a(0xE0A64A, alpha * 0.045f));
+        KataBrand.emblem(c, cx, cy, Math.min(w, h) * 0.5f, 0, a(0xE0A64A, alpha * 0.045f));
         // Embers.
         for (int i = 0; i < 30; i++) {
             float sx = (MathHelper.sin(i * 12.99f) * 0.5f + 0.5f) * w;
@@ -423,26 +423,35 @@ public final class KataBoot extends Screen {
         c.fill((int) (cx - rw), (int) (ny - 3 * px), (int) (cx + rw), (int) (ny - 3 * px) + 1, a(0xE0A64A, alpha * 0.8f));
         KataBrand.diamond(c, cx, ny - 3 * px + 0.5f, px * 0.8f * rk, a(0xE0A64A, alpha));
         c.fill((int) (cx - rw * 0.5f), (int) (ny + 10 * px), (int) (cx + rw * 0.5f), (int) (ny + 10 * px) + 1, a(0xE0A64A, alpha * 0.4f));
-        if (statuses == null) return;
-        // What's happening: each line in turn, the last one live.
-        float sy = ny + 13 * px;
-        for (int i = 0; i < statuses.length; i++) {
-            float k = ease((t - 0.7f - i * 0.45f) / 0.4f);
-            if (k <= 0) continue;
-            boolean live = i == statuses.length - 1;
-            float pulse = live ? 0.55f + 0.45f * MathHelper.sin(t * 5) : 1;
-            String s = statuses[i];
-            float sw = PixelFont.width(s, 1, 1.6f);
-            KataBrand.diamond(c, cx - sw / 2 - 8, sy + 3.5f, 2.5f, a(live ? 0xC8342B : 0xE0A64A, alpha * k * pulse));
-            PixelFont.draw(c, s, cx - sw / 2, sy, 1, 1.6f, a(live ? 0xF2ECE0 : 0x8E887C, alpha * k));
-            sy += 13;
+        if (statuses == null || statuses.length == 0) return;
+        // What's happening: one line, the newest; a change crossfades (the old one drifting up and out,
+        // the new one in), never a list growing.
+        String now = statuses[statuses.length - 1];
+        long nowN = System.nanoTime();
+        if (!now.equals(shownStatus)) {
+            oldStatus = shownStatus;
+            shownStatus = now;
+            statusAt = nowN;
         }
-        // A working line under the last: a gold shimmer running along it.
-        float lw = 120, lx = cx - lw / 2, ly = sy + 4;
-        float run = (t * 0.7f) % 1f;
+        float ck = ease((nowN - statusAt) / 1e9f / 0.45f);
+        float sy = ny + 13 * px;
+        if (oldStatus != null && ck < 1) {
+            float ow = PixelFont.width(oldStatus, 1, 1.6f);
+            PixelFont.draw(c, oldStatus, cx - ow / 2, sy - 6 * ck, 1, 1.6f, a(0x8E887C, alpha * (1 - ck)));
+        }
+        float sw = PixelFont.width(now, 1, 1.6f);
+        PixelFont.draw(c, now, cx - sw / 2, sy + 6 * (1 - ck), 1, 1.6f, a(0xF2ECE0, alpha * ck));
+        float pulse = 0.55f + 0.45f * MathHelper.sin(nowN / 1e9f * 4);
+        KataBrand.diamond(c, cx - sw / 2 - 8, sy + 3.5f + 6 * (1 - ck), 2.5f, a(0xC8342B, alpha * ck * pulse));
+        // A working line under it: a gold shimmer gliding along it.
+        float lw = 120, lx = cx - lw / 2, ly = sy + 16;
+        float run = (nowN / 1e9f * 0.6f) % 1f;
         c.fill((int) lx, (int) ly, (int) (lx + lw), (int) ly + 1, a(0xF2ECE0, alpha * 0.12f));
-        c.fill((int) (lx + lw * Math.max(0, run - 0.25f)), (int) ly, (int) (lx + lw * run), (int) ly + 1, a(0xE0A64A, alpha * 0.9f));
+        c.fill((int) (lx + lw * Math.max(0, run - 0.3f)), (int) ly, (int) (lx + lw * run), (int) ly + 1, a(0xE0A64A, alpha * 0.9f));
     }
+
+    private static String shownStatus, oldStatus;
+    private static long statusAt;
 
     /** The last frame the joining screen was up (the world fades in from it). */
     static long joiningSeen;
@@ -468,7 +477,7 @@ public final class KataBoot extends Screen {
         MinecraftClient mc = MinecraftClient.getInstance();
         float t = connectAt == 0 ? 2 : (System.nanoTime() - connectAt) / 1e9f + 1.6f;
         String name = mc.getSession().getUsername().toUpperCase();
-        String[] s = joining ? new String[] {"SIGNED IN  " + name, "REACHED THE DOJO", "STEPPING INSIDE"} : new String[] {"SIGNED IN  " + name, "REACHING THE DOJO"};
+        String[] s = {joining ? "STEPPING INSIDE" : "REACHING THE DOJO"};
         titleScene(c, t, 1, s);
         String esc = "ESC  CANCEL";
         if (!joining) PixelFont.draw(c, esc, c.getScaledWindowWidth() - PixelFont.width(esc, 1, 1.5f) - 12, c.getScaledWindowHeight() - 14, 1, 1.5f, Ui.alpha(0xF2ECE0, 0.35f));

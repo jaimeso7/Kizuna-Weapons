@@ -19,7 +19,6 @@ public final class KataModClient implements ClientModInitializer {
         net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.registerGlobalReceiver(net.pglol.katamod.BoutNet.Bout.ID, (payload, ctx) -> BoutHud.heard(payload));
         net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback.EVENT.register((c, tick) -> BoutHud.render(c));
         net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback.EVENT.register((c, tick) -> KataBoot.fadeIn(c));
-        ClientTickEvents.END_CLIENT_TICK.register(Borderless::apply);
         // The first one on the mat: the bout's setup card (and it taken back).
         net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.registerGlobalReceiver(net.pglol.katamod.BoutNet.Setup.ID, (payload, ctx) -> {
             var mc = ctx.client();

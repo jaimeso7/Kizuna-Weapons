@@ -47,7 +47,7 @@ public final class KataBrand {
         float cx = w / 2f, cy = h / 2f - 10;
         if (full) {
             // The dojo's light: a soft vermilion band across the middle, brush-ended, breathing slowly.
-            float breathe = 0.85f + 0.15f * MathHelper.sin(t * 1.4f);
+            float breathe = 1; // still: Minecraft's loading stalls now and then, and anything moving would show it
             int bandH = Math.max(28, h / 9);
             for (int i = 0; i < 24; i++) {
                 float k = 1 - Math.abs(i - 11.5f) / 12f;
@@ -56,17 +56,7 @@ public final class KataBrand {
             }
             c.fill(0, (int) (cy + bandH / 2f), w, (int) (cy + bandH / 2f) + 1, a(GOLD, a * 0.25f));
             // Turning slowly behind the name: the emblem, four diamonds round a fifth.
-            emblem(c, cx, cy, Math.min(w, h) * 0.32f, t * 0.9f, a(GOLD, a * 0.07f));
-            // Embers rising.
-            for (int i = 0; i < 26; i++) {
-                float seed = i * 12.9898f;
-                float sx = (MathHelper.sin(seed) * 0.5f + 0.5f) * w;
-                float life = (t * (0.05f + 0.04f * ((i * 7) % 5) / 5f) + i * 0.137f) % 1f;
-                float sy = h - life * h * 1.1f;
-                float k = MathHelper.sin(life * MathHelper.PI);
-                int sz = 1 + (i % 3 == 0 ? 1 : 0);
-                c.fill((int) (sx + MathHelper.sin(t + i) * 8), (int) sy, (int) (sx + MathHelper.sin(t + i) * 8) + sz, (int) sy + sz, a(i % 4 == 0 ? AKA : GOLD, a * 0.6f * k));
-            }
+            emblem(c, cx, cy, Math.min(w, h) * 0.32f, 0, a(GOLD, a * 0.07f));
         }
         // The name.
         float px = Math.max(2, Math.min(w / 64f, h / 36f));
@@ -94,7 +84,7 @@ public final class KataBrand {
         if (full) diamond(c, fx, by + 0.5f, 3, a(0xFFFFF4DC, a));
         // Under it: what's happening, and how far.
         float sp = Math.max(1, px * 0.32f);
-        String what = full ? TIPS[(int) (t / 2.2f) % TIPS.length] : "LOADING";
+        String what = "LOADING";
         PixelFont.draw(c, what, bx, by + 8, sp, 1.6f, a(DIM, a));
         String pct = Math.round(progress * 100) + "%";
         PixelFont.draw(c, pct, bx + bw - PixelFont.width(pct, sp, 1.6f), by + 8, sp, 1.6f, a(full ? GOLD : DIM, a));
