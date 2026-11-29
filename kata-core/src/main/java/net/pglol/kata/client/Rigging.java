@@ -896,12 +896,16 @@ public final class Rigging {
                 // Hanging still a while: one hand lets go, the body turning a little on the other arm.
                 Vec3d lastP = LAST_P.get(id);
                 float still = STILL.getOrDefault(id, 0f);
-                still = lastP != null && lastP.squaredDistanceTo(pos) < 0.0004 ? still + dt : 0;
+                still = lastP != null && lastP.squaredDistanceTo(pos) < 0.00004 ? still + dt : 0;
                 STILL.put(id, still);
                 LAST_P.put(id, pos);
                 // One-handed after a while still; the free hand comes back up to the line as smoothly when they move.
+                // (Your own: any key pressed and the hand's already on its way back up.)
+                boolean keys = local && MinecraftClient.getInstance().player != null
+                    && (Math.abs(MinecraftClient.getInstance().player.input.movementSideways) > 0.1f || Math.abs(MinecraftClient.getInstance().player.input.movementForward) > 0.1f);
+                if (keys) still = 0;
                 float oneWant = still > 2.5f ? 1 : 0, oneWas = ONE.getOrDefault(id, 0f);
-                float one = oneWas + (oneWant - oneWas) * Math.min(1, dt * (oneWant > oneWas ? 1.8f : 5f));
+                float one = oneWas + (oneWant - oneWas) * Math.min(1, dt * (oneWant > oneWas ? 1.8f : 14f));
                 ONE.put(id, one);
                 one = smooth01(one);
                 // The whole body hangs along the swing from the hands (leaned with it about the feet, the
