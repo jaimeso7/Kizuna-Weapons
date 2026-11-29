@@ -710,10 +710,11 @@ public final class Fight {
         dodgeStep(p);
         guard = free && !Grip.involved() && !net.pglol.kata.client.Move.winded() && mc.options.useKey.isPressed() && cur == null && !charging && !staggered() && !recovering() && clock() > brokenUntil;
         if (guard && target < 0) target = pick(p, 8, 50); // raising a guard locks onto whoever's in front
-        // Pressing left or right while guarding turns the guard to that side (it stops swinging strikes
-        // from there); raised while pressing one, it's a parry towards that side.
+        // The guard covers the side of your stance (a left stance on the diamond guards the left); pressing
+        // left or right while guarding turns it to that side instead; raised while pressing one, it's a
+        // parry towards that side. Strikes coming in on the other side get round it.
         float sideIn = p.input.movementSideways;
-        int gs = !guard ? 0 : sideIn > 0.3f ? 1 : sideIn < -0.3f ? 2 : 0;
+        int gs = !guard ? 0 : sideIn > 0.3f ? 1 : sideIn < -0.3f ? 2 : Fighting.rightSide(stance) ? 2 : 1;
         if (guard != sentGuard || gs != guardSide) {
             sentGuard = guard;
             guardSide = gs;

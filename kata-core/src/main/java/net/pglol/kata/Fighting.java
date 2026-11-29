@@ -455,14 +455,14 @@ public final class Fighting {
             // The guard faces forward: from behind or well round the side, it lands.
             Vec3d face = Vec3d.fromPolar(0, victim.getYaw());
             if ((to.x * face.x + to.z * face.z) / len < 0.34) return true;
-            // Straight strikes meet any guard. Swinging ones (hooks, roundhouses, backfists, elbows,
-            // spins) come round it: a guard turned to that side stops them, one turned the other way
-            // doesn't, and a square guard takes half.
+            // The guard is held to one side: a strike coming in on the other side gets round it and lands
+            // (whatever it is); on its side, it's blocked. A square guard (no side) stops straight strikes
+            // and takes half of swinging ones (hooks, roundhouses, backfists, elbows, spins).
             boolean halfIn = false;
-            if (striking != null && curved(striking) && victim instanceof ServerPlayerEntity) {
+            if (victim instanceof ServerPlayerEntity) {
                 int gs = GUARD_SIDE.getOrDefault(victim.getUuid(), 0), want = side > 0 ? 2 : 1;
                 if (gs != 0 && gs != want) return true;
-                halfIn = gs == 0;
+                halfIn = gs == 0 && striking != null && curved(striking);
             }
             // A block, paid for in stamina by how hard the hit was. Not enough left and the guard
             // breaks: stunned, and the hit lands.

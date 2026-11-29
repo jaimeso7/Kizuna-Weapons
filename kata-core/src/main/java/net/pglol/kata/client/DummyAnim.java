@@ -37,6 +37,13 @@ public final class DummyAnim {
 
     private static final Map<Integer, State> STATES = new HashMap<>();
 
+    /** Any angle (or offset) that came out not a number goes back to what it was before; the rest stays. */
+    static void heal(Pose p, Pose before) {
+        for (Bone b : Bone.values())
+            for (int a = 0; a < 3; a++) if (!Float.isFinite(p.get(b, a))) p.set(b, a, Float.isFinite(before.get(b, a)) ? before.get(b, a) : 0);
+        for (int a = 0; a < 3; a++) if (!Float.isFinite(p.offset[a])) p.offset[a] = Float.isFinite(before.offset[a]) ? before.offset[a] : 0;
+    }
+
     private static boolean broken(Pose p) {
         for (Bone b : Bone.values()) for (int a = 0; a < 3; a++) if (!Float.isFinite(p.get(b, a))) return true;
         for (float o : p.offset) if (!Float.isFinite(o)) return true;
@@ -140,7 +147,7 @@ public final class DummyAnim {
         StrikeGlow.clear(d.getId());
         strike(d, td, by, out);
         Fight.dodgeShape(d, out); // a dodge or a flip, the same as a player's
-        if (broken(out)) out = before; // a solve that went wrong never shows (a broken pose makes the model vanish)
+        heal(out, before); // a solve that went wrong in one place: only that place falls back (the strike still shows)
         // Never a jump between frames: each angle (and the body's offset) moves the short way round, fast
         // but continuously, from what was shown last frame.
         if (dt > 0 && s.prev != null) {
