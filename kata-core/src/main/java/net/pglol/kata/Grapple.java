@@ -166,8 +166,8 @@ public final class Grapple {
         release(h, true);
         if (drag) {
             // Limp and flying, as far as it was wound up: into a wall, it hits the wall.
-            Vec3d v = look.multiply(0.55 + 0.85 * k).add(0, 0.18 + 0.2 * k, 0);
-            Fighting.knockdown(t, v, 1.5, 0.55);
+            Vec3d v = look.multiply(0.85 + 1.1 * k).add(0, 0.25 + 0.3 * k, 0);
+            Fighting.knockdown(t, v, 1.95, 0.85);
             t.timeUntilRegen = 0;
             t.damage(p.getDamageSources().playerAttack(p), 1.5f + 2.5f * k);
         } else {

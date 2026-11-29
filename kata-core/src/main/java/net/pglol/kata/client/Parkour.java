@@ -173,7 +173,7 @@ public final class Parkour {
 
     /** Can a hand hold here: something solid just under the point, a little room above it. */
     private static boolean holdable(net.minecraft.world.World w, Vec3d q) {
-        return !w.isSpaceEmpty(new Box(q.x - 0.03, q.y - 0.1, q.z - 0.03, q.x + 0.03, q.y - 0.01, q.z + 0.03))
+        return ledgeUnder(w, new Box(q.x - 0.03, q.y - 0.1, q.z - 0.03, q.x + 0.03, q.y - 0.01, q.z + 0.03))
             && w.isSpaceEmpty(new Box(q.x - 0.03, q.y + 0.01, q.z - 0.03, q.x + 0.03, q.y + 0.25, q.z + 0.03));
     }
 
@@ -327,6 +327,23 @@ public final class Parkour {
 
     // ---- geometry ----
 
+    /**
+     * Something in this box to hold as a ledge: a solid top that isn't a chain, bars, a fence or a rod
+     * (those are held their own way, see Rigging; their thin shapes aren't ledges).
+     */
+    private static boolean ledgeUnder(net.minecraft.world.World w, Box b) {
+        net.minecraft.util.math.BlockPos.Mutable m = new net.minecraft.util.math.BlockPos.Mutable();
+        for (int x = MathHelper.floor(b.minX); x <= MathHelper.floor(b.maxX); x++)
+            for (int y = MathHelper.floor(b.minY); y <= MathHelper.floor(b.maxY); y++)
+                for (int z = MathHelper.floor(b.minZ); z <= MathHelper.floor(b.maxZ); z++) {
+                    m.set(x, y, z);
+                    var st = w.getBlockState(m);
+                    if (st.isAir() || Rigging.grip(st)) continue;
+                    for (Box s : st.getCollisionShape(w, m).getBoundingBoxes()) if (s.offset(x, y, z).intersects(b)) return true;
+                }
+        return false;
+    }
+
     /** A player-wide column at (x, y, z), h tall (a hair narrower than the player, to slide past edges). */
     private static Box column(double x, double y, double z, double h) {
         return new Box(x - 0.29, y, z - 0.29, x + 0.29, y + h, z + 0.29);
@@ -361,7 +378,7 @@ public final class Parkour {
         for (double dy = lo; dy <= hi + 1e-6; dy += 1 / 16.0) {
             double y = feetY + dy;
             if (!empty(p, column(top.x, y, top.z, 1.8))) continue;
-            if (empty(p, column(top.x, y - 0.07, top.z, 0.07))) continue;
+            if (!ledgeUnder(p.getWorld(), column(top.x, y - 0.07, top.z, 0.07))) continue;
             return clearUp(p, at, feetY, y + 1.8) ? y : null;
         }
         return null;
@@ -374,7 +391,7 @@ public final class Parkour {
             double y = feetY + dy;
             Box hands = new Box(top.x - 0.2, y, top.z - 0.2, top.x + 0.2, y + 0.35, top.z + 0.2);
             if (!empty(p, hands)) continue;
-            if (empty(p, new Box(top.x - 0.2, y - 0.07, top.z - 0.2, top.x + 0.2, y, top.z + 0.2))) continue;
+            if (!ledgeUnder(p.getWorld(), new Box(top.x - 0.2, y - 0.07, top.z - 0.2, top.x + 0.2, y, top.z + 0.2))) continue;
             return clearUp(p, at, feetY, y + 0.2) ? y : null;
         }
         return null;
