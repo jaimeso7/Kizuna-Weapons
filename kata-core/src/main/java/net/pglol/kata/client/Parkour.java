@@ -475,6 +475,8 @@ public final class Parkour {
             // Stopping flight at speed: nothing is holding you up any more and you're still going.
             // Stopping flight at speed: nothing holds you up any more and you're still going.
             boolean dropped = lastFlying && !ground && p.getVelocity().length() > 0.6;
+            // Flung through the air with something to catch right there (a chain, bars): you get the chance to.
+            if (fastAir >= 2 && !slam && !tumble && Rigging.reachable(p)) fastAir = 0;
             if (slam || tumble || dropped || fastAir >= 2) {
                 airVel = slam || tumble ? lastVel : p.getVelocity().multiply(dropped ? 0.8 : 1);
                 landRough = 1;

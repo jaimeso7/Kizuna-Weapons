@@ -253,6 +253,15 @@ public final class Fight {
         return Math.max(box.getLengthX(), box.getLengthZ()) >= 0.5;
     }
 
+    /** Caught on something to hold (Rigging): every wall and air move lets go of you. */
+    public static void letGo() {
+        clingUntil = 0;
+        runUntil = 0;
+        thrustUntil = 0;
+        controlledUntil = 0;
+        pounceUntil = 0;
+    }
+
     static boolean clinging() {
         return clock() < clingUntil;
     }
@@ -306,6 +315,7 @@ public final class Fight {
      */
     private static void wallJump(MinecraftClient mc, ClientPlayerEntity p) {
         clingUntil = 0;
+        if (Rigging.leap(p)) return; // a chain or bars in reach the way you're heading: off the wall onto it
         Entity t = targetEntity(mc);
         if (t == null && mc.targetedEntity instanceof LivingEntity l) t = l;
         if (t == null) t = lookedAt(p, 16);
@@ -655,7 +665,7 @@ public final class Fight {
             // Just off the end of a wall run: the needle, the way you look.
             runEndAt = 0;
             thrust(p, p.getRotationVec(1), Math.max(0.95, runSpeed));
-        } else if (aloft && airTicks > 3) {
+        } else if (aloft && airTicks > 0 && !Rigging.active()) {
             // Coming into a wall in the air catches you on it by itself (like a ledge does): moving along
             // it at speed, you run it; facing into it, you cling. Another wall, or one a dash earned, again.
             Vec3d wall = wallNormal(p);
@@ -667,10 +677,12 @@ public final class Fight {
                 Vec3d look = p.getRotationVec(1);
                 double facing = new Vec3d(look.x, 0, look.z).normalize().dotProduct(wall);
                 boolean forward = p.input.movementForward > 0.3f;
+                // A run can start the moment you're off the ground (already alongside the wall as you jump);
+                // a cling waits a few ticks (you jumped at it, not up beside it).
                 if (forward && hs > 0.2 && Math.abs(v.x * wall.x + v.z * wall.z) / hs < 0.55 && !ranThisJump) {
                     startRun(p, wall);
                     took = true;
-                } else if ((earned && v.y < 0.08) || (facing < -0.35 && (fresh || (doubled && forward && v.y < 0.08)))) {
+                } else if (airTicks > 3 && ((earned && v.y < 0.08) || (facing < -0.35 && (fresh || (doubled && forward && v.y < 0.08))))) {
                     cling(p, wall);
                     took = clinging();
                 }

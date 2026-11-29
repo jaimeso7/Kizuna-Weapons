@@ -60,6 +60,7 @@ public final class Grip {
             if (a < 0) {
                 HOLDS.remove(holder);
                 AIMS.remove(holder);
+                FACING.remove(holder);
             } else HOLDS.put(holder, new Hold(a & 0x0FFFFFFF, a >>> 28));
             if (HOLDS.size() > 128) HOLDS.clear();
         } else if (kind == KataNet.GRIP) {
@@ -219,8 +220,12 @@ public final class Grip {
 
     private static final double PX = 0.9375 / 16;
 
+    /** Holders' bodies as last drawn (the way the body really faces, which trails the head's turn). */
+    private static final Map<Integer, Float> FACING = new HashMap<>();
+
     private static float face(LivingEntity e, float td) {
-        return MathHelper.lerpAngleDegrees(td, e.prevHeadYaw, e.headYaw);
+        Float f = FACING.get(e.getId());
+        return f != null ? f : MathHelper.lerpAngleDegrees(td, e.prevHeadYaw, e.headYaw);
     }
 
     /** A point by someone, in blocks: to their right, up from their feet, forward, along where they face. */
@@ -340,20 +345,22 @@ public final class Grip {
             return;
         }
         if (mine != null) {
+            // Everything in a hold is placed off the way this body faces as drawn.
+            FACING.put(id, MathHelper.lerpAngleDegrees(td, e.prevBodyYaw, e.bodyYaw) + out.get(Bone.ROOT, Pose.YAW));
             int kind = HIT_KIND.getOrDefault(id, 0);
             float hs = since(HITS, id);
             if (mine.phase == Grapple.CHOKE) {
                 // Leaning back to take their weight. The right arm round their throat, the hand clamped on
                 // their far shoulder; the left cocked at your side by their ribs, and on each strike driven
                 // into them in a short hook and drawn back.
-                out.set(Bone.CHEST, -5, 0, 0);
+                out.set(Bone.CHEST, 14, 0, 0); // over them a little: they're leaned back against you
                 out.set(Bone.RIGHT_ARM, -95, 30, 0).set(Bone.RIGHT_FOREARM, 90, 0, 0);
                 out.set(Bone.LEFT_ARM, -40, 0, -20).set(Bone.LEFT_FOREARM, 90, 0, 0);
                 // (They're leaned back against you, their neck just in front of your shoulder.)
-                handTo(out, true, model(e, td, byPx(e, td, 3.0f, 1.2f, -6.2f)), new Vector3f(-1, 0.1f, -0.9f));
+                handTo(out, true, model(e, td, byPx(e, td, 3.2f, 0.6f, -10.2f)), new Vector3f(-1, 0.1f, -0.9f));
                 float s = kind != 3 && hs < 0.32f ? MathHelper.sin(MathHelper.PI * hs / 0.32f) : 0;
                 float idle = MathHelper.sin(t * 2.2f) * 0.4f;
-                Vector3f cocked = model(e, td, byPx(e, td, 7.6f, 6.5f + idle, 0.8f)), in = model(e, td, byPx(e, td, 4.6f, 7.5f, -7.6f));
+                Vector3f cocked = model(e, td, byPx(e, td, 7.6f, 7.5f + idle, -1.5f)), in = model(e, td, byPx(e, td, 4.6f, 7.0f, -11.0f));
                 handTo(out, false, new Vector3f(cocked).lerp(in, s), new Vector3f(1, 0.3f, 0.7f));
                 out.set(Bone.CHEST, Pose.YAW, -10 * s);
                 out.set(Bone.HEAD, Pose.PITCH, 14);
@@ -391,8 +398,9 @@ public final class Grip {
         Entity holder = mc.world == null ? null : mc.world.getEntityById(byId);
         if (!(holder instanceof LivingEntity hl)) return;
         float vy = MathHelper.lerpAngleDegrees(td, e.prevBodyYaw, e.bodyYaw);
-        final float LEAN = 29;
-        Vec3d at = e.getLerpedPos(td), want = by(hl, td, 0, 0, 0.95);
+        // Their head clear in front of the holder's, their throat in the holder's arm.
+        final float LEAN = 22;
+        Vec3d at = e.getLerpedPos(td), want = by(hl, td, 0, 0, 1.15);
         Vector3f a = Animator.toModel(want, at, vy), b = Animator.toModel(at, at, vy);
         out.offset[0] = a.x - b.x;
         out.offset[1] = a.y - b.y;
@@ -411,8 +419,8 @@ public final class Grip {
         out.set(Bone.LEFT_ARM, -120, 15, -10).set(Bone.LEFT_FOREARM, 90, 0, 0);
         // Their forearm across the throat, where these hands claw at it.
         float claw = MathHelper.sin(t * 9) * 0.8f;
-        handTo(out, true, model(e, td, byPx(hl, td, -1.5f + claw, 1.6f, -7.4f)), new Vector3f(-1, 0.6f, 0));
-        handTo(out, false, model(e, td, byPx(hl, td, 1.8f - claw, 1.2f, -7.4f)), new Vector3f(1, 0.6f, 0));
+        handTo(out, true, model(e, td, byPx(hl, td, -1.5f + claw, 1.2f, -11.0f)), new Vector3f(-1, 0.6f, 0));
+        handTo(out, false, model(e, td, byPx(hl, td, 1.8f - claw, 0.8f, -11.0f)), new Vector3f(1, 0.6f, 0));
         out.headFollow = 0;
         out.gait = false;
     }

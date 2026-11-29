@@ -240,7 +240,7 @@ public final class Grapple {
             }
             Vec3d fwd = Vec3d.fromPolar(0, by.getYaw()), right = new Vec3d(-fwd.z, 0, fwd.x);
             // Choked: right up against the chest. Dragged: at your side and trailing, out of your way.
-            Vec3d spot = h.phase == CHOKE ? by.getPos().add(fwd.multiply(0.95)) : by.getPos().add(fwd.multiply(-0.8)).add(right.multiply(0.7));
+            Vec3d spot = h.phase == CHOKE ? by.getPos().add(fwd.multiply(1.15)) : by.getPos().add(fwd.multiply(-0.8)).add(right.multiply(0.7));
             if (h.slamAt >= 0) {
                 // The slam: the body goes up over the holder and down in front.
                 spot = by.getPos().add(fwd.multiply(now - h.slamAt < 8 ? 0 : 1.1));

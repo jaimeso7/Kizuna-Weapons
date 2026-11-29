@@ -83,13 +83,13 @@ public final class DummyAnim {
         if (fresh && !s.ragdoll) {
             s.ragdoll = true;
             Ragdoll.nextCombat = true;
-            Ragdoll.start(d, s.shown, by, d.getVelocity().multiply(20));
+            Ragdoll.start(d, s.shown, by, d.knockVelocity().multiply(20)); // the knock's own speed (the velocity can arrive a tick late)
             s.knocks = d.knocks();
             s.reported = false;
         }
         if (s.ragdoll) {
             Ragdoll r = Ragdoll.of(d);
-            if (r != null && d.knocks() != s.knocks) r.impulse(d.getVelocity()); // hit again while down
+            if (r != null && d.knocks() != s.knocks) r.impulse(d.knockVelocity()); // hit again while down
             s.knocks = d.knocks();
             if (r != null && !r.finished()) {
                 r.step(d.getWorld(), dt);

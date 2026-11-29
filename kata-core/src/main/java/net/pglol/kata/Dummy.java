@@ -46,6 +46,8 @@ public class Dummy extends PathAwareEntity {
     private static final TrackedData<Integer> FOE = DataTracker.registerData(Dummy.class, TrackedDataHandlerRegistry.INTEGER);
     /** Counts every time it's knocked about while down (the client puts each one into its ragdoll). */
     private static final TrackedData<Integer> KNOCKS = DataTracker.registerData(Dummy.class, TrackedDataHandlerRegistry.INTEGER);
+    /** The last knock's velocity (packed), sent with the knock itself so its body flies with it. */
+    private static final TrackedData<Integer> KNOCK_V = DataTracker.registerData(Dummy.class, TrackedDataHandlerRegistry.INTEGER);
 
     /** Reactions shown on the client: 1 blocked from the right, 2 from the left, 3 parried, 4 caught a kick, 5 guard broken. */
     public static final int BLOCK_R = 1, BLOCK_L = 2, PARRY = 3, CATCH = 4, BROKEN = 5;
@@ -92,6 +94,7 @@ public class Dummy extends PathAwareEntity {
         b.add(REACT_AT, -999);
         b.add(REACT, 0);
         b.add(KNOCKS, 0);
+        b.add(KNOCK_V, Fighting.packVelocity(Vec3d.ZERO));
         b.add(BLOCK, 0);
         b.add(FOE, -1);
     }
@@ -135,6 +138,10 @@ public class Dummy extends PathAwareEntity {
         return dataTracker.get(KNOCKS);
     }
 
+    public Vec3d knockVelocity() {
+        return Fighting.unpackVelocity(dataTracker.get(KNOCK_V));
+    }
+
     public int reaction() {
         return dataTracker.get(REACT);
     }
@@ -160,6 +167,7 @@ public class Dummy extends PathAwareEntity {
                 away = away.lengthSquared() < 1e-4 ? Vec3d.ZERO : away.normalize();
                 setVelocity(getVelocity().add(away.multiply(0.25 + amount * 0.05)).add(0, 0.2, 0));
                 velocityModified = true;
+                dataTracker.set(KNOCK_V, Fighting.packVelocity(getVelocity()));
                 dataTracker.set(DOWN, Math.max(down(), 40));
                 dataTracker.set(KNOCKS, dataTracker.get(KNOCKS) + 1);
             }
@@ -283,6 +291,8 @@ public class Dummy extends PathAwareEntity {
     void knockdown(Vec3d v) {
         setVelocity(v);
         velocityModified = true;
+        dataTracker.set(KNOCK_V, Fighting.packVelocity(v));
+        if (down() > 0) dataTracker.set(KNOCKS, dataTracker.get(KNOCKS) + 1); // already down (held, dragged): flung again
         dataTracker.set(DOWN, 200); // down until its body is seen to come to rest (then it gets up), ten seconds at most
         cancelSwing();
         setGuard(false);

@@ -1160,8 +1160,8 @@ public final class Fighting {
         final float sh = shove;
         if (down) {
             // Sent flying: a couple of body lengths from a standing blow, much further off a run.
-            Vec3d kv = look.multiply(sh * 0.6 + charge * 1.2).add(0, 0.17 + m.lift() * 0.6 + charge * 0.3, 0);
-            afterStop(t, stop, () -> knockdown(t, kv, 0.4 + charge * 1.4, 0.45));
+            Vec3d kv = look.multiply(sh * 0.95 + charge * 1.4).add(0, 0.2 + m.lift() * 0.6 + charge * 0.3, 0);
+            afterStop(t, stop, () -> knockdown(t, kv, 0.6 + charge * 1.4, 0.5));
         } else {
             // A light hit doesn't push anyone away: it snaps the body (the reaction) and roots them there for
             // the hitstun, so the next strike in the string finds them where they stood. A heavy pushes them
