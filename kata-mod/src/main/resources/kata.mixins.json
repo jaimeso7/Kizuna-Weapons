@@ -12,6 +12,7 @@
   "client": [
     "ScreenRouteMixin",
     "ReachingMixin",
-    "JoiningMixin"
+    "JoiningMixin",
+    "MenuFpsMixin"
   ]
 }

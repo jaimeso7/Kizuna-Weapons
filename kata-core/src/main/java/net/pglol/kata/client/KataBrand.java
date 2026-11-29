@@ -35,6 +35,10 @@ public final class KataBrand {
      * much of it shows; progress 0..1.
      */
     public static void splash(DrawContext c, float a, float progress) {
+        Ui.batch(c, () -> splashIn(c, a, progress));
+    }
+
+    private static void splashIn(DrawContext c, float a, float progress) {
         int w = c.getScaledWindowWidth(), h = c.getScaledWindowHeight();
         if (a <= 0.001f) return;
         float t = Util.getMeasuringTimeMs() / 1000f;

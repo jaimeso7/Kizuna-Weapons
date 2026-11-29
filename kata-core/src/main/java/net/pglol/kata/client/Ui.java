@@ -84,7 +84,27 @@ public final class Ui {
         vc.vertex(m, x2, y2, 0).color(col);
         vc.vertex(m, x3, y3, 0).color(col);
         vc.vertex(m, x3, y3, 0).color(col);
-        c.draw();
+        if (!batching) c.draw();
+    }
+
+    private static boolean batching;
+
+    /**
+     * Draws everything in run as one batch (shapes, fills and text, sent to the GPU once at the end
+     * instead of once each): for scenes made of hundreds of pieces. Text in it lands on top.
+     */
+    @SuppressWarnings("deprecation")
+    public static void batch(DrawContext c, Runnable run) {
+        if (batching) {
+            run.run();
+            return;
+        }
+        batching = true;
+        try {
+            c.draw(run);
+        } finally {
+            batching = false;
+        }
     }
 
     /**

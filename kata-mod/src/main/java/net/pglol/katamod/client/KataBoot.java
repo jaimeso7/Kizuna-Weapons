@@ -58,9 +58,27 @@ public final class KataBoot extends Screen {
         return false;
     }
 
+    // The intro waits until the game is done with its own start-up work (frames coming steadily), so it
+    // plays smoothly from its first frame instead of stuttering through the last of the loading.
+    private long lastFrame, waitSince;
+    private int steady;
+
+    private void warm() {
+        if (openedAt != 0) return;
+        long now = System.nanoTime();
+        if (client != null && client.getOverlay() != null) {
+            steady = 0;
+            lastFrame = now;
+            return;
+        }
+        if (waitSince == 0) waitSince = now;
+        float dt = lastFrame == 0 ? 1 : (now - lastFrame) / 1e9f;
+        lastFrame = now;
+        steady = dt < 1 / 40f ? steady + 1 : 0;
+        if (steady >= 40 || (now - waitSince) / 1e9f > 8) openedAt = now;
+    }
+
     private float secs() {
-        // From the first frame shown (not while the loading screen is still fading off it).
-        if (openedAt == 0 && (client == null || client.getOverlay() == null)) openedAt = System.nanoTime();
         return openedAt == 0 ? 0 : (System.nanoTime() - openedAt) / 1e9f + skip;
     }
 
@@ -93,6 +111,14 @@ public final class KataBoot extends Screen {
 
     @Override
     public void render(DrawContext c, int mx, int my, float d) {
+        warm();
+        if (openedAt == 0) {
+            // Getting ready: black, the diamond breathing in the middle.
+            c.fill(0, 0, width, height, 0xFF000000);
+            float s = (System.nanoTime() % 6_283_000_000L) / 1e9f;
+            KataBrand.emblem(c, width / 2f, height / 2f, 18, 0, Ui.alpha(0xE0A64A, 0.25f + 0.2f * MathHelper.sin(s * 3)));
+            return;
+        }
         float t = secs();
         if (intro && t < TITLE + 0.6f) {
             dojo(c, t);
@@ -234,6 +260,10 @@ public final class KataBoot extends Screen {
 
     /** The dojo, closing in on its doors, which slide open on the light. */
     private void dojo(DrawContext c, float t) {
+        Ui.batch(c, () -> dojoIn(c, t));
+    }
+
+    private void dojoIn(DrawContext c, float t) {
         int w = width, h = height;
         float fade = MathHelper.clamp(t / 0.6f, 0, 1);
         float z0 = Math.min(w / 560f, h / 330f), zk = ease((t - 0.4f) / (ZOOM_END - 0.4f));
@@ -344,6 +374,10 @@ public final class KataBoot extends Screen {
      * letters, gold rules; and under it what's happening (statuses, the last one live), if any.
      */
     static void titleScene(DrawContext c, float t, float alpha, String[] statuses) {
+        Ui.batch(c, () -> titleSceneIn(c, t, alpha, statuses));
+    }
+
+    private static void titleSceneIn(DrawContext c, float t, float alpha, String[] statuses) {
         MinecraftClient mc = MinecraftClient.getInstance();
         int w = c.getScaledWindowWidth(), h = c.getScaledWindowHeight();
         TextRenderer tr = mc.textRenderer;
@@ -410,8 +444,27 @@ public final class KataBoot extends Screen {
         c.fill((int) (lx + lw * Math.max(0, run - 0.25f)), (int) ly, (int) (lx + lw * run), (int) ly + 1, a(0xE0A64A, alpha * 0.9f));
     }
 
+    /** The last frame the joining screen was up (the world fades in from it). */
+    static long joiningSeen;
+
+    /** Into the world: the dojo's scene lifting off it, the name last to go. */
+    public static void fadeIn(DrawContext c) {
+        if (joiningSeen == 0) return;
+        MinecraftClient mc = MinecraftClient.getInstance();
+        if (mc.world == null || mc.currentScreen instanceof net.minecraft.client.gui.screen.DownloadingTerrainScreen) return;
+        float s = (System.nanoTime() - joiningSeen) / 1e9f;
+        if (s > 1.6f) {
+            joiningSeen = 0;
+            return;
+        }
+        float k = 1 - ease(s / 1.6f);
+        float t = connectAt == 0 ? 3 : (System.nanoTime() - connectAt) / 1e9f + 1.6f;
+        titleScene(c, t, k, null);
+    }
+
     /** The connecting and joining screens: the same scene, saying how far it's got. */
     public static void reaching(DrawContext c, boolean joining) {
+        if (joining) joiningSeen = System.nanoTime();
         MinecraftClient mc = MinecraftClient.getInstance();
         float t = connectAt == 0 ? 2 : (System.nanoTime() - connectAt) / 1e9f + 1.6f;
         String name = mc.getSession().getUsername().toUpperCase();
