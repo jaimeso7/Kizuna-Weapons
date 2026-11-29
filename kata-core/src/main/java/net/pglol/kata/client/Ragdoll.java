@@ -248,7 +248,7 @@ public final class Ragdoll {
         // The same air drag a falling player has (0.98 a tick), so the body and the camera fall as one.
         double drag = Math.pow(0.98, 20 * h);
         // Knocked down: it doesn't sail. Across, the air slows it hard (a couple of body lengths at most).
-        double across = combat ? drag * Math.exp(-1.8 * h) : drag;
+        double across = combat ? drag * Math.exp(-1.4 * h) : drag;
         for (int s = 0; s < steps; s++) {
             for (int i = 0; i < N; i++) {
                 double vx = (x[i] - px[i]) * across, vy = (y[i] - py[i]) * drag, vz = (z[i] - pz[i]) * across;
@@ -278,8 +278,12 @@ public final class Ragdoll {
             for (int i = 0; i < N; i++) collide(w, i);
             if (pinR != null) hold(RH, pinR);
             if (pinL != null) hold(LH, pinL);
-            if (pinHead != null) hold(HEAD, pinHead);
+            if (pinHead != null) {
+                hold(HEAD, pinHead);
+                collide(w, HEAD); // held by the head, never through a wall
+            }
         }
+        crash(w);
         double speed = moved / N / (steps * h);
         still = speed < 0.35 ? still + dt : 0;
         // In water the body floats up and lies there a while (about 3 s) before it comes round.
@@ -585,14 +589,39 @@ public final class Ragdoll {
                     VoxelShape shape = st.getCollisionShape(w, bp);
                     if (shape.isEmpty()) continue;
                     List<Box> boxes = shape.getBoundingBoxes();
+                    hitState = st;
                     for (Box b0 : boxes) push(i, b0.offset(bx, by, bz).expand(RADIUS));
                 }
             }
         }
     }
 
-    private void push(int i, Box b) {
-        if (!b.contains(x[i], y[i], z[i])) return;
+    /** The hardest the body went into anything this frame (m/s), where, and what it hit. */
+    private double bump;
+    private Vec3d bumpAt;
+    private BlockState hitState, bumpState;
+    private float lastCrash = -1;
+
+    /** Crashing into a wall or the floor hard: it's felt (dust off the surface, the thud of the body). */
+    private void crash(World w) {
+        if (bump > 6.5 && bumpAt != null && bumpState != null && age - lastCrash > 0.22f) {
+            lastCrash = age;
+            float k = (float) Math.min(1, (bump - 6.5) / 8);
+            var fx = new net.minecraft.particle.BlockStateParticleEffect(net.minecraft.particle.ParticleTypes.BLOCK, bumpState);
+            for (int n = 0; n < 8 + (int) (14 * k); n++)
+                w.addParticle(fx, bumpAt.x + (Math.random() - 0.5) * 0.5, bumpAt.y + (Math.random() - 0.5) * 0.5, bumpAt.z + (Math.random() - 0.5) * 0.5, (Math.random() - 0.5) * 0.3, Math.random() * 0.25, (Math.random() - 0.5) * 0.3);
+            for (int n = 0; n < 3 + (int) (4 * k); n++)
+                w.addParticle(net.minecraft.particle.ParticleTypes.POOF, bumpAt.x, bumpAt.y, bumpAt.z, (Math.random() - 0.5) * 0.08, 0.03, (Math.random() - 0.5) * 0.08);
+            if (w instanceof net.minecraft.client.world.ClientWorld cw) {
+                cw.playSound(bumpAt.x, bumpAt.y, bumpAt.z, bumpState.getSoundGroup().getHitSound(), net.minecraft.sound.SoundCategory.PLAYERS, 0.8f + 0.4f * k, 0.7f, false);
+                cw.playSound(bumpAt.x, bumpAt.y, bumpAt.z, net.minecraft.sound.SoundEvents.ENTITY_PLAYER_ATTACK_KNOCKBACK, net.minecraft.sound.SoundCategory.PLAYERS, 0.5f + 0.5f * k, 0.55f, false);
+            }
+        }
+        bump = 0;
+    }
+
+    private boolean push(int i, Box b) {
+        if (!b.contains(x[i], y[i], z[i])) return false;
         // Out through the face it came in by (where it was last step), else the nearest face.
         int best = -1;
         if (py[i] >= b.maxY - 1e-4) best = 3;
@@ -617,6 +646,11 @@ public final class Ragdoll {
         double vn = v[axis];
         boolean inward = best % 2 == 0 ? vn > 0 : vn < 0;
         double into = inward ? Math.abs(vn) : 0;
+        if (into * 240 > bump) {
+            bump = into * 240;
+            bumpAt = new Vec3d(x[i], y[i], z[i]);
+            bumpState = hitState;
+        }
         pos[axis] = face;
         int a1 = (axis + 1) % 3, a2 = (axis + 2) % 3;
         double vt = Math.sqrt(v[a1] * v[a1] + v[a2] * v[a2]);
@@ -630,6 +664,7 @@ public final class Ragdoll {
         px[i] = pos[0] - v[0];
         py[i] = pos[1] - v[1];
         pz[i] = pos[2] - v[2];
+        return true;
     }
 
     /**

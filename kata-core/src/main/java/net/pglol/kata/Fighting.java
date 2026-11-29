@@ -828,9 +828,14 @@ public final class Fighting {
 
     public static void knockdown(Entity e, Vec3d v) {
         // Fighters, not cannonballs: never more than a few blocks a second across, nor much up.
+        knockdown(e, v, 0.34, 0.3);
+    }
+
+    /** As knockdown, with its own limits (a throw sends a body further than a blow does). */
+    public static void knockdown(Entity e, Vec3d v, double across, double up) {
         double hl = Math.hypot(v.x, v.z);
-        if (hl > 0.28) v = new Vec3d(v.x * 0.28 / hl, v.y, v.z * 0.28 / hl);
-        v = new Vec3d(v.x, Math.min(v.y, 0.3), v.z);
+        if (hl > across) v = new Vec3d(v.x * across / hl, v.y, v.z * across / hl);
+        v = new Vec3d(v.x, Math.min(v.y, up), v.z);
         if (e instanceof ServerPlayerEntity p) tell(p, KataNet.KNOCKDOWN, packVelocity(v));
         else if (e instanceof Dummy d) d.knockdown(v);
         else {

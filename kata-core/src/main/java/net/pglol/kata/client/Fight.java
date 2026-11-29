@@ -1613,7 +1613,7 @@ public final class Fight {
     private static final Map<Integer, Long> CHARGES = new HashMap<>(), HANGS = new HashMap<>(), CONCUSSED = new HashMap<>();
 
     static void remote(int entity, int kind, int a) {
-        if (kind == KataNet.HOLD || kind == KataNet.GRIP || kind == KataNet.CLINCH_HIT || kind == KataNet.CLINCH_TRY) {
+        if (kind == KataNet.HOLD || kind == KataNet.GRIP || kind == KataNet.CLINCH_HIT || kind == KataNet.CLINCH_TRY || kind == KataNet.THROW_AIM) {
             Grip.heard(entity, kind, a);
             return;
         }

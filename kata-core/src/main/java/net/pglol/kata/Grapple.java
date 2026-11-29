@@ -36,7 +36,7 @@ public final class Grapple {
 
     static final class Hold {
         final LivingEntity by, held;
-        int phase = CHOKE, since, slams, lastHit, lastStruggle;
+        int phase = CHOKE, since, slams, lastHit, lastStruggle, slamAt = -1;
         float grip, drag = 1;
 
         Hold(LivingEntity by, LivingEntity held, float grip, int now) {
@@ -111,7 +111,7 @@ public final class Grapple {
     static void hit(ServerPlayerEntity p, int part) {
         Hold h = holding(p);
         int now = p.getServer().getTicks();
-        if (h == null || now - h.lastHit < (h.phase == DRAG ? 12 : 7)) return;
+        if (h == null || now - h.lastHit < (h.phase == DRAG ? 20 : 7) || h.slamAt >= 0) return;
         h.lastHit = now;
         if (h.phase == CHOKE) {
             h.grip = Math.max(0, h.grip - 0.13f);
@@ -121,35 +121,55 @@ public final class Grapple {
             sound(h.held, SoundEvents.ENTITY_PLAYER_ATTACK_STRONG, 1.1f);
         } else {
             if (h.slams >= 2) return;
+            // Lifted overhead and brought down: it lands (the damage, the dust) as the arm comes down.
             h.slams++;
-            h.drag -= 0.35f;
-            h.held.timeUntilRegen = 0;
-            h.held.damage(p.getDamageSources().playerAttack(p), 3.5f);
-            Fighting.relayAround(h.held, KataNet.HIT, Fighting.Part.TORSO.ordinal() | Fighting.Path.OVERHAND.ordinal() << 2 | 1 << 8 | 2 << 9);
-            if (h.held.getWorld() instanceof net.minecraft.server.world.ServerWorld sw)
-                sw.spawnParticles(net.minecraft.particle.ParticleTypes.POOF, h.held.getX(), h.held.getY() + 0.1, h.held.getZ(), 14, 0.4, 0.05, 0.4, 0.05);
-            sound(h.held, SoundEvents.ENTITY_GENERIC_EXPLODE.value(), 1.6f);
+            h.slamAt = now;
+            sound(h.held, SoundEvents.ENTITY_PLAYER_ATTACK_SWEEP, 0.6f);
         }
         Fighting.relayAround(p, KataNet.CLINCH_HIT, h.phase);
+        send(h);
+    }
+
+    /** Ticks from the slam's start to the body hitting the ground (the client's arc lands then too). */
+    static final int SLAM_LAND = 11;
+
+    private static void slamLands(Hold h) {
+        LivingEntity by = h.by, t = h.held;
+        h.slamAt = -1;
+        h.drag -= 0.35f;
+        t.timeUntilRegen = 0;
+        if (by instanceof ServerPlayerEntity sp) t.damage(sp.getDamageSources().playerAttack(sp), 3.5f);
+        else t.damage(by.getDamageSources().mobAttack(by), 3.5f);
+        Fighting.relayAround(t, KataNet.HIT, Fighting.Part.TORSO.ordinal() | Fighting.Path.OVERHAND.ordinal() << 2 | 1 << 8 | 2 << 9);
+        Vec3d at = by.getPos().add(Vec3d.fromPolar(0, by.getYaw()).multiply(1.1));
+        if (t.getWorld() instanceof net.minecraft.server.world.ServerWorld sw) {
+            sw.spawnParticles(net.minecraft.particle.ParticleTypes.POOF, at.x, by.getY() + 0.1, at.z, 16, 0.45, 0.05, 0.45, 0.04);
+            var below = net.minecraft.util.math.BlockPos.ofFloored(at.x, by.getY() - 0.5, at.z);
+            sw.spawnParticles(new net.minecraft.particle.BlockStateParticleEffect(net.minecraft.particle.ParticleTypes.BLOCK, sw.getBlockState(below)), at.x, by.getY() + 0.1, at.z, 30, 0.5, 0.05, 0.5, 0.15);
+        }
+        sound(t, SoundEvents.ENTITY_PLAYER_ATTACK_KNOCKBACK, 0.6f);
+        sound(t, SoundEvents.ENTITY_GENERIC_EXPLODE.value(), 1.8f);
         send(h);
         if (h.drag <= 0) release(h, false);
     }
 
-    /** Right click holding: throw them. Out of a chokehold just away from you (no harm); out of a drag where you look. */
-    static void throwThem(ServerPlayerEntity p, int pitchDeg, int unused) {
+    /** Right click held, then a left click (held to charge it, power 0..100): throw them. Out of a chokehold just away
+     *  from you (no harm); out of a drag where you look, as hard as it was charged. */
+    static void throwThem(ServerPlayerEntity p, int pitchDeg, int power) {
         Hold h = holding(p);
-        if (h == null) return;
+        if (h == null || h.slamAt >= 0) return;
+        float k = MathHelper.clamp(power / 100f, 0, 1);
+        Fighting.relayAround(p, KataNet.CLINCH_HIT, 3); // the throwing arm swings through
         Vec3d look = Vec3d.fromPolar(MathHelper.clamp(p.getPitch(), -60, 30), p.getYaw());
         LivingEntity t = h.held;
         boolean drag = h.phase == DRAG;
         release(h, true);
         if (drag) {
-            Vec3d v = look.multiply(1.05).add(0, 0.25, 0);
-            Fighting.knockdown(t, new Vec3d(v.x * 0.25, v.y, v.z * 0.25)); // limp, and flying
-            t.setVelocity(v);
-            t.velocityModified = true;
+            // Limp and flying, as far as it was wound up: into a wall, it hits the wall.
+            Vec3d v = look.multiply(0.55 + 0.85 * k).add(0, 0.18 + 0.2 * k, 0);
+            Fighting.knockdown(t, v, 1.5, 0.55);
             t.timeUntilRegen = 0;
-            t.damage(p.getDamageSources().playerAttack(p), 2f);
+            t.damage(p.getDamageSources().playerAttack(p), 1.5f + 2.5f * k);
         } else {
             Vec3d away = new Vec3d(look.x, 0, look.z).normalize().multiply(0.7).add(0, 0.2, 0);
             t.setVelocity(away);
@@ -220,7 +240,13 @@ public final class Grapple {
             }
             Vec3d fwd = Vec3d.fromPolar(0, by.getYaw()), right = new Vec3d(-fwd.z, 0, fwd.x);
             // Choked: right up against the chest. Dragged: at your side and trailing, out of your way.
-            Vec3d spot = h.phase == CHOKE ? by.getPos().add(fwd.multiply(0.4)) : by.getPos().add(fwd.multiply(-0.6)).add(right.multiply(0.55));
+            Vec3d spot = h.phase == CHOKE ? by.getPos().add(fwd.multiply(0.36)) : by.getPos().add(fwd.multiply(-0.8)).add(right.multiply(0.7));
+            if (h.slamAt >= 0) {
+                // The slam: the body goes up over the holder and down in front.
+                spot = by.getPos().add(fwd.multiply(now - h.slamAt < 8 ? 0 : 1.1));
+                if (now - h.slamAt >= SLAM_LAND) slamLands(h);
+                if (!HOLDS.containsKey(by.getId())) continue;
+            }
             if (h.phase == DRAG && t instanceof Dummy d) d.keepDown(10);
             Vec3d v = spot.subtract(t.getPos()).multiply(0.5);
             if (v.length() > 0.7) v = v.normalize().multiply(0.7);
@@ -233,8 +259,8 @@ public final class Grapple {
                 t.setBodyYaw(by.getYaw());
                 // The squeeze.
                 h.grip -= 0.0028f;
-                // A dummy fights it too.
-                if (t instanceof Dummy && now % 3 == 0) h.grip += 0.03f + t.getRandom().nextFloat() * 0.025f;
+                // A dummy fights it too (slowly: you've time to work it).
+                if (t instanceof Dummy && now % 5 == 0) h.grip += 0.011f + t.getRandom().nextFloat() * 0.011f;
                 if (now % 40 == 0) {
                     t.timeUntilRegen = 0;
                     t.damage(t.getDamageSources().generic(), 0.5f);
