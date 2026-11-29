@@ -725,6 +725,12 @@ public final class Rigging {
             return;
         }
         poseIn(p, td, out);
+        // The head goes with the body on it (where you look turns the camera, not the neck): no snapping
+        // round as you turn. Minecraft's own look is taken back out of it.
+        float lookP = MathHelper.lerp(td, p.prevPitch, p.getPitch());
+        float lookY = MathHelper.wrapDegrees(MathHelper.lerpAngleDegrees(td, p.prevHeadYaw, p.headYaw) - MathHelper.lerpAngleDegrees(td, p.prevBodyYaw, p.bodyYaw));
+        float wantP = m0 == Mode.CLIMB ? -22 : m0 == Mode.HANG ? -10 : 14;
+        out.set(Bone.HEAD, wantP - lookP, out.get(Bone.ROOT, Pose.YAW) + out.get(Bone.CHEST, Pose.YAW) - lookY, 0);
         // The limbs' solve can land on another way of reaching the same spot from one frame to the next
         // (a flip of the elbow or the knee): every limb eases there from where it was shown, the short
         // way round, so nothing ever jumps.
@@ -734,7 +740,10 @@ public final class Rigging {
         if (prev != null && lastN != null) {
             float dt = MathHelper.clamp((now - lastN) / 1e9f, 0, 0.1f);
             float f = 1 - (float) Math.exp(-dt * 16);
-            for (Bone b : SMOOTHED) ease(out, prev, b, f);
+            for (Bone b : SMOOTHED) for (int ax = 0; ax < 3; ax++) {
+                float was = prev.get(b, ax);
+                out.set(b, ax, was + MathHelper.wrapDegrees(out.get(b, ax) - was) * f);
+            }
             for (int a = 0; a < 3; a++) out.offset[a] = prev.offset[a] + (out.offset[a] - prev.offset[a]) * Math.min(1, f * 1.5f);
         }
         SHOWN.put(id, out.copy());
@@ -743,7 +752,7 @@ public final class Rigging {
 
     private static final Map<Integer, Pose> SHOWN = new HashMap<>();
     private static final Map<Integer, Long> SHOWN_N = new HashMap<>();
-    private static final Bone[] SMOOTHED = {Bone.ROOT, Bone.CHEST, Bone.HEAD, Bone.RIGHT_ARM, Bone.LEFT_ARM, Bone.RIGHT_FOREARM, Bone.LEFT_FOREARM,
+    private static final Bone[] SMOOTHED = {Bone.ROOT, Bone.CHEST, Bone.RIGHT_ARM, Bone.LEFT_ARM, Bone.RIGHT_FOREARM, Bone.LEFT_FOREARM,
         Bone.RIGHT_LEG, Bone.LEFT_LEG, Bone.RIGHT_SHIN, Bone.LEFT_SHIN};
 
     /** Bone b part way (f) from prev to out, as one rotation (not angle by angle), written back as angles. */

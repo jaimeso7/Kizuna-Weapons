@@ -102,7 +102,18 @@ public final class SocialPanel implements MeditationScreen.Tab {
         return o.has(k) && o.get(k).isJsonArray() ? o.getAsJsonArray(k) : new JsonArray();
     }
 
-    /** Hand an action to the launcher (it picks them up every second). */
+    /** For the player list: in your party, a friend (as the launcher last said). */
+    public static boolean inParty(String name) {
+        read();
+        return party.stream().anyMatch(p -> p.name.equalsIgnoreCase(name));
+    }
+
+    public static boolean isFriend(String name) {
+        read();
+        return friends.stream().anyMatch(f -> f.name.equalsIgnoreCase(name) && !f.pending);
+    }
+
+        /** Hand an action to the launcher (it picks them up every second). */
     static void act(String t, String key, String name) {
         try {
             Files.createDirectories(DIR);

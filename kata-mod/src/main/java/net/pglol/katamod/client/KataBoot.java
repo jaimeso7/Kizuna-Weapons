@@ -43,10 +43,16 @@ public final class KataBoot extends Screen {
 
     /** What the title screen becomes: the intro the first time, the menu after. */
     public static Screen title(String problem) {
-        boolean first = !introSeen;
-        introSeen = true;
-        return new KataBoot(first && problem == null, problem);
+        // The intro until it has actually played (Minecraft opens its title screen more than once while
+        // it starts: each gets the same intro, still waiting to begin).
+        if (problem == null && !introSeen) {
+            if (pending == null) pending = new KataBoot(true, null);
+            return pending;
+        }
+        return new KataBoot(false, problem);
     }
+
+    private static KataBoot pending;
 
     @Override
     public boolean shouldCloseOnEsc() {
@@ -75,7 +81,13 @@ public final class KataBoot extends Screen {
         float dt = lastFrame == 0 ? 1 : (now - lastFrame) / 1e9f;
         lastFrame = now;
         steady = dt < 1 / 40f ? steady + 1 : 0;
-        if (steady >= 40 || (now - waitSince) / 1e9f > 8) openedAt = now;
+        if (steady >= 40 || (now - waitSince) / 1e9f > 8) {
+            openedAt = now;
+            if (intro) {
+                introSeen = true;
+                pending = null;
+            }
+        }
     }
 
     private float secs() {
@@ -84,7 +96,7 @@ public final class KataBoot extends Screen {
 
     private float skip;
 
-    static final float ZOOM_END = 2.4f, DOORS = 1.9f, FLASH = 2.5f, TITLE = 3.0f, CONNECT = 4.0f;
+    static final float PAN = 1.8f, ZOOM_END = 4.0f, DOORS = 3.5f, FLASH = 4.1f, TITLE = 4.6f, CONNECT = 5.6f;
 
     static String address() {
         for (Path p : new Path[] {
@@ -213,23 +225,27 @@ public final class KataBoot extends Screen {
     }
 
     /** The night: sky, moon, stars, hills, drifting petals (screen space). */
-    private static void night(DrawContext c, int w, int h, float t, float par) {
-        c.fillGradient(0, 0, w, h, 0xFF06070B, 0xFF1A1410);
-        // Stars.
-        for (int i = 0; i < 90; i++) {
+    /** lift: how far below its place the ground still is (looking up at the sky, it's off the bottom). */
+    private static void night(DrawContext c, int w, int h, float t, float par, float lift) {
+        // The sky is far: it moves half as much as the ground as the view comes down.
+        float sl = lift * 0.5f;
+        c.fillGradient(0, 0, w, h, 0xFF040509, 0xFF1A1410);
+        // Stars (more of them up high).
+        for (int i = 0; i < 150; i++) {
             float sx = ((i * 73.13f) % 1f + (MathHelper.sin(i * 1.7f) * 0.5f + 0.5f)) % 1f * w;
-            float sy = ((i * 0.618f) % 1f) * h * 0.55f;
+            float sy = ((i * 0.618f) % 1f) * h * 1.1f - h * 0.5f + sl;
+            if (sy < -2 || sy > h) continue;
             float tw = 0.35f + 0.65f * (0.5f + 0.5f * MathHelper.sin(t * (1.3f + (i % 5) * 0.4f) + i));
             c.fill((int) sx, (int) sy, (int) sx + 1, (int) sy + 1, a(0xF2ECE0, 0.55f * tw));
         }
         // The moon, with a haze round it.
-        float mx = w * 0.76f - par * 6, my = h * 0.2f, mr = Math.min(w, h) * 0.055f;
+        float mx = w * 0.76f - par * 6, my = h * 0.2f + sl, mr = Math.min(w, h) * 0.055f;
         for (int k = 6; k >= 1; k--) disc(c, mx, my, mr * (1 + k * 0.45f), a(0xF2E6C8, 0.025f));
         disc(c, mx, my, mr, 0xFFF2EAD6);
         disc(c, mx + mr * 0.25f, my - mr * 0.15f, mr * 0.2f, a(0xD8CDB2, 0.6f));
         // Two ridges of hills, the near one darker.
-        ridge(c, w, h, h * 0.62f, 22, 0.9f, par * 10, 0xFF14131A);
-        ridge(c, w, h, h * 0.7f, 14, 1.7f, par * 22, 0xFF0D0C10);
+        ridge(c, w, h, h * 0.62f + lift * 0.8f, 22, 0.9f, par * 10, 0xFF14131A);
+        ridge(c, w, h, h * 0.7f + lift, 14, 1.7f, par * 22, 0xFF0D0C10);
     }
 
     private static void disc(DrawContext c, float x, float y, float r, int col) {
@@ -266,13 +282,15 @@ public final class KataBoot extends Screen {
     private void dojoIn(DrawContext c, float t) {
         int w = width, h = height;
         float fade = MathHelper.clamp(t / 0.6f, 0, 1);
-        float z0 = Math.min(w / 560f, h / 330f), zk = ease((t - 0.4f) / (ZOOM_END - 0.4f));
+        float z0 = Math.min(w / 560f, h / 330f), zk = ease((t - PAN) / (ZOOM_END - PAN));
         float zoom = z0 * (0.85f + 5.2f * zk * zk);
-        night(c, w, h, t, zk);
-        // The scene, scaled about the doors.
+        // First the sky (the moon and the stars), the view tilting down from it to the dojo below.
+        float pan = 1 - ease(t / PAN);
         var m = c.getMatrices();
+        night(c, w, h, t, zk, pan * h * 0.9f);
+        // The scene, scaled about the doors.
         m.push();
-        m.translate(w / 2f, h * 0.6f, 0);
+        m.translate(w / 2f, h * 0.6f + pan * h * 0.9f, 0);
         m.scale(zoom, zoom, 1);
         float fy = MathHelper.lerp(zk, -20, 4);
         m.translate(0, -fy, 0);

@@ -851,10 +851,13 @@ public class MeditationScreen extends Screen {
     // ---- the system ----
 
     private void system(DrawContext c, MinecraftClient mc, int x, int y, int w, int h, float a, float dt) {
-        int sideX = x + Math.min(w, 200) + 26;
-        if (systemSide != null && x + w - sideX >= 150) systemSide.draw(this, c, sideX, y, x + w - sideX, h, a, dt);
+        // The buttons, and beside them (or under them, if there isn't room) what a game mod adds there.
+        int bw = systemSide == null ? Math.min(w, 200) : Math.min(200, Math.max(110, (int) (w * 0.42f)));
+        int sideX = x + bw + 16;
+        boolean beside = systemSide != null && x + w - sideX >= 130;
+        if (beside) systemSide.draw(this, c, sideX, y, x + w - sideX, h, a, dt);
         title(c, x, y, "SYSTEM", "the game itself", a);
-        int bw = Math.min(w, 200), yy = y + 24;
+        int yy = y + 24;
         int i = 0;
         yy = sysButton(c, x, yy, bw, "Return", "back to the fight", this::close, a, dt, i++);
         yy = sysButton(c, x, yy, bw, "Options", "", () -> child(new net.minecraft.client.gui.screen.option.OptionsScreen(this, mc.options)), a, dt, i++);
@@ -865,7 +868,8 @@ public class MeditationScreen extends Screen {
         if (mc.isIntegratedServerRunning() && mc.getServer() != null && !mc.getServer().isRemote())
             yy = sysButton(c, x, yy, bw, "Open to LAN", "", () -> child(new net.minecraft.client.gui.screen.OpenToLanScreen(this)), a, dt, i++);
         yy += 8;
-        sysButton(c, x, yy, bw, "Quit game", "", this::disconnect, a, dt, i);
+        yy = sysButton(c, x, yy, bw, "Quit game", "", this::disconnect, a, dt, i);
+        if (systemSide != null && !beside) systemSide.draw(this, c, x, yy + 14, w, y + h - yy - 14, a, dt);
     }
 
     private int sysButton(DrawContext c, int x, int y, int w, String label, String sub, Runnable run, float a, float dt, int i) {

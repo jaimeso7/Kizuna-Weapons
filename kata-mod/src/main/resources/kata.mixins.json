@@ -13,6 +13,9 @@
     "ScreenRouteMixin",
     "ReachingMixin",
     "JoiningMixin",
-    "MenuFpsMixin"
+    "MenuFpsMixin",
+    "PlayerListMixin",
+    "ChatLookMixin",
+    "ChatInputMixin"
   ]
 }
