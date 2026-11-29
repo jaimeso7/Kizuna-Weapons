@@ -349,10 +349,11 @@ public final class Grip {
                 out.set(Bone.CHEST, -5, 0, 0);
                 out.set(Bone.RIGHT_ARM, -95, 30, 0).set(Bone.RIGHT_FOREARM, 90, 0, 0);
                 out.set(Bone.LEFT_ARM, -40, 0, -20).set(Bone.LEFT_FOREARM, 90, 0, 0);
-                handTo(out, true, model(e, td, byPx(e, td, 2.6f, -0.6f, -6.6f)), new Vector3f(-1, 0.2f, -0.8f));
+                // (They're leaned back against you, their neck just in front of your shoulder.)
+                handTo(out, true, model(e, td, byPx(e, td, 3.0f, 1.2f, -6.2f)), new Vector3f(-1, 0.1f, -0.9f));
                 float s = kind != 3 && hs < 0.32f ? MathHelper.sin(MathHelper.PI * hs / 0.32f) : 0;
                 float idle = MathHelper.sin(t * 2.2f) * 0.4f;
-                Vector3f cocked = model(e, td, byPx(e, td, 7.2f, 7.5f + idle, 0.5f)), in = model(e, td, byPx(e, td, 4.2f, 8.5f, -6.2f));
+                Vector3f cocked = model(e, td, byPx(e, td, 7.6f, 6.5f + idle, 0.8f)), in = model(e, td, byPx(e, td, 4.6f, 7.5f, -7.6f));
                 handTo(out, false, new Vector3f(cocked).lerp(in, s), new Vector3f(1, 0.3f, 0.7f));
                 out.set(Bone.CHEST, Pose.YAW, -10 * s);
                 out.set(Bone.HEAD, Pose.PITCH, 14);
@@ -384,28 +385,34 @@ public final class Grip {
         }
         Hold h = HOLDS.get(byId);
         if (h == null || h.phase != Grapple.CHOKE) return; // a drag: the ragdoll does it
-        // Choked: held tight against the holder's chest, feet off the floor, both hands clawing at the arm
-        // round the throat, the legs dangling and swinging as they're carried.
+        // Choked: hauled back against the holder's chest by the neck, leaning back off their own feet, both
+        // hands clawing at the arm round the throat; the heels drag out in front along the ground, and the
+        // legs flop about as they're pulled along.
         Entity holder = mc.world == null ? null : mc.world.getEntityById(byId);
         if (!(holder instanceof LivingEntity hl)) return;
         float vy = MathHelper.lerpAngleDegrees(td, e.prevBodyYaw, e.bodyYaw);
-        Vec3d at = e.getLerpedPos(td), want = by(hl, td, 0, 0.14, 0.36);
+        final float LEAN = 29;
+        Vec3d at = e.getLerpedPos(td), want = by(hl, td, 0, 0, 0.95);
         Vector3f a = Animator.toModel(want, at, vy), b = Animator.toModel(at, at, vy);
         out.offset[0] = a.x - b.x;
         out.offset[1] = a.y - b.y;
         out.offset[2] = a.z - b.z;
-        out.set(Bone.ROOT, 0, MathHelper.wrapDegrees(face(hl, td) - vy), 0);
-        out.set(Bone.CHEST, -10, 0, 0).set(Bone.HEAD, -26, 0, 0);
-        double sp = Math.min(1, hl.getVelocity().horizontalLength() * 6);
-        float swing = MathHelper.sin(t * 6) * (6 + 16 * (float) sp);
-        out.set(Bone.RIGHT_LEG, 10 + 22 * (float) sp + swing, 0, 4).set(Bone.RIGHT_SHIN, 26, 0, 0);
-        out.set(Bone.LEFT_LEG, 10 + 22 * (float) sp - swing, 0, -4).set(Bone.LEFT_SHIN, 30, 0, 0);
+        out.set(Bone.ROOT, -LEAN, MathHelper.wrapDegrees(face(hl, td) - vy), 0);
+        out.set(Bone.CHEST, -4, 0, 0).set(Bone.HEAD, 12, 0, 0);
+        // Pulled along: the faster, the more the legs flop (knees buckling, feet scuffing side to side).
+        double sp = Math.min(1, new Vec3d(hl.getX() - hl.prevX, 0, hl.getZ() - hl.prevZ).length() * 5);
+        float f = (float) sp;
+        float a1 = MathHelper.sin(t * 7.3f) * (3 + 14 * f), a2 = MathHelper.sin(t * 6.1f + 1.7f) * (3 + 14 * f);
+        float r1 = MathHelper.sin(t * 4.7f + 0.6f) * (2 + 9 * f), r2 = MathHelper.sin(t * 5.3f + 2.2f) * (2 + 9 * f);
+        // Legs out in front (the body leans back over them), heels on the ground.
+        out.set(Bone.RIGHT_LEG, -LEAN * 0.25f + a1, 0, 5 + r1).set(Bone.RIGHT_SHIN, 8 + Math.abs(a1) * 0.8f, 0, 0);
+        out.set(Bone.LEFT_LEG, -LEAN * 0.25f + a2, 0, -5 + r2).set(Bone.LEFT_SHIN, 10 + Math.abs(a2) * 0.8f, 0, 0);
         out.set(Bone.RIGHT_ARM, -120, -15, 10).set(Bone.RIGHT_FOREARM, 90, 0, 0);
         out.set(Bone.LEFT_ARM, -120, 15, -10).set(Bone.LEFT_FOREARM, 90, 0, 0);
         // Their forearm across the throat, where these hands claw at it.
         float claw = MathHelper.sin(t * 9) * 0.8f;
-        handTo(out, true, model(e, td, byPx(hl, td, -1.5f + claw, 0.4f, -8.4f)), new Vector3f(-1, 0.6f, 0));
-        handTo(out, false, model(e, td, byPx(hl, td, 1.8f - claw, -0.2f, -8.4f)), new Vector3f(1, 0.6f, 0));
+        handTo(out, true, model(e, td, byPx(hl, td, -1.5f + claw, 1.6f, -7.4f)), new Vector3f(-1, 0.6f, 0));
+        handTo(out, false, model(e, td, byPx(hl, td, 1.8f - claw, 1.2f, -7.4f)), new Vector3f(1, 0.6f, 0));
         out.headFollow = 0;
         out.gait = false;
     }

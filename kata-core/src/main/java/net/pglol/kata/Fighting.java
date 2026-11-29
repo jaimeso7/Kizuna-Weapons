@@ -1120,7 +1120,11 @@ public final class Fighting {
         if (hit) Injuries.struck(t, part, power, m.heavy());
         // A creative-mode player takes no damage, but still feels the hit (unless it was blocked).
         if (!hit && !(t instanceof net.minecraft.entity.player.PlayerEntity pl && pl.isCreative() && !guarding(t))) return false;
-        boolean downs = !tanked && m.from() != From.AIR && (m.heavy() ? power >= 0.98f : m.knockdown());
+        // Coming in at speed (charging down on them): the run goes into the blow.
+        Vec3d flatLook = new Vec3d(look.x, 0, look.z);
+        double charge = flatLook.lengthSquared() < 1e-6 ? 0 : Math.max(0, by.getPos().subtract(by.prevX, by.prevY, by.prevZ).dotProduct(flatLook.normalize()));
+        boolean downing = m.heavy() ? power >= 0.75f || (charge > 0.2 && power >= 0.35f) : m.knockdown() || (charge > 0.3 && m.push() > 0);
+        boolean downs = !tanked && m.from() != From.AIR && downing;
         for (Landed l : LANDED) l.landed(by, t, m, part, power, downs);
         // The hit's reaction, for everyone to see: where it landed, what kind of strike, from which side.
         Vec3d from = by.getPos().subtract(t.getPos());
@@ -1152,12 +1156,12 @@ public final class Fighting {
         float shove = m.push() * (m.heavy() ? 0.6f + 0.6f * power : 1) * might(by);
         // Heavies push people back across the ground, harder the longer they were held; only a full hold
         // puts them down.
-        boolean down = m.heavy() ? power >= 0.98f : m.knockdown();
+        boolean down = downing;
         final float sh = shove;
         if (down) {
-            // Knocked down a couple of body lengths, not across the field: further only with more might.
-            Vec3d kv = look.multiply(sh * 0.5).add(0, 0.15 + m.lift() * 0.6, 0);
-            afterStop(t, stop, () -> knockdown(t, kv));
+            // Sent flying: a couple of body lengths from a standing blow, much further off a run.
+            Vec3d kv = look.multiply(sh * 0.6 + charge * 1.2).add(0, 0.17 + m.lift() * 0.6 + charge * 0.3, 0);
+            afterStop(t, stop, () -> knockdown(t, kv, 0.4 + charge * 1.4, 0.45));
         } else {
             // A light hit doesn't push anyone away: it snaps the body (the reaction) and roots them there for
             // the hitstun, so the next strike in the string finds them where they stood. A heavy pushes them
