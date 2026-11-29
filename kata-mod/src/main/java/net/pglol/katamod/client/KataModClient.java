@@ -31,6 +31,9 @@ public final class KataModClient implements ClientModInitializer {
         // Friends and party beside the System tab's buttons (the launcher's, mirrored).
         MeditationScreen.systemSide = new SocialPanel();
         net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback.EVENT.register((c, tick) -> SocialPanel.hud(c));
+        Prompts.init();
+        net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback.EVENT.register((c, tick) -> Prompts.hud(c));
+        ClientTickEvents.END_CLIENT_TICK.register(Prompts::tick);
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
             if (mc.player != null && mc.player.age % 20 == 0) SocialPanel.tick();
         });

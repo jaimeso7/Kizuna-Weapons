@@ -115,6 +115,15 @@ public final class SocialPanel implements MeditationScreen.Tab {
 
         /** Hand an action to the launcher (it picks them up every second). */
     static void act(String t, String key, String name) {
+        if (!linked || !connected) {
+            notice = !linked ? "Start Kata from the launcher" : "The launcher can't reach friends";
+            noticeSub = "for friends and parties";
+            noticeAt = System.nanoTime();
+        } else if (t.equals("add") && name != null) {
+            notice = "Request sent to " + name;
+            noticeSub = "they'll be asked in game";
+            noticeAt = System.nanoTime();
+        }
         try {
             Files.createDirectories(DIR);
             JsonObject o = new JsonObject();
@@ -245,26 +254,21 @@ public final class SocialPanel implements MeditationScreen.Tab {
         java.util.Set<String> now = new java.util.HashSet<>();
         for (String r : requests) now.add("r:" + r.toLowerCase());
         for (String i : invites) now.add("i:" + i.toLowerCase());
-        if (primed) {
-            for (String k : now) {
-                if (SEEN.contains(k)) continue;
-                String who = k.substring(2);
-                for (String r : requests) if (r.equalsIgnoreCase(who) && k.startsWith("r:")) who = r;
-                for (String i : invites) if (i.equalsIgnoreCase(who) && k.startsWith("i:")) who = i;
-                notice = k.startsWith("r:") ? who + " wants to be friends" : who + " invites you to their party";
-                noticeSub = "Esc  \u00b7  System";
-                noticeAt = System.nanoTime();
-                MinecraftClient mc = MinecraftClient.getInstance();
-                if (mc.player != null) mc.player.playSound(net.minecraft.sound.SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, 0.8f, 1.3f);
-            }
+        for (String k : now) {
+            if (SEEN.contains(k) && primed) continue;
+            String who = k.substring(2);
+            for (String r : requests) if (k.startsWith("r:") && r.equalsIgnoreCase(who)) who = r;
+            for (String i : invites) if (k.startsWith("i:") && i.equalsIgnoreCase(who)) who = i;
+            Prompts.ask(k.startsWith("i:"), who);
         }
+        for (String k : SEEN) if (!now.contains(k)) Prompts.drop(k.startsWith("i:"), k.substring(2));
         SEEN.clear();
         SEEN.addAll(now);
         primed = true;
     }
 
     static void hud(DrawContext c) {
-        if (notice.isEmpty()) return;
+        if (notice.isEmpty()) return; // (requests and invites are Prompts now; this is just "sent")
         float s = (System.nanoTime() - noticeAt) / 1e9f;
         if (s > 6) {
             notice = "";

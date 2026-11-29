@@ -1,4 +1,6 @@
 {
   "category.kata": "Kata",
-  "key.kata.locker": "Open your locker"
+  "key.kata.locker": "Open your locker",
+  "key.kata.accept": "Accept a friend request or party invite",
+  "key.kata.decline": "Decline a friend request or party invite"
 }

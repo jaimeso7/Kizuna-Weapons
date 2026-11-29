@@ -752,6 +752,7 @@ public final class Rigging {
                 // (Not the body's turn: that's relative to Minecraft's own, which moves on its own; eased,
                 // it wobbled side to side.)
                 if (b == Bone.ROOT && ax == Pose.YAW) continue;
+                if (m0 == Mode.ROPE && (b == Bone.RIGHT_LEG || b == Bone.LEFT_LEG || b == Bone.RIGHT_SHIN || b == Bone.LEFT_SHIN)) continue;
                 float was = prev.get(b, ax);
                 out.set(b, ax, was + MathHelper.wrapDegrees(out.get(b, ax) - was) * f);
             }
@@ -938,8 +939,8 @@ public final class Rigging {
                 double ph = dist / 0.42 * Math.PI;
                 double sR = Math.sin(ph), sL = Math.sin(ph + Math.PI);
                 double across = rightV.dotProduct(u); // which way along the line your right hand is (passing 0 mid-turn)
-                Vec3d rh = onLine.add(u.multiply(0.2 * across * (1 - one))).add(u.multiply(dirU * 0.17 * sR * mw)).add(0, 0.08 * Math.max(0, Math.cos(ph)) * mw, 0);
-                Vec3d lh = onLine.add(u.multiply(-0.2 * across)).add(u.multiply(dirU * 0.17 * sL * mw)).add(0, 0.08 * Math.max(0, -Math.cos(ph)) * mw, 0);
+                Vec3d rh = onLine.add(u.multiply(0.33 * across * (1 - one))).add(u.multiply(dirU * 0.17 * sR * mw)).add(0, 0.08 * Math.max(0, Math.cos(ph)) * mw, 0);
+                Vec3d lh = onLine.add(u.multiply(-0.33 * across)).add(u.multiply(dirU * 0.17 * sL * mw)).add(0, 0.08 * Math.max(0, -Math.cos(ph)) * mw, 0);
                 out.set(Bone.ROOT, Pose.ROLL, out.get(Bone.ROOT, Pose.ROLL) + (float) (sR * 5 * mw));
                 handTo(out, true, Animator.toModel(rh, pos, bodyYaw), new Vector3f(-1, 0, 0.3f));
                 handTo(out, false, Animator.toModel(lh, pos, bodyYaw), new Vector3f(1, 0, 0.3f));
@@ -966,11 +967,7 @@ public final class Rigging {
                 float mw = MOVE_W.getOrDefault(id, 0f);
                 mw += ((step > 0.002 ? 1 : 0) - mw) * Math.min(1, dt * 7);
                 MOVE_W.put(id, mw);
-                float ph = (float) (dist / 0.55 * Math.PI);
-                float sn = MathHelper.sin(ph), cs = MathHelper.cos(ph);
-                out.set(Bone.RIGHT_LEG, -24 * sn * mw, 0, -4).set(Bone.RIGHT_SHIN, 6 + 30 * Math.max(0, cs) * mw, 0, 0);
-                out.set(Bone.LEFT_LEG, 24 * sn * mw, 0, 4).set(Bone.LEFT_SHIN, 6 + 30 * Math.max(0, -cs) * mw, 0, 0);
-                out.offset[1] += 0.5f * Math.abs(sn) * mw; // dipping onto each foot
+                Vec3d ropeDir = null;
                 // The end of the line near: more of a struggle.
                 BlockPos under = BlockPos.ofFloored(pos.x, pos.y - 0.25, pos.z);
                 BlockState us = w.getBlockState(under);
@@ -992,6 +989,43 @@ public final class Rigging {
                     face += MathHelper.wrapDegrees(target - face) * Math.min(1, dt * 6);
                     FACE_YAW.put(id, face);
                     out.set(Bone.ROOT, Pose.YAW, MathHelper.wrapDegrees(face - bodyYaw));
+                    ropeDir = Vec3d.fromPolar(0, face);
+                }
+                if (ropeDir != null) {
+                    // The feet on the line itself, one in front of the other (crossing over it as they
+                    // go), each planted while the body passes over it, then lifted and swung through to
+                    // the next spot; knees soft, the body a little low over them.
+                    final double S = 0.36; // how far a foot travels in a step (relative to the body)
+                    out.offset[1] += 1.4f; // knees bent: low and balanced
+                    for (int f = 0; f < 2; f++) {
+                        boolean rightFoot = f == 0;
+                        double k = ((dist / (2 * S)) + (rightFoot ? 0 : 0.5)) % 1.0;
+                        double rel, lift;
+                        if (k < 0.5) {
+                            // Planted: the body goes over it.
+                            rel = S / 2 - S * (k / 0.5);
+                            lift = 0;
+                        } else {
+                            double kk = (k - 0.5) / 0.5;
+                            rel = -S / 2 + S * (kk * kk * (3 - 2 * kk));
+                            lift = Math.sin(Math.PI * kk) * 0.13;
+                        }
+                        // Standing still: one foot a little in front of the other.
+                        double restRel = rightFoot ? 0.1 : -0.1;
+                        rel = MathHelper.lerp(mw, restRel, rel);
+                        lift *= mw;
+                        // Across the line: each foot crosses onto it, just to its own side of the middle.
+                        Vec3d side = new Vec3d(-ropeDir.z, 0, ropeDir.x).multiply(rightFoot ? 0.03 : -0.03);
+                        Vec3d foot = pos.add(ropeDir.multiply(rel)).add(side).add(0, lift, 0);
+                        Bone leg = rightFoot ? Bone.RIGHT_LEG : Bone.LEFT_LEG, shin = rightFoot ? Bone.RIGHT_SHIN : Bone.LEFT_SHIN;
+                        out.set(leg, -10, 0, 0).set(shin, 20, 0, 0);
+                        Animator.stride(out, leg, shin, new Vector3f(rightFoot ? -1.9f : 1.9f, 12, 0), Animator.toModel(foot, pos, bodyYaw), Ragdoll.rootFrame(out).invert());
+                    }
+                } else {
+                    float ph = (float) (dist / 0.55 * Math.PI);
+                    float sn = MathHelper.sin(ph), cs = MathHelper.cos(ph);
+                    out.set(Bone.RIGHT_LEG, -24 * sn * mw, 0, -4).set(Bone.RIGHT_SHIN, 6 + 30 * Math.max(0, cs) * mw, 0, 0);
+                    out.set(Bone.LEFT_LEG, 24 * sn * mw, 0, 4).set(Bone.LEFT_SHIN, 6 + 30 * Math.max(0, -cs) * mw, 0, 0);
                 }
                 float wob = 1 + 0.6f * mw + 1.3f * edge;
                 float tip = (MathHelper.sin(t * 1.3f) * 4.5f + MathHelper.sin(t * 3.1f + 1.1f) * 2.2f + MathHelper.sin(t * 7.3f + 0.4f) * 0.8f) * wob;
