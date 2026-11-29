@@ -36,7 +36,7 @@ metafile = true
 
 [[files]]
 file = "mods/kata-core.pw.toml"
-hash = "60438c978b3b3d82b48fec48291da85cdf1f32b1d3b5cacdf93393b56023464c"
+hash = "9e3f6339bb62b388434605c0f6d949315b6e3571acaf53fefdf6b29af20b7dee"
 metafile = true
 
 [[files]]
