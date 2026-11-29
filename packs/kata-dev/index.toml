@@ -5,11 +5,6 @@ file = "config/modmenu.json"
 hash = "5207f1b2c56f66bd1b637485347d47b17e829576c9a216e47198360c3e124ca0"
 
 [[files]]
-file = "mods/3dskinlayers.pw.toml"
-hash = "9ccdc690578acc28981b387477cd5455796e6159b31ce7b431507bb4b8ed21dd"
-metafile = true
-
-[[files]]
 file = "mods/c2me.pw.toml"
 hash = "2d33683f583dcd7ee9798a9dab5b6f46cdd94d6ac8660929718680e78bbbee2f"
 metafile = true
