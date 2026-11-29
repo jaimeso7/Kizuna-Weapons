@@ -56,6 +56,11 @@ public class Dummy extends PathAwareEntity {
     private LivingEntity foe;
 
     /** Who it's fighting, on either side (null for no one). */
+    /** In a fight with someone (even someone too far off for this screen to have loaded). */
+    public boolean fighting() {
+        return getWorld().isClient ? dataTracker.get(FOE) >= 0 : foe != null;
+    }
+
     public LivingEntity foe() {
         if (!getWorld().isClient) return foe;
         int id = dataTracker.get(FOE);
@@ -247,7 +252,12 @@ public class Dummy extends PathAwareEntity {
         }
         getNavigation().stop();
         // While it's flying the dummy goes with its body; at rest, getting up takes a moment, then it's back on its feet.
-        if (resting) dataTracker.set(DOWN, Math.min(down(), 24));
+        if (resting && grounded()) dataTracker.set(DOWN, Math.min(down(), 24));
+    }
+
+    /** Something under it (on the ground, or within a hand's breadth of it). */
+    private boolean grounded() {
+        return isOnGround() || !getWorld().isSpaceEmpty(this, getBoundingBox().offset(0, -0.15, 0));
     }
 
     void blocked(int side) {
@@ -328,6 +338,8 @@ public class Dummy extends PathAwareEntity {
         if (getWorld().isClient) return;
         if (home == null) home = getBlockPos();
         if (down() > 0) dataTracker.set(DOWN, down() - 1);
+        // Never up again while still in the air: the body has to come down first.
+        if (down() > 0 && down() < 24 && !grounded() && !isTouchingWater()) dataTracker.set(DOWN, 24);
         if (staggered() > 0) dataTracker.set(STAGGER, staggered() - 1);
         boolean busy = down() > 0 || staggered() > 0;
 
@@ -588,7 +600,8 @@ public class Dummy extends PathAwareEntity {
             : random.nextFloat() < 0.6f ? Fighting.Part.HEAD : Fighting.Part.TORSO;
         Vec3d look = foe.getPos().subtract(getPos()).multiply(1, 0, 1);
         look = look.lengthSquared() > 1e-4 ? look.normalize() : Vec3d.fromPolar(0, getYaw());
-        Fighting.land(this, foe, m, 1, part, look, strikeSource());
+        // The limb it's drawn throwing (as every screen draws it): that's the side it comes in on.
+        Fighting.land(this, foe, m, 1, part, look, strikeSource(), Fighting.rightLimb(m, Fighting.TR, 0));
     }
 
     /** Its own kind of damage: a fighter's strike, the same on every difficulty (mob attacks do nothing on Peaceful). */

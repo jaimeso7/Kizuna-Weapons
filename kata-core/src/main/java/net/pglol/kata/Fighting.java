@@ -1073,6 +1073,17 @@ public final class Fighting {
     }
 
     /** A strike landing (from a player or a dummy): damage by part, guard, parry, knockback, launch, knockdown. */
+    /** A strike landed with this limb (right or left): the side it comes in on, for the guard, is the limb's. */
+    static boolean land(LivingEntity by, LivingEntity t, Move m, float power, Part part, Vec3d look, net.minecraft.entity.damage.DamageSource src, boolean rightLimb) {
+        Boolean was = strikeRight;
+        strikeRight = rightLimb;
+        try {
+            return land(by, t, m, power, part, look, src);
+        } finally {
+            strikeRight = was;
+        }
+    }
+
     static boolean land(LivingEntity by, LivingEntity t, Move m, float power, Part part, Vec3d look, net.minecraft.entity.damage.DamageSource src) {
         if (Meditation.untouchable(t)) return false; // settled in meditation: nothing touches them
         Meditation.combat(by);
