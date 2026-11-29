@@ -104,6 +104,9 @@ public final class Fluid {
             LAST.put(id, l = new Last());
         }
         float dt = l.at == 0 ? 0 : (now - l.at) / 1e9f;
+        // Drawn again within the same frame (a second view of the same body: a shadow pass, a picture of
+        // it in a menu): as it is, and it doesn't count as the next frame.
+        if (l.at != 0 && dt >= 0 && dt < 0.003f) return;
         boolean fresh = l.at == 0 || dt > 0.25f || dt <= 0; // first seen, or not drawn for a while: as it is
         l.at = now;
         for (int i = 0; i < LIMBS.length; i++) {

@@ -2429,6 +2429,7 @@ public final class Fight {
             case SIDE_KICK -> 28f;
             case BACK_KICK -> 26f;
             case LOW_KICK -> -22f;
+            case DROPKICK -> 6f; // both feet driven level into them, not up
             default -> 30f;
         });
 
@@ -2463,8 +2464,12 @@ public final class Fight {
         out.set(standShin, Pose.PITCH, out.get(standShin, Pose.PITCH) + 14 * kk);
         // Hands stay up to guard while the leg works.
         if (m.path() == Path.DROPKICK) {
-            // Laid out behind both feet.
+            // Laid out behind both feet, the hips kept up at their height and carried forward into it (the
+            // body turns about the hips, not the feet, so it flies at them instead of falling back).
             out.set(Bone.ROOT, Pose.PITCH, out.get(Bone.ROOT, Pose.PITCH) - 70 * kk);
+            float a70 = (float) Math.toRadians(70 * kk);
+            out.offset[1] -= 12 * (1 - MathHelper.cos(a70)) + 3 * kk;
+            out.offset[2] -= 12 * MathHelper.sin(a70) * 0.9f;
             out.set(Bone.RIGHT_ARM, Pose.ROLL, out.get(Bone.RIGHT_ARM, Pose.ROLL) + 40 * kk);
             out.set(Bone.LEFT_ARM, Pose.ROLL, out.get(Bone.LEFT_ARM, Pose.ROLL) - 40 * kk);
         }

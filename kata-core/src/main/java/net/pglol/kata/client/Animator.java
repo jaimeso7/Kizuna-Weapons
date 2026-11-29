@@ -274,7 +274,10 @@ public final class Animator {
         Bow.pose(p, out);
         // Last: nothing jumps from one frame to the next (not for a frame export, whose frames are posed
         // out of time: those show the raw shape, snaps and all, for reviewing the moves themselves).
-        if (Fight.previewFixed < 0) Fluid.settle(p.getId(), out);
+        // (The deck's preview is drawn from the same player as the body in the world, in the same frame:
+        // it keeps its own track, so neither drags the other.)
+        boolean preview = Fight.previewing && p == MinecraftClient.getInstance().player;
+        if (Fight.previewFixed < 0) Fluid.settle(preview ? ~p.getId() : p.getId(), out);
         if (!(Fight.previewing && p == MinecraftClient.getInstance().player)) Afterimages.record(p, out, td);
         s.out = out;
         return out;
