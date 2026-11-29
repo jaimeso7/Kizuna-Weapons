@@ -11,3 +11,7 @@ hash = "da1aab2a77b6b45d4269c288895ab945d1297c0212bbfbbf1e2ba324ab5d0fb0"
 [versions]
 minecraft = "1.21.1"
 fabric = "0.17.2"
+
+[kizuna]
+# Files earlier versions of the pack installed that it no longer has.
+remove = ["mods/skinlayers3d-fabric-1.11.4-mc1.21.1.jar"]

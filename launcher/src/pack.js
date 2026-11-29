@@ -56,13 +56,21 @@ async function sync(packUrl, gameDir, progress, opts = {}) {
     applied = l.defaults || [];
   } catch {}
   const now = new Set(want.map((w) => w.rel));
-  for (const rel of before) {
+  // Files the pack says it dropped (pack.toml [kizuna] remove = [...]) go even if no ledger remembers
+  // them, e.g. when an earlier update stopped partway before it could note what it had downloaded.
+  const dropped = ((pack.kizuna && pack.kizuna.remove) || []).filter((r) => typeof r === 'string');
+  for (const rel of [...before, ...dropped]) {
     if (!now.has(rel)) {
       try {
         fs.rmSync(inside(gameDir, rel), { force: true });
       } catch {}
     }
   }
+
+  // Note every file before downloading, so if this update stops partway the next one still knows
+  // what it put here and can clean it up.
+  const keep = [...new Set([...before.filter((r) => !dropped.includes(r) && now.has(r)), ...now])];
+  try { fs.writeFileSync(ledger, JSON.stringify({ version: pack.version || '', files: keep, defaults: applied }, null, 2)); } catch {}
 
   let done = 0, fetched = 0;
   await net.pool(want, 6, async (w) => {
