@@ -58,7 +58,7 @@ public final class Rigging {
     private static Vec3d side = new Vec3d(0, 0, 1);
     // Hanging: the swing (radians, radians a tick) and the slide along it (blocks, blocks a tick); the
     // line's height; on a rope, its top.
-    private static double theta, omega, along, alongV, lineY;
+    private static double theta, omega, along, alongV, lineY, goodTheta;
     private static boolean quick, lastJump = true, lastSneak = true;
     private static int cooldown, ticks, beat;
     private static BlockPos lastLine;
@@ -248,8 +248,11 @@ public final class Rigging {
             lineY = best.getY() + 0.5;
             Vec3d piv = new Vec3d(best.getX() + 0.5, lineY, best.getZ() + 0.5);
             Vec3d d = pos.subtract(piv), n = perp(a);
-            theta = MathHelper.clamp(Math.atan2(d.dotProduct(n), Math.max(0.3, -d.y)), -1.1, 1.1);
-            omega = MathHelper.clamp((v.dotProduct(n) * Math.cos(theta) + v.y * Math.sin(theta)) / COM_R, -0.25, 0.25);
+            // Caught: drawn in under it (however far out the hands found it), the speed going into a swing
+            // that's lively but not wild.
+            theta = MathHelper.clamp(Math.atan2(d.dotProduct(n), Math.max(0.3, -d.y)), -0.45, 0.45);
+            omega = MathHelper.clamp((v.dotProduct(n) * Math.cos(theta) + v.y * Math.sin(theta)) / COM_R, -0.16, 0.16);
+            goodTheta = 0;
             along = coord(pos, a);
             alongV = v.dotProduct(unit(a)) * 0.6;
             quick = MinecraftClient.getInstance().player.isSprinting() && Math.abs(omega) > 0.08;
@@ -564,8 +567,8 @@ public final class Rigging {
         // A swing dies away and the body comes to rest under its hands (kept going by pumping it).
         omega *= fwd > 0.1 ? 0.988 : 0.965;
         theta += omega;
-        if (Math.abs(theta) > 1.55) {
-            theta = Math.signum(theta) * 1.55;
+        if (Math.abs(theta) > 1.05) {
+            theta = Math.signum(theta) * 1.05;
             omega = 0;
         }
         // Hand over hand along it (sideways is along it, the way you face).
@@ -585,11 +588,14 @@ public final class Rigging {
         // Where the body is on the swing.
         Vec3d feet = pivot().add(n.multiply(Math.sin(theta) * HANG_R)).add(0, -Math.cos(theta) * HANG_R, 0);
         // Swung into something (a wall, not the chain you hold): it stops you there and you swing back.
-        if (clear(w, p, feet)) p.setPosition(feet);
-        else {
-            // Swung into a wall: it stops there and eases back under the line (no bouncing against it).
-            omega = -omega * 0.2;
-            theta *= 0.95;
+        if (clear(w, p, feet)) {
+            p.setPosition(feet);
+            goodTheta = theta;
+        } else {
+            // Swung into something: it stops dead at the last clear spot (and gravity brings it back
+            // under the line from there) rather than bouncing against it every tick.
+            theta = goodTheta;
+            omega = 0;
         }
         p.setVelocity(Vec3d.ZERO);
         if (p.isOnGround() && Math.abs(theta) < 0.4 && omega * omega < 0.001) leave(p, Vec3d.ZERO);
