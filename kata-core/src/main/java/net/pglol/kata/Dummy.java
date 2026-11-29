@@ -82,7 +82,7 @@ public class Dummy extends PathAwareEntity {
 
     public static DefaultAttributeContainer.Builder attributes() {
         return MobEntity.createMobAttributes()
-            .add(EntityAttributes.GENERIC_MAX_HEALTH, 60)
+            .add(EntityAttributes.GENERIC_MAX_HEALTH, 30)
             .add(EntityAttributes.GENERIC_MOVEMENT_SPEED, 0.3)
             .add(EntityAttributes.GENERIC_FOLLOW_RANGE, 24)
             .add(EntityAttributes.GENERIC_KNOCKBACK_RESISTANCE, 0.3);
@@ -139,8 +139,41 @@ public class Dummy extends PathAwareEntity {
         return dataTracker.get(BLOCK);
     }
 
-    /** A fighter (a bout's bot), not a training dummy: its health really runs down (whoever runs it decides what a knockout means). */
-    public boolean mortal;
+    /**
+     * Its health really runs down and it can be beaten (every fighter in town). A bout's bot is set
+     * up by the bout (respawn off: the bout decides what a knockout means); the rest, put down, come
+     * back at their spot a while later.
+     */
+    public boolean mortal = true;
+    public boolean respawn = true;
+
+    private static final java.util.List<Object[]> COMING_BACK = new java.util.ArrayList<>();
+
+    @Override
+    public void onDeath(DamageSource source) {
+        super.onDeath(source);
+        if (!getWorld().isClient && respawn && home != null && getWorld() instanceof net.minecraft.server.world.ServerWorld sw)
+            COMING_BACK.add(new Object[] {sw, home, getCustomName(), sw.getServer().getTicks() + 600});
+        if (Grapple.busy(this)) Grapple.letGo(this);
+    }
+
+    /** Every server tick: the beaten ones come back at their spots (30 seconds on). */
+    public static void comeBack(net.minecraft.server.MinecraftServer server) {
+        if (COMING_BACK.isEmpty()) return;
+        int now = server.getTicks();
+        for (var it = COMING_BACK.iterator(); it.hasNext(); ) {
+            Object[] c = it.next();
+            if (now < (int) c[3]) continue;
+            it.remove();
+            var sw = (net.minecraft.server.world.ServerWorld) c[0];
+            BlockPos at = (BlockPos) c[1];
+            Dummy d = new Dummy(KataEntities.DUMMY, sw);
+            d.refreshPositionAndAngles(at.getX() + 0.5, at.getY(), at.getZ() + 0.5, 0, 0);
+            d.setHome(at);
+            if (c[2] instanceof net.minecraft.text.Text name) d.setCustomName(name);
+            sw.spawnEntity(d);
+        }
+    }
 
     public int knocks() {
         return dataTracker.get(KNOCKS);
@@ -181,7 +214,7 @@ public class Dummy extends PathAwareEntity {
             }
         }
         // Never knocked out: a hit that would finish it resets it instead.
-        if (mortal) return super.damage(source, amount); // a real fighter (a bout's): it can be knocked out
+        if (mortal) return super.damage(source, amount); // a real fighter: it can be beaten
         if (amount >= getHealth() - 0.5f) setHealth(getMaxHealth());
         return super.damage(source, Math.min(amount, getMaxHealth() - 1));
     }
@@ -385,7 +418,8 @@ public class Dummy extends PathAwareEntity {
         }
 
         if (busy) return;
-        if (Grapple.busy(this)) getNavigation().stop(); // caught in a hold: it goes where it's taken
+        holdOn();
+        if (Grapple.busy(this)) getNavigation().stop(); // caught in a hold (or holding one): it goes where it's taken
         else if (foe != null) fight(foe);
         else {
             // Back to its spot, then stands easy and rests.
@@ -399,7 +433,7 @@ public class Dummy extends PathAwareEntity {
     // ---- the brain: each tick it reads the fight and picks one thing to do ----
 
     /** What it means to do right now. */
-    private enum Intent { CLOSE, SPACE, ATTACK, GUARD, AERIAL }
+    private enum Intent { CLOSE, SPACE, ATTACK, GUARD, AERIAL, GRAB }
 
     private void fight(LivingEntity foe) {
         double d = Math.sqrt(squaredDistanceTo(foe));
@@ -415,6 +449,11 @@ public class Dummy extends PathAwareEntity {
             case ATTACK -> attack(foe, d, false);
             case AERIAL -> aerial(foe, d);
             case GUARD -> getNavigation().stop();
+            case GRAB -> {
+                getNavigation().stop();
+                Grapple.clinch(this, foe);
+                cooldown = 20;
+            }
         }
     }
 
@@ -426,8 +465,11 @@ public class Dummy extends PathAwareEntity {
     private Intent decide(LivingEntity foe, double d) {
         if (swing != null) return isOnGround() ? Intent.SPACE : Intent.AERIAL; // throwing something: feet planted (or still in the air)
         if (guarding()) return Intent.GUARD;
-        boolean theyreUp = !foe.isOnGround() && foe.getY() - getY() > 0.8;
-        if (!isOnGround() || (theyreUp && d < 4.5 && airCooldown <= 0)) return Intent.AERIAL;
+        // Up in the air (knocked there): strikes from where it is. It never jumps after anyone (it steps,
+        // dodges and grabs instead).
+        if (!isOnGround()) return Intent.AERIAL;
+        if (d < 1.7 && cooldown <= 1 && random.nextFloat() < 0.12f && !Grapple.busy(foe) && !Fighting.guarding(foe) && foe.isOnGround())
+            return Intent.GRAB;
         if (age < retreatUntil && d < 2.6) return Intent.SPACE; // giving ground after its string
         if (d > 1.7) return d < 2.3 && cooldown <= 1 ? Intent.ATTACK : Intent.CLOSE;
         if (d < 1.2) return Intent.SPACE;
@@ -525,26 +567,7 @@ public class Dummy extends PathAwareEntity {
      */
     private void aerial(LivingEntity foe, double d) {
         getNavigation().stop();
-        if (isOnGround()) {
-            if (swing != null) return;
-            Vec3d to = foe.getPos().subtract(getPos()).multiply(1, 0, 1);
-            to = to.lengthSquared() > 1e-4 ? to.normalize() : Vec3d.ZERO;
-            setVelocity(to.x * 0.28, 0.5, to.z * 0.28);
-            velocityModified = true;
-            secondJump = true;
-            airCooldown = 30;
-            return;
-        }
-        double above = foe.getY() - getY();
-        if (secondJump && getVelocity().y < 0.08 && above > 0.4) {
-            // The second jump, with a flip.
-            secondJump = false;
-            Vec3d to = foe.getPos().subtract(getPos()).multiply(1, 0, 1);
-            to = to.lengthSquared() > 1e-4 ? to.normalize() : Vec3d.ZERO;
-            setVelocity(to.x * 0.22, 0.44, to.z * 0.22);
-            velocityModified = true;
-            Fighting.dodgeOf(this, 16);
-        }
+        if (isOnGround()) return;
         if (d < 2.4) attack(foe, d, true);
     }
 
@@ -555,14 +578,38 @@ public class Dummy extends PathAwareEntity {
     private void evadeOrGuard(LivingEntity by, Fighting.Move m, boolean rightLimb) {
         float roll = random.nextFloat();
         if (roll > 0.8f) return; // didn't read it
-        if (roll < 0.28f && isOnGround() && down() <= 0) {
+        // Kicks (flying ones most) are got out of the way of more often than blocked: a step back out of
+        // their reach or aside, never a jump.
+        float dodge = m.leg() ? (Fighting.hop(m) > 0 ? 0.55f : 0.4f) : 0.28f;
+        if (roll < dodge && isOnGround() && down() <= 0) {
             dodgeAt = age + 2 + random.nextInt(4);
-            boolean straight = !m.leg() && (m.path() == Fighting.Path.STRAIGHT || m.path() == Fighting.Path.PALM);
+            boolean straight = m.path() == Fighting.Path.STRAIGHT || m.path() == Fighting.Path.PALM || m.path() == Fighting.Path.FRONT_KICK || m.path() == Fighting.Path.SIDE_KICK;
             dodgeDir = straight && random.nextBoolean() ? (random.nextBoolean() ? 2 : 3) : 0;
             return;
         }
         raiseAt = age + 2 + random.nextInt(7);
         blockSide(by, m, rightLimb);
+    }
+
+    /**
+     * Holding someone, it works the hold as a player would: digs to the side to wear them down, takes
+     * them into a drag once they're worn, slams them once, then throws them.
+     */
+    private void holdOn() {
+        int phase = Grapple.phaseOf(this);
+        if (phase == 0) return;
+        int t = Grapple.heldFor(this);
+        if (phase == Grapple.CHOKE) {
+            if (Grapple.gripOf(this) < Grapple.SUBMIT) Grapple.clinch(this, foe);
+            else if (t > 8 && age % 12 == 0) Grapple.hit(this, random.nextInt(2));
+            else if (t > 140) Grapple.throwThem(this, 0, 0); // it's not giving: shoved off
+        } else if (phase == Grapple.DRAG) {
+            if (Grapple.slamsOf(this) == 0 && t > 14) Grapple.hit(this, 0);
+            else if (Grapple.slamsOf(this) > 0 && t > 46) {
+                setYaw(getYaw() + (random.nextFloat() - 0.5f) * 60); // flung off to one side or the other
+                Grapple.throwThem(this, 0, 55 + random.nextInt(40));
+            }
+        }
     }
 
     private void dodgeNow() {
@@ -575,7 +622,7 @@ public class Dummy extends PathAwareEntity {
             case 3 -> left.multiply(-0.42);
             default -> fwd.multiply(-0.5);
         };
-        setVelocity(push.x, 0.08, push.z);
+        setVelocity(push.x, 0.02, push.z); // a step, on its feet (not a hop)
         velocityModified = true;
         Fighting.dodgeOf(this, dodgeDir);
         cooldown = Math.max(cooldown, 4); // a counter right after
@@ -620,11 +667,15 @@ public class Dummy extends PathAwareEntity {
     public void writeCustomDataToNbt(NbtCompound nbt) {
         super.writeCustomDataToNbt(nbt);
         if (home != null) nbt.putLong("Home", home.asLong());
+        nbt.putBoolean("Mortal", mortal);
+        nbt.putBoolean("Respawn", respawn);
     }
 
     @Override
     public void readCustomDataFromNbt(NbtCompound nbt) {
         super.readCustomDataFromNbt(nbt);
         if (nbt.contains("Home")) home = BlockPos.fromLong(nbt.getLong("Home"));
+        if (nbt.contains("Mortal")) mortal = nbt.getBoolean("Mortal");
+        if (nbt.contains("Respawn")) respawn = nbt.getBoolean("Respawn");
     }
 }

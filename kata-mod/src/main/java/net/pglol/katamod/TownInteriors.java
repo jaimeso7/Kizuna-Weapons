@@ -25,12 +25,7 @@ import static net.pglol.katamod.Town.*;
 final class TownInteriors {
     private TownInteriors() {}
 
-    /** Who's in the towers (placeholder names until the story gives them theirs). */
-    static final String[] TENANTS = {
-        "Kizuna Holdings", "Hoshi Trading", "Aoba Insurance", "Kaminari Systems", "Tsuru Logistics",
-        "Mori & Sato Law", "Nami Media", "Fuji Bank", "Sakura Pharma", "Kuro Security", "Tenma Shipping", "Yuki Design"};
-
-    private enum Program { OPEN_OFFICE, CUBICLES, MEETINGS, SERVERS, BREAK, RENOVATION, EXECUTIVE, ARCHIVE }
+    private enum Program { OPEN_OFFICE, CUBICLES, MEETINGS, SERVERS, BREAK, RENOVATION, EXECUTIVE, ARCHIVE, DEN, HANGOUT, COUNCIL }
 
     // ================================================================ office towers
 
@@ -41,7 +36,9 @@ final class TownInteriors {
     static void office(int x0, int z0, int x1, int z1, int base, int floors, BlockState frame, long seed) {
         Random r = new Random(seed ^ 0x51F0FFL);
         int xm = x0 + (x1 - x0 + 1) / 2, zm = z0 + (z1 - z0 + 1) / 2;
-        String tenant = TENANTS[Math.floorMod((int) (seed >> 3), TENANTS.length)];
+        // Whose it is (see TownLore): Kizuna Tower is the Kurosawa's Kizuna Holdings; the rest one of the families' firms.
+        String tenant = floors >= 28 ? "Kizuna Holdings" : TownLore.OFFICE_TENANTS[Math.floorMod((int) (seed >> 3), TownLore.OFFICE_TENANTS.length)];
+        TownLore.Family fam = TownLore.owner(tenant);
         // What each floor is: the ground floor the lobby, the top the executive floor, one floor being gutted
         // (from the third up), a server floor in the taller towers, offices of different kinds between.
         Program[] prog = new Program[floors];
@@ -54,6 +51,16 @@ final class TownInteriors {
         if (servers > 0 && servers < floors) prog[servers] = Program.SERVERS;
         if (floors >= 3) prog[floors - 1] = Program.EXECUTIVE;
         if (reno > 0 && reno < floors - 1) prog[reno] = Program.RENOVATION;
+        // The story floors: a couple in each building that matter.
+        //  - Kizuna Tower's top: the council room where the families meet.
+        //  - The crooked family's towers: a private floor (cards, cash, guards) under the respectable ones.
+        //  - Where a family's kid has a crew: the floor under works is their hangout after hours.
+        if (tenant.equals("Kizuna Holdings")) prog[floors - 1] = Program.COUNCIL;
+        if (fam.crooked() && floors >= 5) {
+            int den = floors - 2 - r.nextInt(Math.max(1, floors / 3));
+            if (den > 0 && den != reno) prog[den] = Program.DEN;
+        }
+        if (!fam.crew().isEmpty() && reno > 0 && reno < floors - 1) prog[reno] = Program.HANGOUT;
         // An atrium in the taller towers: a shaft up through several floors in one quarter, chains to climb.
         int atriumFrom = floors >= 8 ? 1 + r.nextInt(3) : -1, atriumTo = atriumFrom > 0 ? Math.min(floors - 2, atriumFrom + 3 + r.nextInt(3)) : -1;
         int atriumQ = r.nextInt(4);
@@ -80,10 +87,13 @@ final class TownInteriors {
                     case BREAK -> { if (i == 0) kitchen(c, y, r); else if (i == 1) cafeTables(c, y, r); else lounge(c, y, r); }
                     case ARCHIVE -> archive(c, y, r);
                     case EXECUTIVE -> executive(c, y, r, i);
-                    case RENOVATION -> renovation(c, y, r);
+                    case RENOVATION, HANGOUT -> renovation(c, y, r);
+                    case DEN -> den(c, y, r, i);
+                    case COUNCIL -> { if (i == 0) council(c, y); else executive(c, y, r, i); }
                 }
             }
-            if (prog[f] == Program.RENOVATION) renovationFloor(x0, z0, x1, z1, xm, zm, y, r);
+            if (prog[f] == Program.RENOVATION || prog[f] == Program.HANGOUT) renovationFloor(x0, z0, x1, z1, xm, zm, y, r);
+            if (prog[f] == Program.HANGOUT) hangout(q[(atriumQ + 1) % 4], y, fam.crew(), r);
             // Plants by the windows, every so often.
             for (int x = x0 + 3; x < x1 - 2; x += 7) {
                 if (r.nextInt(3) == 0) set(x, y + 1, z0 + 1, plant(r));
@@ -102,6 +112,9 @@ final class TownInteriors {
             case RENOVATION -> "Closed: works";
             case EXECUTIVE -> "Executive";
             case ARCHIVE -> "Records";
+            case DEN -> "Private";
+            case HANGOUT -> "Closed: works";
+            case COUNCIL -> "Executive";
         };
     }
 
@@ -335,6 +348,89 @@ final class TownInteriors {
         }
     }
 
+    // ---- the story rooms
+
+    /**
+     * The council room at the top of Kizuna Tower: one long table, eight high-backed seats (one per
+     * family), each family's name on a plate at its seat, the town spread out through the window.
+     */
+    private static void council(int[] c, int y) {
+        for (int x = c[0]; x <= c[2]; x++) for (int z = c[1]; z <= c[3]; z++) set(x, y, z, s(Blocks.DARK_OAK_PLANKS));
+        int xm = (c[0] + c[2]) / 2;
+        for (int z = c[1] + 1; z <= c[3] - 1; z++) {
+            set(xm, y + 1, z, s(Blocks.POLISHED_BLACKSTONE_BRICKS));
+            set(xm, y + 2, z, slab(Blocks.DARK_OAK_SLAB, false));
+        }
+        int seat = 0;
+        for (int z = c[1] + 1; z <= c[3] - 1 && seat < 8; z += Math.max(1, (c[3] - c[1] - 1) / 4))
+            for (int side = -1; side <= 1 && seat < 8; side += 2) {
+                int x = xm + side;
+                set(x, y + 1, z, stair(Blocks.DARK_OAK_STAIRS, side < 0 ? Direction.WEST : Direction.EAST, false));
+                set(x + side, y + 1, z, s(Blocks.DARK_OAK_PLANKS));
+                set(x + side, y + 2, z, s(Blocks.DARK_OAK_PLANKS));
+                // The family's name on the seat back, facing the table.
+                sign(x, y + 2, z, Blocks.DARK_OAK_WALL_SIGN, side < 0 ? Direction.EAST : Direction.WEST, TownLore.FAMILIES[seat].name().toUpperCase(), "", "", "");
+                seat++;
+            }
+        set(xm, y + 3, c[1], s(Blocks.GOLD_BLOCK));
+    }
+
+    /**
+     * A private floor of the Ishikawa's firms, off the directory: card tables under low lamps, a bar,
+     * the cashier's cage, a guard post at the core. Where money changes hands that shouldn't.
+     */
+    private static void den(int[] c, int y, Random r, int i) {
+        for (int x = c[0]; x <= c[2]; x++) for (int z = c[1]; z <= c[3]; z++) set(x, y + 1, z, s(Blocks.RED_CARPET));
+        switch (i) {
+            case 0, 3 -> {
+                for (int x = c[0] + 1; x < c[2]; x += 3)
+                    for (int z = c[1] + 1; z < c[3]; z += 3) {
+                        set(x, y + 1, z, s(Blocks.DARK_OAK_FENCE));
+                        set(x, y + 2, z, s(Blocks.GREEN_CARPET)); // the baize
+                        set(x - 1, y + 1, z, stair(Blocks.DARK_OAK_STAIRS, Direction.WEST, false));
+                        set(x + 1, y + 1, z, stair(Blocks.DARK_OAK_STAIRS, Direction.EAST, false));
+                        set(x, y + 3, z, lantern(true));
+                    }
+            }
+            case 1 -> {
+                // The cashier: behind bars, a counter, the chests.
+                for (int x = c[0]; x <= c[2]; x++) for (int k = 1; k <= 3; k++) set(x, y + k, c[3], k == 1 ? s(Blocks.POLISHED_BLACKSTONE_BRICKS) : s(Blocks.IRON_BARS));
+                for (int x = c[0]; x <= c[2]; x += 2) set(x, y + 1, c[1], s(Blocks.CHEST));
+                set(c[0] + 1, y + 2, c[3], slab(Blocks.SMOOTH_QUARTZ_SLAB, false));
+            }
+            default -> {
+                // The bar.
+                for (int x = c[0]; x <= c[2]; x++) {
+                    set(x, y + 1, c[1] + 1, s(Blocks.POLISHED_BLACKSTONE_BRICKS));
+                    set(x, y + 2, c[1] + 1, slab(Blocks.SMOOTH_QUARTZ_SLAB, false));
+                    set(x, y + 1, c[1], s(Blocks.CHISELED_BOOKSHELF));
+                    if ((x - c[0]) % 2 == 0) set(x, y + 1, c[1] + 2, s(Blocks.DARK_OAK_FENCE));
+                }
+            }
+        }
+    }
+
+    /**
+     * A crew's hangout on a floor that's meant to be shut for works (their parents' building: nobody
+     * comes up): their name sprayed big on the wall, an old sofa, a speaker, a TV on crates, cans.
+     */
+    private static void hangout(int[] c, int y, String crew, Random r) {
+        Block[] paint = {Blocks.RED_CONCRETE, Blocks.LIME_CONCRETE, Blocks.PURPLE_CONCRETE, Blocks.ORANGE_CONCRETE};
+        Block p = paint[Math.floorMod(crew.hashCode(), paint.length)];
+        box(c[0], y + 1, c[1], c[2], y + 3, c[3], AIR);
+        // The tag: a slash of paint along the back wall, the crew's name on it.
+        for (int x = c[0]; x <= c[2]; x++) {
+            set(x, y + 1 + (x + c[1]) % 3 / 2, c[1], s(p));
+            if (r.nextInt(3) == 0) set(x, y + 3, c[1], s(p));
+        }
+        sign(c[0] + 1, y + 2, c[1] + 1, Blocks.SPRUCE_WALL_SIGN, Direction.SOUTH, "", crew.toUpperCase(), "", "");
+        for (int x = c[0] + 1; x < c[2]; x++) set(x, y + 1, c[3], stair(Blocks.SPRUCE_STAIRS, Direction.SOUTH, false)); // the sofa
+        set((c[0] + c[2]) / 2, y + 1, c[1] + 2, s(Blocks.BARREL));
+        set((c[0] + c[2]) / 2, y + 2, c[1] + 2, s(Blocks.BLACK_CONCRETE)); // the TV, on a crate
+        set(c[2], y + 1, c[1] + 1, s(Blocks.JUKEBOX)); // the speaker
+        for (int n = 0; n < 4; n++) set(c[0] + 1 + r.nextInt(Math.max(1, c[2] - c[0] - 1)), y + 1, c[1] + 3 + r.nextInt(Math.max(1, c[3] - c[1] - 4)), s(Blocks.FLOWER_POT));
+    }
+
     // ---- under renovation: the indoor parkour floor
 
     /** A gutted quarter: stripped to the slab, scaffolding, paint, drywall stacked, plastic sheeting. */
@@ -482,6 +578,10 @@ final class TownInteriors {
         set(gx, top - 7, zm + 2, s(Blocks.ANVIL));
         for (int z : new int[] {z0 + 4, z1 - 4})
             box(x0 + 3, top - 2, z, x1 - 3, top - 2, z, axis(Blocks.CHAIN, Direction.Axis.X));
+        // After hours the catwalk's corner is Tetsu's (the Onoda boy's crew): their tag, a crate to sit on.
+        for (int x = x1 - 8; x < x1 - 2; x++) set(x, yc + 1, z0, s(Blocks.ORANGE_CONCRETE));
+        set(x1 - 4, yc + 1, z0 + 2, s(Blocks.BARREL));
+        sign(x1 - 5, yc + 2, z0 + 1, Blocks.SPRUCE_WALL_SIGN, Direction.SOUTH, "", "TETSU", "", "");
         // The furnace bank glowing at the east end, behind a rail.
         for (int z = zm - 2; z <= zm + 2; z++) {
             set(x1 - 3, base + 1, z, s(Blocks.BLAST_FURNACE));
@@ -537,6 +637,22 @@ final class TownInteriors {
         // Forklifts.
         forklift(x0 + 30, z1 - 8, r);
         forklift(x0 + 46, z1 - 8, r);
+        // Behind the racking, the Ishikawa twins' crew (Sabi) keep their den: walled off with crates,
+        // a sofa, a table of whatever came in off the trucks, their tag on the wall. The cage holds the
+        // rest: what the manifests don't list.
+        int dx0 = x0 + 28, dz0 = z0 + 11;
+        for (int x = dx0; x <= dx0 + 7; x++) box(x, base + 1, dz0, x, base + 3, dz0, s(Blocks.STRIPPED_SPRUCE_WOOD));
+        for (int z = dz0; z <= dz0 + 5; z++) {
+            box(dx0, base + 1, z, dx0, base + 3, z, s(Blocks.STRIPPED_SPRUCE_WOOD));
+            box(dx0 + 7, base + 1, z, dx0 + 7, base + 3, z, s(Blocks.STRIPPED_SPRUCE_WOOD));
+        }
+        box(dx0 + 3, base + 1, dz0 + 5, dx0 + 4, base + 2, dz0 + 5, AIR); // the way in, between the racks
+        for (int x = dx0 + 1; x <= dx0 + 6; x++) set(x, base + 2, dz0 + 1, s(Blocks.RED_CONCRETE));
+        sign(dx0 + 2, base + 3, dz0 + 1, Blocks.SPRUCE_WALL_SIGN, Direction.SOUTH, "", "SABI", "", "");
+        for (int x = dx0 + 1; x <= dx0 + 4; x++) set(x, base + 1, dz0 + 1, stair(Blocks.SPRUCE_STAIRS, Direction.NORTH, false));
+        set(dx0 + 5, base + 1, dz0 + 3, s(Blocks.CHEST));
+        set(dx0 + 2, base + 1, dz0 + 3, s(Blocks.SPRUCE_FENCE));
+        set(dx0 + 2, base + 2, dz0 + 3, s(Blocks.SPRUCE_PRESSURE_PLATE));
         // The staff corner: a vending machine, a table, the noticeboard.
         set(x1 - 2, base + 1, z1 - 6, s(Blocks.WHITE_CONCRETE));
         set(x1 - 2, base + 2, z1 - 6, s(Blocks.LIGHT_BLUE_STAINED_GLASS));

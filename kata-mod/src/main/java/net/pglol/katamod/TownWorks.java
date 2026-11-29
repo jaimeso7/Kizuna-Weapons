@@ -905,6 +905,13 @@ final class TownWorks {
             set(px, G + 1, pz, r.nextBoolean() ? s(Blocks.BRICKS) : s(Blocks.STRIPPED_SPRUCE_WOOD));
         }
         crane(x1 - 2, z1 - 2, top + 16, 30);
+        // Nakamura Construction's site. By night it's the Kaze Runners' course (the Nakamura boy's
+        // crew): their marks on the beams up the frame, their tag at the top, a chain slung between two
+        // columns near the top to swing across on.
+        post(x0 - 4, G, z0 + 11, 4, "NAKAMURA", "CONSTRUCTION", "", "Hard hats");
+        for (int L = 2; L <= levels; L += 3) set(x0, base + 4 * L + 1, z0 + 6, s(Blocks.LIME_CONCRETE));
+        post(x0 + 1, top + 1, z0, 0, "", "KAZE", "RUNNERS", "");
+        box(x0 + 1, top - 1, z0 + 12, x0 + 11, top - 1, z0 + 12, Blocks.CHAIN.getDefaultState().with(net.minecraft.block.ChainBlock.AXIS, Direction.Axis.X));
     }
 
     /** A tower crane: a 2x2 mast with a ladder, the cab, a long jib west, the counterweight east, a hook hanging. */
@@ -1024,7 +1031,7 @@ final class TownWorks {
         }
         door(x0, base + 1, z0 + wz / 2, Blocks.SPRUCE_DOOR, Direction.WEST);
         climb(x0, z0 + 2, Direction.WEST, top + 1);
-        sign(x0 - 1, base + 3, z0 + wz / 2 + 1, Blocks.SPRUCE_WALL_SIGN, Direction.WEST, "KIZUNA", "LOGISTICS", "", "Staff only");
+        sign(x0 - 1, base + 3, z0 + wz / 2 + 1, Blocks.SPRUCE_WALL_SIGN, Direction.WEST, "ISHIKAWA", "LOGISTICS", "", "Staff only");
         // Lanterns hanging on chains under the roof.
         for (int x = x0 + 4; x < x1; x += 8)
             for (int z = z0 + 5; z < z1; z += 10) {
@@ -1175,7 +1182,7 @@ final class TownWorks {
                 set(x, top, z, s(Blocks.CHAIN));
                 set(x, top - 1, z, lantern(true));
             }
-        sign(x0 - 1, base + 3, zm + 2, Blocks.SPRUCE_WALL_SIGN, Direction.WEST, "KIZUNA", "STEELWORKS", "", "No entry");
+        sign(x0 - 1, base + 3, zm + 2, Blocks.SPRUCE_WALL_SIGN, Direction.WEST, "ONODA", "STEELWORKS", "", "No entry");
         climb(x0, z0 + 2, Direction.WEST, top + 2);
         if (r.nextBoolean()) set(x0 + 2, base + 1, z0 + 2, s(Blocks.ANVIL));
         TownInteriors.factoryInside(x0, z0, wx, wz, wallH, seed);

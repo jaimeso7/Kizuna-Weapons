@@ -106,6 +106,7 @@ public final class KataCore implements ModInitializer {
         ServerTickEvents.END_SERVER_TICK.register(Meditation::tick);
         ServerTickEvents.END_SERVER_TICK.register(Kit::tick);
         ServerTickEvents.END_SERVER_TICK.register(Grapple::tick);
+        ServerTickEvents.END_SERVER_TICK.register(Dummy::comeBack);
         net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents.JOIN.register((h, s, server) -> Kit.sync(h.getPlayer()));
         Awareness.register();
         net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents.JOIN.register((h, s, server) -> body(h.getPlayer()));

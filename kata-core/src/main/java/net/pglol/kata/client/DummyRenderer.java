@@ -48,6 +48,12 @@ public class DummyRenderer extends BipedEntityRenderer<Dummy, PlayerEntityModel<
         }
     }
 
+    /** Its name is on its health bar (see Nametags), not a second tag over it. */
+    @Override
+    protected boolean hasLabel(Dummy d) {
+        return false;
+    }
+
     @Override
     public Identifier getTexture(Dummy entity) {
         return SKIN;

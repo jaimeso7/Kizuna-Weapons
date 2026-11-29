@@ -272,6 +272,8 @@ public final class Tournament {
         bot.refreshPositionAndAngles(at.x, at.y, at.z, 90, 0);
         bot.setCustomName(Text.literal("Kata bot"));
         bot.setHome(BlockPos.ofFloored(at));
+        bot.respawn = false; // the bout's: gone with the bout
+        bot.mortal = fighter; // a points bout's bot can't be put down
         if (fighter) {
             // A real fighter: your health, and it can be put down.
             bot.mortal = true;

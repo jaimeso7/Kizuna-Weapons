@@ -59,12 +59,38 @@ public final class Grapple {
         return null;
     }
 
+    /** What a hold looks like from the one holding: its phase (0 none, CHOKE, DRAG), how far they're worn down, slams so far. */
+    public static int phaseOf(LivingEntity by) {
+        Hold h = holding(by);
+        return h == null ? 0 : h.phase;
+    }
+
+    public static float gripOf(LivingEntity by) {
+        Hold h = holding(by);
+        return h == null ? 1 : h.grip;
+    }
+
+    public static int slamsOf(LivingEntity by) {
+        Hold h = holding(by);
+        return h == null ? 0 : h.slams;
+    }
+
+    public static int heldFor(LivingEntity by) {
+        Hold h = holding(by);
+        return h == null ? 0 : by.getServer().getTicks() - h.since;
+    }
+
     public static boolean busy(LivingEntity e) {
         return holding(e) != null || heldIn(e) != null;
     }
 
     /** G: grab whoever's in front (an entity id); holding, take them into a drag (worn down) or let go. */
     static void clinch(ServerPlayerEntity p, int target) {
+        clinch(p, p.getWorld().getEntityById(target) instanceof LivingEntity t ? t : null);
+    }
+
+    /** Anyone (a player, or an NPC fighter) grabbing t, or, holding, taking them into a drag or letting go. */
+    public static void clinch(LivingEntity p, LivingEntity target) {
         Hold h = holding(p);
         int now = p.getServer().getTicks();
         if (h != null) {
@@ -79,7 +105,8 @@ public final class Grapple {
             } else release(h, false);
             return;
         }
-        if (heldIn(p) != null || !(p.getWorld().getEntityById(target) instanceof LivingEntity t) || t == p || !t.isAlive()) return;
+        LivingEntity t = target;
+        if (heldIn(p) != null || t == null || t == p || !t.isAlive()) return;
         if (busy(t) || p.squaredDistanceTo(t) > 2.0 * 2.0 || Meditation.untouchable(t)) return;
         if (t instanceof ServerPlayerEntity tp && (tp.isCreative() || tp.isSpectator())) return;
         if (t instanceof Dummy d && d.down() > 0) return;
@@ -108,7 +135,7 @@ public final class Grapple {
     }
 
     /** Left click holding: a strike to the side or leg (the grip drops); in a drag, a slam. */
-    static void hit(ServerPlayerEntity p, int part) {
+    public static void hit(LivingEntity p, int part) {
         Hold h = holding(p);
         int now = p.getServer().getTicks();
         if (h == null || now - h.lastHit < (h.phase == DRAG ? 20 : 10) || h.slamAt >= 0) return;
@@ -116,7 +143,7 @@ public final class Grapple {
         if (h.phase == CHOKE) {
             h.grip = Math.max(0, h.grip - 0.13f);
             h.held.timeUntilRegen = 0;
-            h.held.damage(p.getDamageSources().playerAttack(p), part == 1 ? 0.4f : 0.5f); // a short dig to loosen them, not a beating
+            h.held.damage(p instanceof ServerPlayerEntity sp ? p.getDamageSources().playerAttack(sp) : p.getDamageSources().mobAttack(p), part == 1 ? 0.4f : 0.5f); // a short dig to loosen them, not a beating
             Fighting.relayAround(h.held, KataNet.HIT, (part == 1 ? Fighting.Part.LEG : Fighting.Part.TORSO).ordinal() | Fighting.Path.HOOK.ordinal() << 2);
             sound(h.held, SoundEvents.ENTITY_PLAYER_ATTACK_STRONG, 1.1f);
         } else {
@@ -155,7 +182,7 @@ public final class Grapple {
 
     /** Right click held, then a left click (held to charge it, power 0..100): throw them. Out of a chokehold just away
      *  from you (no harm); out of a drag where you look, as hard as it was charged. */
-    static void throwThem(ServerPlayerEntity p, int pitchDeg, int power) {
+    public static void throwThem(LivingEntity p, int pitchDeg, int power) {
         Hold h = holding(p);
         if (h == null || h.slamAt >= 0) return;
         float k = MathHelper.clamp(power / 100f, 0, 1);
@@ -169,7 +196,7 @@ public final class Grapple {
             Vec3d v = look.multiply(0.85 + 1.1 * k).add(0, 0.25 + 0.3 * k, 0);
             Fighting.knockdown(t, v, 1.95, 0.85);
             t.timeUntilRegen = 0;
-            t.damage(p.getDamageSources().playerAttack(p), 1.5f + 2.5f * k);
+            t.damage(p instanceof ServerPlayerEntity sp ? p.getDamageSources().playerAttack(sp) : p.getDamageSources().mobAttack(p), 1.5f + 2.5f * k);
         } else {
             Vec3d away = new Vec3d(look.x, 0, look.z).normalize().multiply(0.7).add(0, 0.2, 0);
             t.setVelocity(away);
@@ -198,6 +225,13 @@ public final class Grapple {
         t.velocityModified = true;
         Fighting.stagger(by, 22); // left off balance
         sound(t, SoundEvents.ENTITY_PLAYER_ATTACK_KNOCKBACK, 1.3f);
+    }
+
+    /** Whatever hold e is in (holding or held), let go. */
+    public static void letGo(LivingEntity e) {
+        Hold h = holding(e);
+        if (h == null) h = heldIn(e);
+        if (h != null) release(h, true);
     }
 
     static void release(Hold h, boolean quiet) {
