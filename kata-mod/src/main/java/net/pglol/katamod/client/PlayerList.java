@@ -29,8 +29,8 @@ public final class PlayerList {
         long now = System.nanoTime();
         if (!wasOpen) openedAt = now;
         wasOpen = true;
-        float in = Math.min(1, (now - openedAt) / 1e9f / 0.22f);
-        in = 1 - (1 - in) * (1 - in) * (1 - in);
+        float u = Math.min(1, (now - openedAt) / 1e9f / 0.22f);
+        final float in = 1 - (1 - u) * (1 - u) * (1 - u);
         TextRenderer tr = mc.textRenderer;
         List<PlayerListEntry> all = new ArrayList<>(mc.getNetworkHandler().getListedPlayerListEntries());
         all.sort((a, b) -> a.getProfile().getName().compareToIgnoreCase(b.getProfile().getName()));

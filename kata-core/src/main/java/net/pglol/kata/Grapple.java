@@ -111,12 +111,12 @@ public final class Grapple {
     static void hit(ServerPlayerEntity p, int part) {
         Hold h = holding(p);
         int now = p.getServer().getTicks();
-        if (h == null || now - h.lastHit < (h.phase == DRAG ? 20 : 7) || h.slamAt >= 0) return;
+        if (h == null || now - h.lastHit < (h.phase == DRAG ? 20 : 10) || h.slamAt >= 0) return;
         h.lastHit = now;
         if (h.phase == CHOKE) {
             h.grip = Math.max(0, h.grip - 0.13f);
             h.held.timeUntilRegen = 0;
-            h.held.damage(p.getDamageSources().playerAttack(p), part == 1 ? 1.2f : 1.5f);
+            h.held.damage(p.getDamageSources().playerAttack(p), part == 1 ? 0.4f : 0.5f); // a short dig to loosen them, not a beating
             Fighting.relayAround(h.held, KataNet.HIT, (part == 1 ? Fighting.Part.LEG : Fighting.Part.TORSO).ordinal() | Fighting.Path.HOOK.ordinal() << 2);
             sound(h.held, SoundEvents.ENTITY_PLAYER_ATTACK_STRONG, 1.1f);
         } else {

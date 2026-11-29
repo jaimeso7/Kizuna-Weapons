@@ -696,7 +696,7 @@ public final class Rigging {
     // ---- the body ----
 
     private static final Map<Integer, Double> FACE = new HashMap<>(), TH = new HashMap<>(), SWV = new HashMap<>();
-    private static final Map<Integer, Float> STILL = new HashMap<>(), MOVE_W = new HashMap<>();
+    private static final Map<Integer, Float> STILL = new HashMap<>(), MOVE_W = new HashMap<>(), ONE = new HashMap<>(), FACE_YAW = new HashMap<>();
     private static final Map<Integer, Double> DIST = new HashMap<>(), MOVE_DIR = new HashMap<>(), ALONG_V = new HashMap<>();
     private static final Map<Integer, Vec3d> LAST_P = new HashMap<>();
     private static final Map<Integer, Long> LAST_N = new HashMap<>();
@@ -771,6 +771,8 @@ public final class Rigging {
             MOVE_W.remove(p.getId());
         }
         if (m != Mode.HANG && FACE.remove(p.getId()) != null) {
+            ONE.remove(p.getId());
+            FACE_YAW.remove(p.getId());
             TH.remove(p.getId());
             SWV.remove(p.getId());
             STILL.remove(p.getId());
@@ -865,8 +867,12 @@ public final class Rigging {
                 double faceSign = FACE.getOrDefault(id, look >= 0 ? 1.0 : -1.0);
                 if (look * faceSign < -0.55) faceSign = -faceSign;
                 FACE.put(id, faceSign);
-                Vec3d facing = n.multiply(faceSign), rightV = new Vec3d(-facing.z, 0, facing.x);
-                float face = (float) Math.toDegrees(Math.atan2(-facing.x, facing.z));
+                // Turning round to face the other way: the body turns on its hands, not a snap.
+                float targetFace = (float) Math.toDegrees(Math.atan2(-n.x * faceSign, n.z * faceSign));
+                float face = FACE_YAW.getOrDefault(id, targetFace);
+                face += MathHelper.wrapDegrees(targetFace - face) * Math.min(1, dt * 6);
+                FACE_YAW.put(id, face);
+                Vec3d facing = Vec3d.fromPolar(0, face), rightV = new Vec3d(-facing.z, 0, facing.x);
                 // The swing's angle from where they are under it (forward is the way they face), smoothed.
                 Vec3d d = pos.subtract(onLine);
                 double thNow = Math.atan2(d.dotProduct(facing), Math.max(0.2, -d.y));
@@ -883,7 +889,11 @@ public final class Rigging {
                 still = lastP != null && lastP.squaredDistanceTo(pos) < 0.0004 ? still + dt : 0;
                 STILL.put(id, still);
                 LAST_P.put(id, pos);
-                float one = smooth01((still - 2.5f) / 0.6f);
+                // One-handed after a while still; the free hand comes back up to the line as smoothly when they move.
+                float oneWant = still > 2.5f ? 1 : 0, oneWas = ONE.getOrDefault(id, 0f);
+                float one = oneWas + (oneWant - oneWas) * Math.min(1, dt * (oneWant > oneWas ? 1.8f : 5f));
+                ONE.put(id, one);
+                one = smooth01(one);
                 // The whole body hangs along the swing from the hands (leaned with it about the feet, the
                 // hands kept on the line), the legs trailing a beat behind it.
                 float thDeg = (float) Math.toDegrees(th);
@@ -913,8 +923,9 @@ public final class Rigging {
                 double dirU = MOVE_DIR.getOrDefault(id, 1.0);
                 double ph = dist / 0.42 * Math.PI;
                 double sR = Math.sin(ph), sL = Math.sin(ph + Math.PI);
-                Vec3d rh = onLine.add(rightV.multiply(0.2 * (1 - one))).add(u.multiply(dirU * 0.17 * sR * mw)).add(0, 0.08 * Math.max(0, Math.cos(ph)) * mw, 0);
-                Vec3d lh = onLine.add(rightV.multiply(-0.2)).add(u.multiply(dirU * 0.17 * sL * mw)).add(0, 0.08 * Math.max(0, -Math.cos(ph)) * mw, 0);
+                double across = rightV.dotProduct(u); // which way along the line your right hand is (passing 0 mid-turn)
+                Vec3d rh = onLine.add(u.multiply(0.2 * across * (1 - one))).add(u.multiply(dirU * 0.17 * sR * mw)).add(0, 0.08 * Math.max(0, Math.cos(ph)) * mw, 0);
+                Vec3d lh = onLine.add(u.multiply(-0.2 * across)).add(u.multiply(dirU * 0.17 * sL * mw)).add(0, 0.08 * Math.max(0, -Math.cos(ph)) * mw, 0);
                 out.set(Bone.ROOT, Pose.ROLL, out.get(Bone.ROOT, Pose.ROLL) + (float) (sR * 5 * mw));
                 handTo(out, true, Animator.toModel(rh, pos, bodyYaw), new Vector3f(-1, 0, 0.3f));
                 handTo(out, false, Animator.toModel(lh, pos, bodyYaw), new Vector3f(1, 0, 0.3f));
