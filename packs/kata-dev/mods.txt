@@ -3,7 +3,6 @@
 modrinth fabric-api both
 modrinth modmenu client
 modrinth concentration client
-modrinth 3dskinlayers client
 file dist/kata-core.jar both
 file dist/kata.jar both
 # Performance (the team's own builds, same as the AoT dev pack)
