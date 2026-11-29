@@ -714,8 +714,48 @@ public final class Rigging {
         else Animator.reach(out, Bone.LEFT_ARM, Bone.LEFT_FOREARM, L_SHOULDER, target, inv, 1, pole);
     }
 
-    /** Climbing, hanging or on a rope: the body to it. Others' too, worked out from where they are. */
+    /** Climbing, hanging or on a rope: the body to it, eased from last frame's (never a snap). */
     static void pose(PlayerEntity p, float td, Pose out) {
+        Mode m0 = of(p);
+        int id = p.getId();
+        if (m0 == Mode.NONE) {
+            SHOWN.remove(id);
+            SHOWN_N.remove(id);
+            poseIn(p, td, out);
+            return;
+        }
+        poseIn(p, td, out);
+        // The limbs' solve can land on another way of reaching the same spot from one frame to the next
+        // (a flip of the elbow or the knee): every limb eases there from where it was shown, the short
+        // way round, so nothing ever jumps.
+        long now = System.nanoTime();
+        Long lastN = SHOWN_N.put(id, now);
+        Pose prev = SHOWN.get(id);
+        if (prev != null && lastN != null) {
+            float dt = MathHelper.clamp((now - lastN) / 1e9f, 0, 0.1f);
+            float f = 1 - (float) Math.exp(-dt * 16);
+            for (Bone b : SMOOTHED) ease(out, prev, b, f);
+            for (int a = 0; a < 3; a++) out.offset[a] = prev.offset[a] + (out.offset[a] - prev.offset[a]) * Math.min(1, f * 1.5f);
+        }
+        SHOWN.put(id, out.copy());
+        if (SHOWN.size() > 128) SHOWN.clear();
+    }
+
+    private static final Map<Integer, Pose> SHOWN = new HashMap<>();
+    private static final Map<Integer, Long> SHOWN_N = new HashMap<>();
+    private static final Bone[] SMOOTHED = {Bone.ROOT, Bone.CHEST, Bone.HEAD, Bone.RIGHT_ARM, Bone.LEFT_ARM, Bone.RIGHT_FOREARM, Bone.LEFT_FOREARM,
+        Bone.RIGHT_LEG, Bone.LEFT_LEG, Bone.RIGHT_SHIN, Bone.LEFT_SHIN};
+
+    /** Bone b part way (f) from prev to out, as one rotation (not angle by angle), written back as angles. */
+    private static void ease(Pose out, Pose prev, Bone b, float f) {
+        org.joml.Quaternionf qa = new org.joml.Quaternionf().rotationZYX(prev.rad(b, Pose.ROLL), prev.rad(b, Pose.YAW), prev.rad(b, Pose.PITCH));
+        org.joml.Quaternionf qb = new org.joml.Quaternionf().rotationZYX(out.rad(b, Pose.ROLL), out.rad(b, Pose.YAW), out.rad(b, Pose.PITCH));
+        if (qa.dot(qb) < 0) qb.mul(-1);
+        Vector3f e = new org.joml.Matrix3f().set(qa.slerp(qb, f)).getEulerAnglesZYX(new Vector3f());
+        out.set(b, (float) Math.toDegrees(e.x), (float) Math.toDegrees(e.y), (float) Math.toDegrees(e.z));
+    }
+
+    private static void poseIn(PlayerEntity p, float td, Pose out) {
         Mode m = of(p);
         if (m == Mode.NONE && LAST_N.remove(p.getId()) != null) {
             LAST_P.remove(p.getId());

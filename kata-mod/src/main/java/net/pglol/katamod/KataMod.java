@@ -18,6 +18,12 @@ public final class KataMod implements ModInitializer {
         Shop.register();
         Tournament.register();
         HonorEvent.register();
+        // No monsters in Kata's world: it isn't that kind of game (and it means you needn't play on
+        // peaceful, where you can't be hurt). Anything hostile is gone the moment it appears; one that's
+        // named or tagged "kata_keep" (placed on purpose) stays.
+        net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents.ENTITY_LOAD.register((e, world) -> {
+            if (e instanceof net.minecraft.entity.mob.Monster && !e.hasCustomName() && !e.getCommandTags().contains("kata_keep")) e.discard();
+        });
         KataCore.LOG.info("Kata ready");
     }
 }

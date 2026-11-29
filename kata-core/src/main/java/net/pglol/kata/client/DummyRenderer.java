@@ -7,14 +7,14 @@ import net.minecraft.client.render.entity.model.PlayerEntityModel;
 import net.minecraft.util.Identifier;
 import net.pglol.kata.Dummy;
 
-/** The training dummy: a person-shaped figure (the default skin) with the full Kata rig. */
+/** The training dummy (and the bouts' bot): a karateka in a white gi, slim-armed, with the full Kata rig. */
 public class DummyRenderer extends BipedEntityRenderer<Dummy, PlayerEntityModel<Dummy>> {
     private static final java.util.Map<Integer, net.minecraft.util.math.Vec3d> SHOWN = new java.util.HashMap<>();
     private static final java.util.Map<Integer, Long> LAST = new java.util.HashMap<>();
-    private static final Identifier SKIN = Identifier.ofVanilla("textures/entity/player/wide/steve.png");
+    private static final Identifier SKIN = Identifier.of("kata_core", "textures/entity/kata_bot.png"); // a karateka in a white gi (slim arms)
 
     public DummyRenderer(EntityRendererFactory.Context ctx) {
-        super(ctx, new PlayerEntityModel<>(ctx.getPart(EntityModelLayers.PLAYER), false), 0.5f);
+        super(ctx, new PlayerEntityModel<>(ctx.getPart(EntityModelLayers.PLAYER_SLIM), true), 0.5f);
         addFeature(new StrikeGlow<>(this)); // the striking limb glows, as on players
     }
 
