@@ -667,6 +667,8 @@ final class TownWorks {
         if (floors >= 4 && r.nextInt(3) > 0) fireEscape(x1, zm, base, floors, top, st);
         // A route of wooden lips up the south face, from a crate at the foot to the roof.
         climb(x0 + 3, z1, Direction.SOUTH, top + 1, Math.max(3, wx - 14));
+        // What's inside: the lobby, offices and the rest, floor by floor (see TownInteriors).
+        TownInteriors.office(x0, z0, x1, z1, base, floors, st.frame(), seed);
         // The roof.
         if (roofKind == 1) helipad(xm, zm, top, wx, wz, x0, z0);
         else if (roofKind == 2) roofGarden(x0, z0, x1, z1, top, r);
@@ -1076,6 +1078,7 @@ final class TownWorks {
             int hgt = 1 + r.nextInt(3);
             box(cx, base + 1, cz, cx + 1, base + hgt, cz + 1, crate(r));
         }
+        if (full) TownInteriors.warehouseInside(x0, z0, wx, wz, wallH, seed);
     }
 
     private static BlockState wall(int y, int base, int top, int along, boolean corner) {
@@ -1175,6 +1178,7 @@ final class TownWorks {
         sign(x0 - 1, base + 3, zm + 2, Blocks.SPRUCE_WALL_SIGN, Direction.WEST, "KIZUNA", "STEELWORKS", "", "No entry");
         climb(x0, z0 + 2, Direction.WEST, top + 2);
         if (r.nextBoolean()) set(x0 + 2, base + 1, z0 + 2, s(Blocks.ANVIL));
+        TownInteriors.factoryInside(x0, z0, wx, wz, wallH, seed);
     }
 
     /** A round brick chimney with a ladder up it, a platform near the top and red and white bands. */
