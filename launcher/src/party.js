@@ -1,8 +1,10 @@
 // The launcher's line to the party service: one WebSocket that says who you are and what you're doing
 // (in the launcher, or playing which game where), keeps your friends list there, and passes party
 // actions through. Everything the service sends comes back to the window as 'party' events.
-// While a game is running, the party is also written to <game>/config/kizuna/party.json so the game
-// can mirror it (the Paradis mod puts the same people in your in-game party).
+// While a game is running, everything is also written to <game>/config/kizuna/party.json so the game
+// can show it (friends, who added you, the party, invites; the Paradis mod puts the same people in your
+// in-game party), and the game's own actions come back through <game>/config/kizuna/party-actions.jsonl
+// (one JSON action a line): friends are added in game only.
 const fs = require('fs');
 const path = require('path');
 
@@ -13,6 +15,7 @@ let ws = null;
 let identity = async () => null; // -> { name, token? } or null when signed out
 let onEvent = () => {};
 let onFatal = async () => false; // a chance to refresh the sign-in; true = try again
+let onFriend = () => {}; // (op 'add' | 'remove', name): the game changed the friends list
 let status = { state: 'launcher' };
 let watch = [];
 let gameDir = null;
@@ -26,6 +29,7 @@ function configure(opts) {
   if (opts.identity) identity = opts.identity;
   if (opts.onEvent) onEvent = opts.onEvent;
   if (opts.onFatal) onFatal = opts.onFatal;
+  if (opts.onFriend) onFriend = opts.onFriend;
   if (opts.url !== undefined && opts.url !== url) {
     url = opts.url || '';
     restart();
@@ -131,12 +135,50 @@ function setGameDir(dir) {
   writeGameFile();
 }
 
+// The game's actions: picked up every second while it runs.
+const pickup = setInterval(() => {
+  if (!gameDir) return;
+  const dir = path.join(gameDir, 'config', 'kizuna');
+  const f = path.join(dir, 'party-actions.jsonl'), taken = f + '.taking';
+  let text = '';
+  try {
+    if (!fs.existsSync(f)) return;
+    fs.renameSync(f, taken);
+    text = fs.readFileSync(taken, 'utf8');
+    fs.unlinkSync(taken);
+  } catch {
+    return;
+  }
+  for (const line of text.split('\n')) {
+    let m;
+    try {
+      m = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (!m || typeof m.t !== 'string') continue;
+    if ((m.t === 'add' || m.t === 'remove') && /^[A-Za-z0-9_]{3,16}$/.test(m.name || '')) onFriend(m.t, m.name);
+    else if (m.t !== 'watch') act(m);
+  }
+}, 1000);
+if (pickup.unref) pickup.unref();
+
 function writeGameFile() {
   if (!gameDir) return;
   const p = last && last.party;
-  const data = p
-    ? { you: last.you, leader: p.leader, members: p.members.map((x) => ({ name: x.name, online: !!x.online, state: x.state || 'offline', game: x.gameName || '' })) }
-    : { you: last ? last.you : '', leader: '', members: [] };
+  const member = (x) => ({ name: x.name, online: !!x.online, state: x.state || 'offline', game: x.gameName || '', leader: !!x.leader, you: !!x.you });
+  const data = {
+    at: Date.now(),
+    connected: !!(ws && ws.readyState === 1),
+    you: last ? last.you : '',
+    // (top-level leader and members: what the Paradis mod reads)
+    leader: p ? p.leader : '',
+    members: p ? p.members.map(member) : [],
+    invited: p ? p.invited || [] : [],
+    friends: last ? (last.friends || []).map((f) => ({ name: f.name, online: !!f.online, pending: !!f.pending, state: f.state || 'offline', game: f.gameName || '' })) : [],
+    requests: last ? last.requests || [] : [],
+    invites: last ? last.invites || [] : [],
+  };
   try {
     const dir = path.join(gameDir, 'config', 'kizuna');
     fs.mkdirSync(dir, { recursive: true });

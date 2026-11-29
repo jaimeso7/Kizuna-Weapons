@@ -389,7 +389,7 @@
     $('friends-count').hidden = !on.length;
     const shown = rows.filter((r) => !q || r.n.toLowerCase().includes(q));
     if (!rows.length) {
-      list.innerHTML = '<div class="fempty">No friends yet. Add one with the <b>+</b> tab.</div>';
+      list.innerHTML = '<div class="fempty">No friends yet. Add people in game: the System tab of the meditation menu.</div>';
       return;
     }
     if (!shown.length) {
@@ -649,6 +649,12 @@
     } else if (m.t === 'invited') {
       toast(`${m.from} invited you to their party`);
       K.notify('Party invite', `${m.from} invited you to their party.`);
+    } else if (m.t === 'friends') {
+      // Changed in game.
+      K.friends().then((f) => {
+        state.friends = f;
+        renderFriends();
+      });
     } else if (m.t === 'kicked') toast(`${m.by} removed you from the party`);
     else if (m.t === 'error' && m.msg) toast(m.msg);
   });

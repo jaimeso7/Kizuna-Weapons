@@ -697,7 +697,7 @@ public final class Rigging {
 
     private static final Map<Integer, Double> FACE = new HashMap<>(), TH = new HashMap<>(), SWV = new HashMap<>();
     private static final Map<Integer, Float> STILL = new HashMap<>(), MOVE_W = new HashMap<>();
-    private static final Map<Integer, Double> DIST = new HashMap<>(), MOVE_DIR = new HashMap<>();
+    private static final Map<Integer, Double> DIST = new HashMap<>(), MOVE_DIR = new HashMap<>(), ALONG_V = new HashMap<>();
     private static final Map<Integer, Vec3d> LAST_P = new HashMap<>();
     private static final Map<Integer, Long> LAST_N = new HashMap<>();
 
@@ -888,13 +888,19 @@ public final class Rigging {
                 out.set(Bone.RIGHT_ARM, -175, 0, 6).set(Bone.LEFT_ARM, -175, 0, -6);
                 // Hand over hand along it: each hand in turn lifts off and reaches on ahead, the other
                 // catching up past it, the body rocking under whichever hand is holding.
+                // Shuffling along it, judged from its speed along the line smoothed over a moment (for
+                // someone else, their position comes in steps: a step isn't a shuffle).
                 double moved = lastP == null ? 0 : (pos.x - lastP.x) * u.x + (pos.z - lastP.z) * u.z;
-                double dist = DIST.getOrDefault(id, 0.0) + Math.abs(moved);
+                double spd = ALONG_V.getOrDefault(id, 0.0);
+                if (dt > 0) spd += (moved / dt - spd) * Math.min(1, dt * 5);
+                ALONG_V.put(id, spd);
+                boolean shuffling = Math.abs(spd) > 0.6;
+                double dist = DIST.getOrDefault(id, 0.0) + (shuffling ? Math.abs(moved) : 0);
                 DIST.put(id, dist);
                 float mw = MOVE_W.getOrDefault(id, 0f);
-                mw += ((Math.abs(moved) > 0.002 ? 1 : 0) - mw) * Math.min(1, dt * 8);
+                mw += ((shuffling ? 1 : 0) - mw) * Math.min(1, dt * 6);
                 MOVE_W.put(id, mw);
-                if (Math.abs(moved) > 0.002) MOVE_DIR.put(id, Math.signum(moved));
+                if (shuffling) MOVE_DIR.put(id, Math.signum(spd));
                 double dirU = MOVE_DIR.getOrDefault(id, 1.0);
                 double ph = dist / 0.42 * Math.PI;
                 double sR = Math.sin(ph), sL = Math.sin(ph + Math.PI);

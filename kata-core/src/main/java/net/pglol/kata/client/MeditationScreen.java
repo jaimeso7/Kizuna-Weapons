@@ -58,6 +58,9 @@ public class MeditationScreen extends Screen {
         EXTRA.add(t);
     }
 
+    /** What a game mod shows beside the System tab's buttons (the Kata server's friends and party). */
+    public static Tab systemSide;
+
     private static int lastTab = EQUIPMENT;
     private int tab, prevTab;
     private int selDoll = -1, selSlot = -1;
@@ -281,7 +284,7 @@ public class MeditationScreen extends Screen {
             case EQUIPMENT -> equipment(c, mc, cx, cy, cw, ph - 70, alpha, dt);
             case INVENTORY -> inventory(c, mc, cx, cy, cw, ph - 70, alpha, dt);
             case DECK -> deck(c, mc, cx, cy, cw, ph - 70, alpha, dt);
-            case SYSTEM -> system(c, mc, cx, cy, cw, alpha, dt);
+            case SYSTEM -> system(c, mc, cx, cy, cw, ph - 70, alpha, dt);
             default -> {
                 int i = tab - SEALS.length;
                 if (i >= 0 && i < EXTRA.size()) EXTRA.get(i).draw(this, c, cx, cy, cw, ph - 70, alpha, dt);
@@ -847,7 +850,9 @@ public class MeditationScreen extends Screen {
 
     // ---- the system ----
 
-    private void system(DrawContext c, MinecraftClient mc, int x, int y, int w, float a, float dt) {
+    private void system(DrawContext c, MinecraftClient mc, int x, int y, int w, int h, float a, float dt) {
+        int sideX = x + Math.min(w, 200) + 26;
+        if (systemSide != null && x + w - sideX >= 150) systemSide.draw(this, c, sideX, y, x + w - sideX, h, a, dt);
         title(c, x, y, "SYSTEM", "the game itself", a);
         int bw = Math.min(w, 200), yy = y + 24;
         int i = 0;
@@ -913,6 +918,19 @@ public class MeditationScreen extends Screen {
     public static boolean hasTab(String name) {
         for (Tab t : EXTRA) if (t.name().equals(name)) return true;
         return false;
+    }
+
+    /** For a game mod's panel: whether the mouse is over a box, an eased hover amount, a click area. */
+    public boolean mouseOver(int x, int y, int w, int h) {
+        return over(x, y, w, h);
+    }
+
+    public float hoverOf(String key, boolean on, float dt) {
+        return hover(key, on, dt);
+    }
+
+    public void clickable(int x, int y, int w, int h, Runnable run) {
+        hots.add(new Hot(x, y, w, h, run));
     }
 
     /** An ink button: the fill sweeps in from the left under the mouse, the label eases right. Returns the y under it. */

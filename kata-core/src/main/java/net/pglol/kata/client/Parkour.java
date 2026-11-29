@@ -1350,7 +1350,9 @@ public final class Parkour {
                 // Any sideways speed here came from outside (we hold it at zero): a hit while you're down.
                 // It goes into the body, which goes flying again.
                 Vec3d hitV = p.getVelocity();
-                if (r != null && hitV.horizontalLengthSquared() > 0.02) {
+                // (Dragged: that's the server pulling you along to the hand that holds you, not a hit; the
+                // body hangs from the hand already, and kicking it every tick would spin it.)
+                if (r != null && hitV.horizontalLengthSquared() > 0.02 && !Grip.dragged()) {
                     r.impulse(new Vec3d(hitV.x, Math.max(hitV.y, 0) + 0.1, hitV.z));
                     stoodUp = false;
                     limpHang = null;

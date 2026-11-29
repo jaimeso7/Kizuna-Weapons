@@ -28,6 +28,8 @@ public final class KataModClient implements ClientModInitializer {
         });
         // The shop seal in the meditation menu (this server's; Kata Core alone has none).
         MeditationScreen.addTab(new ShopTab());
+        // Friends and party beside the System tab's buttons (the launcher's, mirrored).
+        MeditationScreen.systemSide = new SocialPanel();
         net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.registerGlobalReceiver(net.pglol.katamod.Shop.WalletOf.ID, (payload, ctx) -> ShopTab.heard(payload));
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
             while (lockerKey.wasPressed()) if (mc.currentScreen == null && mc.player != null) mc.setScreen(new LockerScreen());

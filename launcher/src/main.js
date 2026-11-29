@@ -22,6 +22,15 @@ party.configure({
     return config.testMode && s.testLogin && name.length >= 3 ? { name } : null;
   },
   onEvent: (m) => send('party', m),
+  // Friends are added (and removed) in game; the launcher keeps the list and tells the service.
+  onFriend: (op, name) => {
+    const s = store.settings.get();
+    const mine = (s.friends || []).filter((n) => n.toLowerCase() !== name.toLowerCase());
+    if (op === 'add') mine.push(name);
+    store.settings.set({ friends: mine.slice(0, 200) });
+    party.setWatch(mine);
+    send('party', { t: 'friends' });
+  },
   onFatal: async (m) => {
     // A stale Minecraft token: refresh it once and try again.
     const acct = store.account.get();

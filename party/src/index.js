@@ -144,12 +144,31 @@ export class Hub extends DurableObject {
     this.broadcast();
   }
 
-  status(ws, me, m) {
+  async status(ws, me, m) {
     const state = STATES.has(m.state) ? m.state : 'launcher';
+    const was = me.status && me.status.state;
     me.status = state === 'playing'
       ? { state, game: clip(m.game, 32), gameName: clip(m.gameName, 48), channel: clip(m.channel, 32), address: clip(m.address, 96) }
       : { state };
     ws.serializeAttachment(me);
+    const p = this.partyOf(me.key);
+    if (!p) return;
+    if (state === 'playing' && !p.played) {
+      p.played = true;
+      await this.save(p);
+    }
+    // Out of the game: a party that's been in it lasts until the last of them has left it.
+    if (was === 'playing' && state !== 'playing') await this.endIfNobodyPlaying(p, null);
+  }
+
+  /** A party that has played ends once none of its members is in a game (ignoring a closing socket). */
+  async endIfNobodyPlaying(p, closing) {
+    if (!p.played) return;
+    const playing = this.sessions().some((s) => s.ws !== closing && p.members.includes(s.a.key) && s.a.status && s.a.status.state === 'playing');
+    if (!playing) {
+      p.members = [];
+      await this.save(p);
+    }
   }
 
   watch(ws, me, m) {
@@ -280,13 +299,14 @@ export class Hub extends DurableObject {
       ws.close(1000, 'bye');
     } catch {}
     if (a && a.key) {
-      // Parties outlive a closed launcher (it's back in a moment), but not everyone leaving.
+      // Parties outlive a closed launcher (it's back in a moment), but not everyone leaving; one that's
+      // been in a game ends when the last of them has left it.
       const p = this.partyOf(a.key);
       const online = new Set(this.sessions().filter((s) => s.ws !== ws).map((s) => s.a.key));
       if (p && !p.members.some((k) => online.has(k))) {
         p.members = [];
         await this.save(p);
-      }
+      } else if (p) await this.endIfNobodyPlaying(p, ws);
     }
     ws.serializeAttachment({ name: null });
     this.broadcast();

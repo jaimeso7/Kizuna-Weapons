@@ -109,6 +109,12 @@ public final class Grip {
         return mc.player != null && heldBy(mc.player.getId()) >= 0;
     }
 
+    /** The local player is being dragged (their body hangs from someone's hand). */
+    public static boolean dragged() {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        return mc.player != null && dragger(mc.player.getId()) >= 0;
+    }
+
     public static boolean involved() {
         return holding() || held();
     }
