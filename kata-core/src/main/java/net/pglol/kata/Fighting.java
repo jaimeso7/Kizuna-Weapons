@@ -438,7 +438,9 @@ public final class Fighting {
             double rx = -Math.cos(Math.toRadians(victim.getYaw())), rz = -Math.sin(Math.toRadians(victim.getYaw()));
             // The side it comes in on (1 their right, -1 their left): a right-hand (or right-leg) strike
             // comes in on their left; otherwise judged by where the attacker stands.
-            int side = strikeRight != null ? (strikeRight ? -1 : 1) : to.x * rx + to.z * rz >= 0 ? 1 : -1;
+            // (Someone well round to one side, it's that side whatever they threw it with.)
+            double sideOn = (to.x * rx + to.z * rz) / len;
+            int side = Math.abs(sideOn) > 0.5 || strikeRight == null ? (sideOn >= 0 ? 1 : -1) : strikeRight ? -1 : 1;
             // The parry: the guard raised right as it arrives, towards the side it comes from. Towards
             // the wrong side, the guard is out of place and the hit lands clean.
             boolean window = guardAge(victim) <= PERFECT;
@@ -460,9 +462,13 @@ public final class Fighting {
                     return true;
                 }
             }
-            // The guard faces forward: from behind or well round the side, it lands.
+            // The guard faces forward: from behind or well round the side, it lands, unless the guard is
+            // turned to that side (then it covers round to just behind that shoulder).
             Vec3d face = Vec3d.fromPolar(0, victim.getYaw());
-            if ((to.x * face.x + to.z * face.z) / len < 0.34) return true;
+            double ahead = (to.x * face.x + to.z * face.z) / len, across = (to.x * rx + to.z * rz) / len;
+            int turnedTo = victim instanceof ServerPlayerEntity ? GUARD_SIDE.getOrDefault(victim.getUuid(), 0) : 0;
+            boolean covered = ahead >= 0.34 || ahead > -0.35 && (turnedTo == 2 && across > 0 || turnedTo == 1 && across < 0);
+            if (!covered) return true;
             // The guard is held to one side: a strike coming in on the other side gets round it and lands
             // (whatever it is); on its side, it's blocked. A square guard (no side) stops straight strikes
             // and takes half of swinging ones (hooks, roundhouses, backfists, elbows, spins).
@@ -878,7 +884,9 @@ public final class Fighting {
     /** The guard packet: bit 0 up or down, bits 1-2 the side it was raised towards (for a parry). */
     static void guard(ServerPlayerEntity p, int packed) {
         boolean on = (packed & 1) != 0;
-        if (on && !GUARD.getOrDefault(p.getUuid(), false)) PARRY_SIDE.put(p.getUuid(), (packed >> 1) & 3);
+        // A parry is only one reached for on purpose (raised while pressing a side), not the guard's
+        // resting side.
+        if (on && !GUARD.getOrDefault(p.getUuid(), false)) PARRY_SIDE.put(p.getUuid(), (packed & 8) != 0 ? (packed >> 1) & 3 : 0);
         GUARD_SIDE.put(p.getUuid(), on ? (packed >> 1) & 3 : 0);
         if (GUARD_SIDE.size() > 1024) GUARD_SIDE.clear();
         if (on && GUARD.getOrDefault(p.getUuid(), false)) return; // already up: only which way it's turned changed
@@ -1150,7 +1158,9 @@ public final class Fighting {
         double ty = Math.toRadians(t.getYaw());
         // The side it comes in on: from the limb that threw it (a right hand lands on their left), not
         // from where the striker happened to stand (a straight jab from dead ahead could read either way).
-        boolean fromRight = strikeRight != null ? !strikeRight : from.x * -Math.cos(ty) + from.z * -Math.sin(ty) > 0;
+        // (Well round to one side, it's that side: the same rule the guard uses.)
+        double fl = Math.max(1e-3, Math.hypot(from.x, from.z)), sideOnR = (from.x * -Math.cos(ty) + from.z * -Math.sin(ty)) / fl;
+        boolean fromRight = Math.abs(sideOnR) > 0.5 || strikeRight == null ? sideOnR > 0 : !strikeRight;
         // How charged a heavy was (0 barely, 1 half, 2 well): the impact frame it gets.
         int tier = !m.heavy() ? 0 : power < 0.4f ? 0 : power < 0.8f ? 1 : 2;
         int react = part.ordinal() | m.path().ordinal() << 2 | (fromRight ? 1 << 7 : 0) | (m.heavy() ? 1 << 8 : 0) | tier << 9;

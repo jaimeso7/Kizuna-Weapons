@@ -97,6 +97,36 @@ public final class Fight {
     private static final Map<Integer, Integer> SPIN = new HashMap<>();
     /** Where a spin started from (degrees), so it turns smoothly all the way round. */
     private static final Map<Integer, Float> SPIN_FROM = new HashMap<>();
+    /** A spinning kick's turn at contact (degrees, mod 360; NaN: lands at the end of the turn). */
+    private static final Map<Integer, Float> SPIN_AT = new HashMap<>();
+
+    /** Which way a spinning strike turns: its side leading, except the ones that wind the other way. */
+    static int spinDir(Move m, boolean right) {
+        int d = right ? 1 : -1;
+        if (m.id().endsWith("butterfly_knee") || m.id().endsWith("kick_540")) d = -d;
+        return d;
+    }
+
+    /**
+     * Where a spinning kick's leg goes out, in the body's own frame (model space: y down, -z ahead), or
+     * null for a spin that lands facing (a knee, a backfist): a back kick straight out behind, a hook
+     * or spinning roundhouse out wide on its own side.
+     */
+    static Vector3f spinReach(Move m, boolean right) {
+        float hx = right ? -1.9f : 1.9f, out_ = right ? -1 : 1;
+        return switch (m.path()) {
+            case BACK_KICK -> new Vector3f(hx, 12.5f, 11.8f);
+            case ROUNDHOUSE -> new Vector3f(hx + out_ * 11.2f, 10.5f, -1.5f);
+            default -> null;
+        };
+    }
+
+    /** The body's turn at which a spinning kick's leg points straight at them (see spinReach). */
+    static float spinContact(Move m, boolean right) {
+        Vector3f e = spinReach(m, right);
+        if (e == null) return Float.NaN;
+        return (float) Math.toDegrees(Math.atan2(e.x, -e.z));
+    }
 
     public static boolean guarding() {
         return guard || charging;
@@ -718,7 +748,7 @@ public final class Fight {
         if (guard != sentGuard || gs != guardSide) {
             sentGuard = guard;
             guardSide = gs;
-            send(KataNet.GUARD, guard ? 1 | gs << 1 : 0, 0);
+            send(KataNet.GUARD, guard ? 1 | gs << 1 | (Math.abs(sideIn) > 0.3f ? 8 : 0) : 0, 0);
         }
         if (jolt > 0) jolt = Math.max(0, jolt - 0.05f);
         // A light landing on you doesn't stop a heavy you've started (you tank it); a heavy does (the
@@ -1018,7 +1048,8 @@ public final class Fight {
         boolean right = Fighting.rightLimb(m, stance, 0);
         // A spinning strike turns you as you throw it, its side leading the turn.
         if (m.turns()) {
-            SPIN.put(p.getId(), right ? 1 : -1);
+            SPIN.put(p.getId(), spinDir(m, right));
+            SPIN_AT.put(p.getId(), spinContact(m, right));
             stanceTo(Fighting.end(m, stance));
         }
         // Anyone it's aimed at sees it coming.
@@ -1864,7 +1895,10 @@ public final class Fight {
                     if (kind == KataNet.WINDUP || !showing) {
                         int st = STANCES.getOrDefault(entity, Fighting.TR);
                         MOVES.put(entity, new Act(m, st, ((a >> 9) & 0x7F) / 100f, clock()));
-                        if (m.turns()) SPIN.put(entity, (a & 1 << 8) != 0 ? 1 : -1);
+                        if (m.turns()) {
+                            SPIN.put(entity, spinDir(m, (a & 1 << 8) != 0));
+                            SPIN_AT.put(entity, spinContact(m, (a & 1 << 8) != 0));
+                        }
                     }
                     CHARGES.remove(entity);
                 }
@@ -1988,6 +2022,27 @@ public final class Fight {
                 m = a != null ? a.move : null;
                 s = a != null ? secs(a.start) : 0;
             }
+            Float at = SPIN_AT.get(p.getId());
+            if (m != null && at != null && !Float.isNaN(at)) {
+                // A spinning kick: the body turns until the leg's line is on them as it lands (the kick
+                // goes out of the turn, not after it), then carries on round while the leg comes back.
+                float ac = from + spin * 90;
+                ac = ac + spin * MathHelper.floorMod(spin * (at - ac), 360f); // the next time round it's on them, at least a quarter turn in
+                while (spin > 0 && to < ac + 25) to += 360;
+                while (spin < 0 && to > ac - 25) to -= 360;
+                float cT = Math.max(0.05f, m.contact()), T = Math.max(cT + 0.1f, m.length() * 0.8f);
+                if (s <= cT) {
+                    float x = MathHelper.clamp(s / cT, 0, 1);
+                    c = from + (ac - from) * x * x; // winding up into it, fastest as it lands
+                } else {
+                    float y = MathHelper.clamp((s - cT) / (T - cT), 0, 1);
+                    // On through, easing out; as fast at the start as it came in (no hitch at contact).
+                    float n = Math.abs(to - ac) < 1 ? 1 : MathHelper.clamp(2 * (ac - from) / cT * (T - cT) / (to - ac), 1, 3);
+                    c = ac + (to - ac) * (1 - (float) Math.pow(1 - y, n));
+                }
+                TURN.put(p.getId(), c);
+                return c;
+            }
             float prog = m == null ? 1 : MathHelper.clamp(s / m.contact(), 0, 1);
             float e = prog < 0.5f ? 4 * prog * prog * prog : 1 - (float) Math.pow(-2 * prog + 2, 3) / 2;
             c = from + (to - from) * e;
@@ -1996,6 +2051,7 @@ public final class Fight {
         } else {
             SPIN.remove(p.getId());
             SPIN_FROM.remove(p.getId());
+            SPIN_AT.remove(p.getId());
             c = want + MathHelper.wrapDegrees(c - want); // done spinning: the same turn, without the extra lap
         }
         float k = 1 - (float) Math.exp(-dt * (busy ? 18 : 9));
@@ -2450,18 +2506,27 @@ public final class Fight {
             // The foot goes out to the leg's full length along the line to where it's aimed: at contact the
             // leg is straight (a kick that lands bent-kneed has no snap).
             Vector3f toAim = new Vector3f(aim).sub(hip);
-            Vector3f target = toAim.lengthSquared() < 1e-4f ? clampReach(hip, aim, 11.6f) : new Vector3f(hip).add(toAim.normalize().mul(11.4f));
+            // (11.9 of a 12-pixel leg: straight, with only a hint of give at the knee.)
+            Vector3f target = toAim.lengthSquared() < 1e-4f ? clampReach(hip, aim, 11.9f) : new Vector3f(hip).add(toAim.normalize().mul(11.9f));
             Vector3f foot;
-            if (m.turns()) {
-                // A spinning kick: the leg chambers and goes out wide on its own side, held there in the
-                // body's frame so it turns with the spin, and only at the very end sweeps onto the target.
+            if (m.turns() && spinReach(m, right) != null) {
+                // A spinning kick: the leg chambers through the turn and goes out along its own line in the
+                // body's frame (straight back for a back kick, wide on its side for a hook), reaching full
+                // length just as the turn brings that line onto them (see bodyTurn), then folds back in
+                // the same way as the turn carries on. Never swept across at the end.
+                Matrix4f body = Ragdoll.rootFrame(out);
+                Vector3f reach = spinReach(m, right);
+                boolean back = m.path() == Path.BACK_KICK;
+                Vector3f restB = body.transformPosition(new Vector3f(rest));
+                Vector3f chamberB = body.transformPosition(back ? new Vector3f(hip.x, 16, -4) : new Vector3f(hip.x + out_ * 3, 15, -3));
+                Vector3f outB = body.transformPosition(new Vector3f(reach));
+                if (kk < 0.45f) foot = restB.lerp(chamberB, ease(kk / 0.45f));
+                else foot = chamberB.lerp(outB, ease((kk - 0.45f) / 0.55f));
+            } else if (m.turns()) {
                 Matrix4f body = Ragdoll.rootFrame(out);
                 Vector3f restB = body.transformPosition(new Vector3f(rest));
                 Vector3f chamberB = body.transformPosition(new Vector3f(hip.x + out_ * 3, 16, -2));
-                Vector3f wide = body.transformPosition(new Vector3f(hip.x + out_ * 10.5f, 10, -2));
-                if (kk < 0.3f) foot = restB.lerp(chamberB, ease(kk / 0.3f));
-                else if (kk < 0.85f) foot = chamberB.lerp(wide, ease((kk - 0.3f) / 0.4f));
-                else foot = wide.lerp(target, ease((kk - 0.85f) / 0.15f));
+                foot = kk < 0.4f ? restB.lerp(chamberB, ease(kk / 0.4f)) : chamberB.lerp(target, ease((kk - 0.4f) / 0.6f));
             } else if (wind_ && m.path() == Path.ROUNDHOUSE) {
                 // The crescent: the leg swings up wide on its own side, across the front through them in
                 // an arc, and on past to the inside.
@@ -2485,8 +2550,10 @@ public final class Fight {
                 foot = new Vector3f(chamber).lerp(target, x);
                 if (m.path() == Path.ROUNDHOUSE) foot.add(out_ * 6 * MathHelper.sin(MathHelper.PI * x), -1.5f * MathHelper.sin(MathHelper.PI * x), 0);
             }
-            Vector3f pole = switch (m.path()) {
-                case ROUNDHOUSE, SIDE_KICK -> new Vector3f(out_, -0.2f, -0.4f); // knee turned out to the side
+            Vector3f pole = m.turns() && m.path() == Path.BACK_KICK ? new Vector3f(0, 1, 0.3f) // spinning back kick: knee down, heel driving back
+                : switch (m.path()) {
+                case ROUNDHOUSE -> new Vector3f(out_, -0.2f, -0.4f); // knee turned out to the side
+                case SIDE_KICK -> new Vector3f(out_ * 0.25f, -0.45f, -1); // knee the way the chest faces (never in across the body)
                 case BACK_KICK -> new Vector3f(0, 0, 1);                       // knee behind
                 default -> new Vector3f(out_ * 0.15f, 0, -1);                  // knee forward
             };
