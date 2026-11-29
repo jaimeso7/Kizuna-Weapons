@@ -5,8 +5,18 @@ file = "config/modmenu.json"
 hash = "5207f1b2c56f66bd1b637485347d47b17e829576c9a216e47198360c3e124ca0"
 
 [[files]]
+file = "mods/3dskinlayers.pw.toml"
+hash = "9ccdc690578acc28981b387477cd5455796e6159b31ce7b431507bb4b8ed21dd"
+metafile = true
+
+[[files]]
 file = "mods/c2me.pw.toml"
 hash = "2d33683f583dcd7ee9798a9dab5b6f46cdd94d6ac8660929718680e78bbbee2f"
+metafile = true
+
+[[files]]
+file = "mods/concentration.pw.toml"
+hash = "e7ce849df5c3df379a6ed892fb0a8e481f0d4d28d8309a94f31820f4de8a6407"
 metafile = true
 
 [[files]]
@@ -31,12 +41,12 @@ metafile = true
 
 [[files]]
 file = "mods/kata-core.pw.toml"
-hash = "57fc0b972e08aed1861533f6f93e6faf0b8c5ffcd6584abb6dcf271aa99dea5f"
+hash = "b8c92903853c996974033b7b253c2bb6f0a8f6e58623a3ac3155664237a30ba3"
 metafile = true
 
 [[files]]
 file = "mods/kata.pw.toml"
-hash = "c310c22e88fb484b5c66d1a19c38f19dff9d31d5fb252913f2819f8443c330ab"
+hash = "56be729db7b02f9fb9d1a106b9d6af4f034fed6547bd53fd686f6b8063ca8fdd"
 metafile = true
 
 [[files]]
