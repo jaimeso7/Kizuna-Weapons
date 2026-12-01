@@ -270,6 +270,7 @@ public final class Animator {
         // A strike lands on top of the springs: the body drives it, the fist travels its path.
         Fight.apply(p, td, out);
         Fight.react(p, out); // a hit landing: the body reacts to where and how it was struck
+        Contact.apply(p, td, out); // a block: the blocking limb onto the strike, where it really is
         Grip.pose(p, out); // a grapple over everything
         Bow.pose(p, out);
         // Last: nothing jumps from one frame to the next (not for a frame export, whose frames are posed
@@ -278,6 +279,7 @@ public final class Animator {
         // it keeps its own track, so neither drags the other.)
         boolean preview = Fight.previewing && p == MinecraftClient.getInstance().player;
         if (Fight.previewFixed < 0) Fluid.settle(preview ? ~p.getId() : p.getId(), out);
+        if (!preview) Contact.record(p, out, td); // where its limbs are, for anything that has to meet them
         if (!(Fight.previewing && p == MinecraftClient.getInstance().player)) Afterimages.record(p, out, td);
         s.out = out;
         return out;

@@ -370,6 +370,8 @@ public final class Fighting {
     public static final int DODGE_IFRAMES = 5;
     /** The limb of the strike being dealt (true right, null unknown): it comes in on the other side of them. */
     private static Boolean strikeRight;
+    /** The side of the victim the striker's screen saw its limb come in on (1 their right, -1 left, 0 not said). */
+    private static int strikeSide;
     /** While a strike is being dealt: it breaks guard; what it is (for the defender's parry). */
     private static boolean breaking, chip;
     private static Move striking;
@@ -440,7 +442,9 @@ public final class Fighting {
             // comes in on their left; otherwise judged by where the attacker stands.
             // (Someone well round to one side, it's that side whatever they threw it with.)
             double sideOn = (to.x * rx + to.z * rz) / len;
-            int side = Math.abs(sideOn) > 0.5 || strikeRight == null ? (sideOn >= 0 ? 1 : -1) : strikeRight ? -1 : 1;
+            // Where the limb really came in, as the striker's screen drew it touching them, decides it;
+            // without that, from well round a side it's that side, else the limb's side.
+            int side = strikeSide != 0 ? strikeSide : Math.abs(sideOn) > 0.5 || strikeRight == null ? (sideOn >= 0 ? 1 : -1) : strikeRight ? -1 : 1;
             // The parry: the guard raised right as it arrives, towards the side it comes from. Towards
             // the wrong side, the guard is out of place and the hit lands clean.
             boolean window = guardAge(victim) <= PERFECT;
@@ -494,7 +498,7 @@ public final class Fighting {
             tell(victim, KataNet.GUARD_HIT, side);
             // Everyone sees the block, and with what it was met (a punch pushed aside, a kick caught...): the side,
             // and the strike's path.
-            relayAround(victim, KataNet.BLOCKED, (side > 0 ? 1 : 0) | (striking != null ? (striking.path().ordinal() + 1) << 1 : 0));
+            relayAround(victim, KataNet.BLOCKED, (side > 0 ? 1 : 0) | (striking != null ? (striking.path().ordinal() + 1) << 1 : 0) | by.getId() << 6);
             if (victim instanceof Dummy d) d.blocked(side);
             shove(victim, new Vec3d(-to.x / len, 0, -to.z / len), 0.1 + amount * 0.012); // the guard gives ground
             refusal = 10;
@@ -1050,6 +1054,8 @@ public final class Fighting {
         // Anywhere a limb really reached them counts (behind too): the touch was judged on the striker's side.
         Part part = Part.values()[Math.min(3, (packed >> 16) & 0x3)];
         strikeRight = (packed & 1 << 8) != 0;
+        int geo = (packed >> 18) & 3;
+        strikeSide = geo == 2 ? 1 : geo == 1 ? -1 : 0;
         try {
             boolean landed = land(p, t, m, power, part, look, p.getDamageSources().playerAttack(p));
             int code = dealt ? (invulnerableNote ? 14 : 0) : t instanceof ServerPlayerEntity vp && vp.isCreative() ? 9 : refusal != 0 ? refusal : landed ? 13 : 8;
@@ -1057,6 +1063,7 @@ public final class Fighting {
 
         } finally {
             strikeRight = null;
+            strikeSide = 0;
         }
     }
 
@@ -1160,7 +1167,7 @@ public final class Fighting {
         // from where the striker happened to stand (a straight jab from dead ahead could read either way).
         // (Well round to one side, it's that side: the same rule the guard uses.)
         double fl = Math.max(1e-3, Math.hypot(from.x, from.z)), sideOnR = (from.x * -Math.cos(ty) + from.z * -Math.sin(ty)) / fl;
-        boolean fromRight = Math.abs(sideOnR) > 0.5 || strikeRight == null ? sideOnR > 0 : !strikeRight;
+        boolean fromRight = strikeSide != 0 ? strikeSide > 0 : Math.abs(sideOnR) > 0.5 || strikeRight == null ? sideOnR > 0 : !strikeRight;
         // How charged a heavy was (0 barely, 1 half, 2 well): the impact frame it gets.
         int tier = !m.heavy() ? 0 : power < 0.4f ? 0 : power < 0.8f ? 1 : 2;
         int react = part.ordinal() | m.path().ordinal() << 2 | (fromRight ? 1 << 7 : 0) | (m.heavy() ? 1 << 8 : 0) | tier << 9;

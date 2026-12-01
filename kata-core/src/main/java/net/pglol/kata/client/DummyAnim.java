@@ -157,9 +157,11 @@ public final class DummyAnim {
         }
         s.prev = out.copy();
         Fight.react(d, out); // a hit landing on it
+        Contact.apply(d, td, out); // a block: met where the strike really is
         Grip.pose(d, out); // caught in a hold
         Bow.pose(d, out);
         Fluid.settle(d.getId(), out); // last: nothing jumps from one frame to the next
+        Contact.record(d, out, td);
         Afterimages.record(d, out, td);
         s.shown = out;
         return out;
@@ -244,6 +246,7 @@ public final class DummyAnim {
         } else if (u < c + 0.05f) k = 1;
         else k = 1 - MathHelper.clamp((u - c - 0.05f) / Math.max(0.05f, end - c - 0.05f), 0, 1);
         k = k * k * (3 - 2 * k);
+        k = Contact.stopK(d.getId(), k); // blocked: stopped where it met the block, then drawn back
         boolean right = Fighting.rightLimb(m, Fighting.TR, hit);
         float out_ = right ? -1 : 1, sign = right ? -1 : 1;
         // The striking limb glows as it comes (the same as a player's).

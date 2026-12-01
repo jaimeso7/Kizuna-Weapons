@@ -862,6 +862,9 @@ public final class Fight {
                     int hit = early >= 0 ? early : drawn ? lineStruck(mc, p) : struck(mc, p);
                     boolean right = Fighting.rightLimb(cur, curStance, nextHit);
                     int packed = Fighting.id(cur) | (right ? 1 << 8 : 0) | (Math.round(curPower * 100) << 9) | (lastPart.ordinal() << 16);
+                    // Which side of them the limb as drawn actually came in on (the server blocks by that).
+                    if (hit >= 0 && limbNow != null && mc.world.getEntityById(hit) instanceof LivingEntity hv)
+                        packed |= (Contact.sideOf(hv, limbNow) > 0 ? 2 : 1) << 18;
                     send(KataNet.STRIKE, packed, hit);
                     if (hit >= 0) {
                         lastStruck = hit;
@@ -1781,7 +1784,12 @@ public final class Fight {
             return;
         }
         if (kind == KataNet.BLOCKED) {
-            BLOCKS.put(entity, new React(a, clock()));
+            BLOCKS.put(entity, new React(a & 0x3F, clock()));
+            // The two limbs meet (see Contact): the block onto the strike, the strike stopped on it, both
+            // bodies held a beat on the impact.
+            Contact.blocked(entity, a);
+            freeze(entity, 0.06f);
+            if ((a >>> 6) > 0) freeze(a >>> 6, 0.07f);
             if (BLOCKS.size() > 256) BLOCKS.clear();
             return;
         }
@@ -2229,7 +2237,7 @@ public final class Fight {
         float u = s - hit * m.interval();
         float end = hit < m.hits() - 1 ? m.interval() : m.length() - hit * m.interval();
         float c = m.contact(), hold = (m.heavy() ? 0.07f : 0.04f) + (m.leg() ? 0.03f : 0); // a kick holds its full extension a beat longer
-        float k = strikeK(m, u, c, end, hold, hit, wind);
+        float k = Contact.stopK(p.getId(), strikeK(m, u, c, end, hold, hit, wind)); // blocked: stopped where it met the block
         // Part by part: the hips lead, the chest follows a beat later, the arm last (the fist arrives
         // after the body has already turned into it), and they settle back in the same order.
         float kHips = strikeK(m, u + 0.24f * c, c, end, hold, hit, wind), kChest = strikeK(m, u + 0.12f * c, c, end, hold, hit, wind);
