@@ -75,7 +75,7 @@ public final class Fluid {
     // ---- the last pass: inertial blending ----
 
     private static final Bone[] LIMBS = {Bone.RIGHT_ARM, Bone.LEFT_ARM, Bone.RIGHT_FOREARM, Bone.LEFT_FOREARM,
-        Bone.RIGHT_LEG, Bone.LEFT_LEG, Bone.RIGHT_SHIN, Bone.LEFT_SHIN, Bone.CHEST}; // not the head: it follows the view exactly
+        Bone.RIGHT_LEG, Bone.LEFT_LEG, Bone.RIGHT_SHIN, Bone.LEFT_SHIN, Bone.CHEST, Bone.ROOT}; // not the head: it follows the view exactly
 
     /**
      * How quickly a join settles (seconds to half way). Short enough that nothing reads as late, long
@@ -83,7 +83,7 @@ public final class Fluid {
      */
     private static final float HALF_LIFE = 0.085f;
     /** A frame-to-frame turn bigger than this (degrees) is a join, not motion (strikes move far less a frame). */
-    private static final float JUMP = 16, JUMP_HINGE = 22, JUMP_MOVE = 1.6f;
+    private static final float JUMP = 16, JUMP_HINGE = 22, JUMP_MOVE = 1.6f, JUMP_ROOT = 30; // (the body spins fast in a spinning kick: a bigger turn a frame is still motion)
 
     private static final class Last {
         final Quaternionf[] target = new Quaternionf[LIMBS.length], shown = new Quaternionf[LIMBS.length];
@@ -151,7 +151,7 @@ public final class Fluid {
             } else {
                 Quaternionf was = l.target[i];
                 float jump = (float) Math.toDegrees(2 * Math.acos(MathHelper.clamp(Math.abs(was.dot(q)), 0, 1)));
-                if (jump > JUMP) {
+                if (jump > (b == Bone.ROOT ? JUMP_ROOT : JUMP)) {
                     // A join: the offset that keeps the body where it was drawn, to be worked off from here.
                     Quaternionf o = new Quaternionf(l.shown[i]).mul(new Quaternionf(q).conjugate());
                     if (o.w < 0) o.mul(-1);

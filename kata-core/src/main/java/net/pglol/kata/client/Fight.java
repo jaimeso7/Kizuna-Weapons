@@ -1110,7 +1110,9 @@ public final class Fight {
                 Vec3d dir = dist > 1e-3 ? in.multiply(1 / dist) : f;
                 double drift = tg != null ? MathHelper.clamp((dist - 1.0) * 0.35, 0, 0.45) : 0.06;
                 double up = tg != null ? MathHelper.clamp((tg.getY() - p.getY()) * 0.25 + 0.06, -0.1, 0.3) : Math.max(v.y, 0.1);
-                p.setVelocity(v.x * 0.3 + dir.x * drift, up, v.z * 0.3 + dir.z * drift);
+                // Drawn in to them over a few ticks, not yanked: the body's own momentum blends into the pull.
+                airPull = new Vec3d(v.x * 0.3 + dir.x * drift, up, v.z * 0.3 + dir.z * drift);
+                airPullTicks = 5;
             }
         } else if (p.isOnGround()) {
             startLunge(p, m);
@@ -1210,7 +1212,20 @@ public final class Fight {
         return best;
     }
 
+    /** An air strike's pull towards who it's at: where the velocity's going, and for how many more ticks. */
+    private static Vec3d airPull = Vec3d.ZERO;
+    private static int airPullTicks;
+
     private static void lungeTick(ClientPlayerEntity p) {
+        if (airPullTicks > 0) {
+            airPullTicks--;
+            if (p.isOnGround() || cur == null || cur.from() != Fighting.From.AIR) airPullTicks = 0;
+            else {
+                Vec3d v = p.getVelocity();
+                double k = airPullTicks >= 4 ? 0.45 : 0.3;
+                p.setVelocity(v.lerp(airPull, k));
+            }
+        }
         // A flying kick: up off the floor, then it hangs at the top (nearly weightless) through the kick.
         if (hopping) {
             if (cur == null || p.isOnGround() && !floatJustStarted(p)) hopping = false;
@@ -1994,6 +2009,21 @@ public final class Fight {
             || othersStaggered(p) || (PARRIES.containsKey(p.getId()) && secs(PARRIES.get(p.getId()).at) < 0.5f);
     }
 
+    /** Which limb leaves a trail this frame (joint, heavy), by body: laid down from the pose as it's finally drawn. */
+    private static final Map<Integer, int[]> TRAIL = new HashMap<>();
+
+    private static void trail(int id, int joint, boolean heavy) {
+        TRAIL.put(id, new int[] {joint, heavy ? 1 : 0});
+    }
+
+    /** The trail's point, from the pose as it's drawn (after everything, joins smoothed). */
+    static void drawTrail(LivingEntity e, Pose out, float td) {
+        int[] t = TRAIL.remove(e.getId());
+        if (t == null) return;
+        Vector3f[] jj = Ragdoll.joints(out);
+        Trails.add(e.getId(), Ragdoll.toWorld(jj[t[0]], e.getLerpedPos(td), MathHelper.lerpAngleDegrees(td, e.prevBodyYaw, e.bodyYaw)), t[1] == 1);
+    }
+
     /** The strike someone's throwing right now, as drawn on this screen, or null. */
     public static Move strikeOf(LivingEntity e) {
         if (e instanceof net.pglol.kata.Dummy d) {
@@ -2460,7 +2490,7 @@ public final class Fight {
             toward(out, leg, Math.max(Math.min(1, -k / 0.4f), Math.min(1, kk2 * 3)), -165 * up - 10 * (1 - up), 0, 0);
             toward(out, shin, 1, 4, 0, 0);
         }
-        if (m.from() == Fighting.From.AIR || m.heavy() || wind_) Trails.add(p.getId(), Ragdoll.toWorld(Ragdoll.joints(out)[right ? Ragdoll.RH : Ragdoll.LH], pos, bodyYaw), m.heavy());
+        if (m.from() == Fighting.From.AIR || m.heavy() || wind_) trail(p.getId(), right ? Ragdoll.RH : Ragdoll.LH, m.heavy());
         if (mine(p) && cur != null) {
             limbPrev = limbNow;
             Vector3f[] jt = Ragdoll.joints(out);
@@ -2634,7 +2664,7 @@ public final class Fight {
         if (Fighting.flip(m) != 0 && moveWind <= 0) flyFlip(out, m, moveS, right);
         if (m.from() == Fighting.From.AIR || m.heavy() || wind_) {
             Vector3f[] jj = Ragdoll.joints(out);
-            Trails.add(p.getId(), Ragdoll.toWorld(m.path() == Path.KNEE ? jj[right ? Ragdoll.RK : Ragdoll.LK] : jj[right ? Ragdoll.RF : Ragdoll.LF], pos, bodyYaw), m.heavy());
+            trail(p.getId(), m.path() == Path.KNEE ? (right ? Ragdoll.RK : Ragdoll.LK) : (right ? Ragdoll.RF : Ragdoll.LF), m.heavy());
         }
         if (mine(p) && cur != null) {
             limbPrev = limbNow;
@@ -3234,9 +3264,11 @@ public final class Fight {
             out.set(Bone.ROOT, (float) Math.toDegrees(eul.x), (float) Math.toDegrees(eul.y), (float) Math.toDegrees(eul.z));
             return;
         }
-        float dur = DODGE_RECOVER + 0.05f;
+        // What's seen outlasts what's played (the recovery's short): eased into over 90 ms, held a beat,
+        // and eased back out over a third of a second, so a slip reads as a body moving, not a pop.
+        float dur = 0.46f;
         if (s > dur) return;
-        float w = s < 0.05f ? s / 0.05f : 1 - ease((s - 0.05f) / (dur - 0.05f));
+        float w = s < 0.09f ? ease(s / 0.09f) : s < 0.14f ? 1 : 1 - ease((s - 0.14f) / (dur - 0.14f));
         float knees = 1;
         switch (d.packed) {
             case 1 -> { // duck: down and folded under it

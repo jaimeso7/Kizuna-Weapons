@@ -283,6 +283,7 @@ public final class Animator {
         boolean preview = Fight.previewing && p == MinecraftClient.getInstance().player;
         if (Fight.previewFixed < 0) Fluid.settle(preview ? ~p.getId() : p.getId(), out);
         if (!preview) Contact.record(p, out, td); // where its limbs are, for anything that has to meet them
+        if (!preview) Fight.drawTrail(p, out, td);
         if (!(Fight.previewing && p == MinecraftClient.getInstance().player)) Afterimages.record(p, out, td);
         s.out = out;
         return out;

@@ -807,7 +807,8 @@ public final class Rigging {
     private static final Map<Integer, Float> STILL = new HashMap<>(), MOVE_W = new HashMap<>(), ONE = new HashMap<>(), FACE_YAW = new HashMap<>();
     private static final Map<Integer, Double> DIST = new HashMap<>(), MOVE_DIR = new HashMap<>(), ALONG_V = new HashMap<>(), ROPE_SP = new HashMap<>(), PHASE = new HashMap<>();
     private static final Map<Integer, Vec3d> LAST_P = new HashMap<>();
-    private static final Map<Integer, Long> MOUNT_N = new HashMap<>();
+    private static final Map<Integer, Long> MOUNT_N = new HashMap<>(), CLIMB_N = new HashMap<>();
+    private static final Map<Integer, Float> CLIMB_FACE = new HashMap<>();
     private static final Map<Integer, Long> LAST_N = new HashMap<>();
 
     private static float smooth01(float x) {
@@ -921,6 +922,10 @@ public final class Rigging {
             PHASE.remove(p.getId());
         }
         if (m != Mode.MOUNT) MOUNT_N.remove(p.getId());
+        if (m != Mode.CLIMB) {
+            CLIMB_FACE.remove(p.getId());
+            CLIMB_N.remove(p.getId());
+        }
         if (m != Mode.HANG && m != Mode.ROPE && m != Mode.MOUNT && FACE.remove(p.getId()) != null) {
             ONE.remove(p.getId());
             FACE_YAW.remove(p.getId());
@@ -944,7 +949,14 @@ public final class Rigging {
                 Vec3d out_ = local ? prevSide.lerp(side, td) : new Vec3d(pos.x - c.x, 0, pos.z - c.z);
                 if (out_.lengthSquared() < 1e-4) return;
                 out_ = out_.normalize();
-                float face = (float) Math.toDegrees(Math.atan2(out_.x, -out_.z));
+                // Turned to face it from however the body came at it (eased, never snapped round).
+                float faceWant = (float) Math.toDegrees(Math.atan2(out_.x, -out_.z));
+                long nowC = System.nanoTime();
+                Long lastC = CLIMB_N.put(p.getId(), nowC);
+                float dtC = lastC == null ? 0 : MathHelper.clamp((nowC - lastC) / 1e9f, 0, 0.1f);
+                float face = CLIMB_FACE.getOrDefault(p.getId(), bodyYaw);
+                face += MathHelper.wrapDegrees(faceWant - face) * Math.min(1, dtC * 12);
+                CLIMB_FACE.put(p.getId(), face);
                 out.set(Bone.ROOT, -4, MathHelper.wrapDegrees(face - bodyYaw), 0);
                 out.set(Bone.CHEST, 10, 0, 0).set(Bone.HEAD, -20, 0, 0);
                 Vec3d right = new Vec3d(out_.z, 0, -out_.x); // your right, facing it
@@ -1020,8 +1032,9 @@ public final class Rigging {
                 FACE.put(id, faceSign);
                 // Turning round to face the other way: the body turns on its hands, not a snap.
                 float targetFace = (float) Math.toDegrees(Math.atan2(-n.x * faceSign, n.z * faceSign));
-                float face = FACE_YAW.getOrDefault(id, targetFace);
-                face += MathHelper.wrapDegrees(targetFace - face) * Math.min(1, dt * 6);
+                // From the way the body was facing as it came on (never snapped round to it).
+                float face = FACE_YAW.getOrDefault(id, bodyYaw);
+                face += MathHelper.wrapDegrees(targetFace - face) * Math.min(1, dt * 7);
                 FACE_YAW.put(id, face);
                 Vec3d facing = Vec3d.fromPolar(0, face), rightV = new Vec3d(-facing.z, 0, facing.x);
                 // The swing's angle from where they are under it (forward is the way they face), smoothed.
