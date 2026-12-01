@@ -11,7 +11,7 @@ public final class BoutNet {
     private BoutNet() {}
 
     /** The kinds of bout. */
-    public static final int OFFICIAL = 0, KNOCKOUT = 1, KOTH = 2;
+    public static final int OFFICIAL = 0, KNOCKOUT = 1, KOTH = 2, SUDDEN = 3, TAKEDOWN = 4, GAUNTLET = 5;
 
     /**
      * phase: 0 none, 1 waiting (waitSecs = seconds left, or 0 waiting on a challenger), 2 ready, 3 fight, 4 break,
@@ -22,7 +22,7 @@ public final class BoutNet {
      */
     public record Bout(int phase, String aka, String ao, int akaScore, int aoScore, int akaFouls, int aoFouls, int left, int you,
                        int seq, String kanji, String romaji, String sub, int side, boolean minor, int waitSecs,
-                       int mode, int akaHp, int aoHp, String line) implements CustomPayload {
+                       int mode, int akaHp, int aoHp, String line, int akaRounds, int aoRounds, int bestOf) implements CustomPayload {
         public static final Id<Bout> ID = new Id<>(Identifier.of(KataMod.ID, "bout"));
         public static final PacketCodec<RegistryByteBuf, Bout> CODEC = PacketCodec.of((v, b) -> {
             b.writeVarInt(v.phase);
@@ -45,9 +45,12 @@ public final class BoutNet {
             b.writeVarInt(v.akaHp);
             b.writeVarInt(v.aoHp);
             b.writeString(v.line);
+            b.writeVarInt(v.akaRounds);
+            b.writeVarInt(v.aoRounds);
+            b.writeVarInt(v.bestOf);
         }, b -> new Bout(b.readVarInt(), b.readString(), b.readString(), b.readVarInt(), b.readVarInt(), b.readVarInt(), b.readVarInt(),
             b.readVarInt(), b.readVarInt(), b.readVarInt(), b.readString(), b.readString(), b.readString(), b.readVarInt(), b.readBoolean(), b.readVarInt(),
-            b.readVarInt(), b.readVarInt(), b.readVarInt(), b.readString()));
+            b.readVarInt(), b.readVarInt(), b.readVarInt(), b.readString(), b.readVarInt(), b.readVarInt(), b.readVarInt()));
 
         @Override
         public Id<? extends CustomPayload> getId() {
@@ -55,10 +58,13 @@ public final class BoutNet {
         }
     }
 
-    /** To the first one on the mat: choose the bout (open), or the choice is gone (closed). */
-    public record Setup(boolean open) implements CustomPayload {
+    /** To the first one on the mat: choose the bout (open), or the choice is gone (closed); botsOnly: a training area. */
+    public record Setup(boolean open, boolean botsOnly) implements CustomPayload {
         public static final Id<Setup> ID = new Id<>(Identifier.of(KataMod.ID, "bout_setup"));
-        public static final PacketCodec<RegistryByteBuf, Setup> CODEC = PacketCodec.of((v, b) -> b.writeBoolean(v.open), b -> new Setup(b.readBoolean()));
+        public static final PacketCodec<RegistryByteBuf, Setup> CODEC = PacketCodec.of((v, b) -> {
+            b.writeBoolean(v.open);
+            b.writeBoolean(v.botsOnly);
+        }, b -> new Setup(b.readBoolean(), b.readBoolean()));
 
         @Override
         public Id<? extends CustomPayload> getId() {
@@ -66,13 +72,30 @@ public final class BoutNet {
         }
     }
 
-    /** The choice: mode (or -1, stepping aside), and the opponent (0 people: a challenger, or others lining up; 1 bots). */
-    public record Choose(int mode, int bots) implements CustomPayload {
+    /**
+     * The choice: mode (or -1, stepping aside), the opponent (0 people: a challenger, or others lining up;
+     * 1 bots), best of (1, 3, 5), minutes (1-5), and the bots' level (0 shodan, 1 normal, 2 expert, 3 master).
+     */
+    public record Choose(int mode, int bots, int rounds, int minutes, int level) implements CustomPayload {
         public static final Id<Choose> ID = new Id<>(Identifier.of(KataMod.ID, "bout_choose"));
         public static final PacketCodec<RegistryByteBuf, Choose> CODEC = PacketCodec.of((v, b) -> {
             b.writeVarInt(v.mode);
             b.writeVarInt(v.bots);
-        }, b -> new Choose(b.readVarInt(), b.readVarInt()));
+            b.writeVarInt(v.rounds);
+            b.writeVarInt(v.minutes);
+            b.writeVarInt(v.level);
+        }, b -> new Choose(b.readVarInt(), b.readVarInt(), b.readVarInt(), b.readVarInt(), b.readVarInt()));
+
+        @Override
+        public Id<? extends CustomPayload> getId() {
+            return ID;
+        }
+    }
+
+    /** Lock on to this one (an entity id), or let go (-1): who you're facing in the bout. */
+    public record Focus(int entity) implements CustomPayload {
+        public static final Id<Focus> ID = new Id<>(Identifier.of(KataMod.ID, "bout_focus"));
+        public static final PacketCodec<RegistryByteBuf, Focus> CODEC = PacketCodec.of((v, b) -> b.writeVarInt(v.entity), b -> new Focus(b.readVarInt()));
 
         @Override
         public Id<? extends CustomPayload> getId() {
@@ -81,6 +104,7 @@ public final class BoutNet {
     }
 
     static void register() {
+        PayloadTypeRegistry.playS2C().register(Focus.ID, Focus.CODEC);
         PayloadTypeRegistry.playS2C().register(Bout.ID, Bout.CODEC);
         PayloadTypeRegistry.playS2C().register(Setup.ID, Setup.CODEC);
         PayloadTypeRegistry.playC2S().register(Choose.ID, Choose.CODEC);

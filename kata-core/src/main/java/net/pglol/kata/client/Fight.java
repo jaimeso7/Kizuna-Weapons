@@ -40,6 +40,11 @@ public final class Fight {
 
     // ---- your own state ----
     static int target = -1;
+
+    /** Locked on to this entity (or let go: -1), from outside (a bout says who you're facing). */
+    public static void lockOn(int id) {
+        target = id;
+    }
     static int stance = Fighting.TR;
     static boolean guard;
     /** Who your last strike touched, and when (an impact on them is yours). */
@@ -1013,6 +1018,9 @@ public final class Fight {
         chain++;
     }
 
+    /** When another heavy can go. */
+    private static long heavyReadyAt;
+
     /** When the running thrust can go again, and how fast you were running into it. */
     private static long thrustReadyAt;
     private static double runThrustSpeed;
@@ -1028,7 +1036,10 @@ public final class Fight {
             airLanded = false;
         }
         if (clock() < readyAt) return;
+        // A beat between heavies (the server keeps to it too): no chaining them to bury a guard.
+        if (m.heavy() && m.from() != Fighting.From.AIR && clock() < heavyReadyAt) return;
         if (net.pglol.kata.client.Move.winded()) return; // out of breath: nothing behind it
+        if (m.heavy() && m.from() != Fighting.From.AIR) heavyReadyAt = clock() + 1_250_000_000L;
         // Breath: a light costs a little, a heavy a good deal more (the harder it's charged, the more).
         float cost = m.heavy() ? 0.12f + 0.1f * Math.max(0.3f, power) : m.from() == Fighting.From.AIR ? 0.04f : 0.05f;
         net.pglol.kata.client.Move.stamina = Math.max(0, net.pglol.kata.client.Move.stamina - cost); net.pglol.kata.client.Move.exert();
@@ -1851,6 +1862,7 @@ public final class Fight {
                         case 11 -> "parried";
                         case 12 -> "evaded (they dodged it)";
                         case 13 -> "landed but did no damage (health " + (v / 10f) + ")";
+                        case 15 -> "refused: another heavy too soon after the last (" + v + " ticks)";
                         case 14 -> "landed (forced: Minecraft thought they couldn't be hurt right now; health " + (v / 10f) + ")";
                         default -> "code " + code;
                     });

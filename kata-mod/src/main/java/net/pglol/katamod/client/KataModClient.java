@@ -23,9 +23,11 @@ public final class KataModClient implements ClientModInitializer {
         net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.registerGlobalReceiver(net.pglol.katamod.BoutNet.Setup.ID, (payload, ctx) -> {
             var mc = ctx.client();
             if (payload.open()) {
-                if (mc.currentScreen == null) mc.setScreen(new BoutSetupScreen());
+                if (mc.currentScreen == null) mc.setScreen(new BoutSetupScreen(payload.botsOnly()));
             } else if (mc.currentScreen instanceof BoutSetupScreen s) s.dropped();
         });
+        // The bout says who you're facing: locked on to them (or let go).
+        net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.registerGlobalReceiver(net.pglol.katamod.BoutNet.Focus.ID, (payload, ctx) -> net.pglol.kata.client.Fight.lockOn(payload.entity()));
         // The shop seal in the meditation menu (this server's; Kata Core alone has none).
         MeditationScreen.addTab(new ShopTab());
         // Friends and party beside the System tab's buttons (the launcher's, mirrored).

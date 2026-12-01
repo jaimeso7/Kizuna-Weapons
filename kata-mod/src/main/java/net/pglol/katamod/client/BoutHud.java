@@ -80,7 +80,14 @@ public final class BoutHud {
     }
 
     private static String modeName(int m) {
-        return switch (m) { case BoutNet.KNOCKOUT -> "KENKA"; case BoutNet.KOTH -> "OYAMA NO TAISHO"; default -> "SHOBU SANBON"; };
+        return switch (m) {
+            case BoutNet.KNOCKOUT -> "KENKA";
+            case BoutNet.KOTH -> "OYAMA NO TAISHO";
+            case BoutNet.SUDDEN -> "IPPON SHOBU";
+            case BoutNet.TAKEDOWN -> "TAKEDOWN";
+            case BoutNet.GAUNTLET -> "GAUNTLET";
+            default -> "SHOBU SANBON";
+        };
     }
 
     /** King of the hill between rounds: the king, the line, and when the next one steps in. */
@@ -129,7 +136,15 @@ public final class BoutHud {
         Ui.text(c, tr, time, cx - tr.getWidth(time) * ts / 2, y + 12, ts, low && (System.currentTimeMillis() / 400) % 2 == 0 ? AKA : PAPER);
         plate(c, tr, cx - clockW / 2f - 2, y, plateW, ph, true, bout.aka(), bout.akaScore(), bout.akaFouls(), bout.you() == 1, akaFlash);
         plate(c, tr, cx + clockW / 2f + 2, y, plateW, ph, false, bout.ao(), bout.aoScore(), bout.aoFouls(), bout.you() == 2, aoFlash);
-        if (bout.mode() == BoutNet.KNOCKOUT) {
+        if (bout.bestOf() > 1) {
+            // The match: a pip for each round won, either side of the clock.
+            int need = bout.bestOf() / 2 + 1;
+            for (int i = 0; i < need; i++) {
+                diamond(c, cx - clockW / 2f - 8 - i * 7, y + ph + (bout.mode() == BoutNet.OFFICIAL || bout.mode() == BoutNet.SUDDEN ? 6 : 12), 2.5f, i < bout.akaRounds() ? GOLD : Ui.alpha(PAPER, 0.25f));
+                diamond(c, cx + clockW / 2f + 8 + i * 7, y + ph + (bout.mode() == BoutNet.OFFICIAL || bout.mode() == BoutNet.SUDDEN ? 6 : 12), 2.5f, i < bout.aoRounds() ? GOLD : Ui.alpha(PAPER, 0.25f));
+            }
+        }
+        if (bout.mode() == BoutNet.KNOCKOUT || bout.mode() == BoutNet.TAKEDOWN || bout.mode() == BoutNet.GAUNTLET) {
             // Health, both sides, draining in from the clock.
             hpBar(c, cx - clockW / 2f - 2, y + ph + 3, plateW, true, bout.akaHp());
             hpBar(c, cx + clockW / 2f + 2, y + ph + 3, plateW, false, bout.aoHp());

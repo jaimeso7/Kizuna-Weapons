@@ -110,6 +110,9 @@ public final class Grapple {
         if (busy(t) || p.squaredDistanceTo(t) > 2.0 * 2.0 || Meditation.untouchable(t)) return;
         if (t instanceof ServerPlayerEntity tp && (tp.isCreative() || tp.isSpectator())) return;
         if (t instanceof Dummy d && d.down() > 0) return;
+        // No grabbing again straight after a hold (either of them), nor someone just knocked down and
+        // getting up: a grab is an opening taken, not a lock kept on someone.
+        if (now < NO_GRAB.getOrDefault(p.getId(), 0) || now < NO_GRAB.getOrDefault(t.getId(), 0) || Fighting.justDowned(t, 60)) return;
         // A raised guard pushes a grab off: the reach is caught and shoved away, and you're left open.
         if (Fighting.guarding(t)) {
             Vec3d back = p.getPos().subtract(t.getPos()).multiply(1, 0, 1);
@@ -117,6 +120,7 @@ public final class Grapple {
             p.setVelocity(back.multiply(0.35).add(0, 0.05, 0));
             p.velocityModified = true;
             Fighting.stagger(p, 12);
+            NO_GRAB.put(p.getId(), now + 40); // pushed off: not straight back in
             sound(t, SoundEvents.ITEM_SHIELD_BLOCK, 1.3f);
             return;
         }
@@ -234,8 +238,17 @@ public final class Grapple {
         if (h != null) release(h, true);
     }
 
+    /** Not grabbing (or being grabbed) again before this server tick, by entity. */
+    private static final Map<Integer, Integer> NO_GRAB = new HashMap<>();
+
     static void release(Hold h, boolean quiet) {
         HOLDS.remove(h.by.getId());
+        if (h.by.getServer() != null) {
+            int now = h.by.getServer().getTicks();
+            NO_GRAB.put(h.by.getId(), now + 90);
+            NO_GRAB.put(h.held.getId(), now + 70); // the one let go gets to recover
+            if (NO_GRAB.size() > 512) NO_GRAB.clear();
+        }
         Fighting.relayAround(h.by, KataNet.HOLD, -1);
         if (h.held instanceof ServerPlayerEntity sp && ServerPlayNetworking.canSend(sp, KataNet.FightOf.ID))
             ServerPlayNetworking.send(sp, new KataNet.FightOf(h.by.getId(), KataNet.HOLD, -1));

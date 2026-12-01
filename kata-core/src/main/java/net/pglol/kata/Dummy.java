@@ -165,6 +165,12 @@ public class Dummy extends PathAwareEntity {
      */
     public boolean mortal = true;
     public boolean respawn = true;
+    /** How good it is: 0 shodan, 1 normal, 2 expert (the town's), 3 master. Reads, reactions, parries, counters. */
+    public int skill = 2;
+    /** When the one it's fighting last threw heavies at it (to read a string of them). */
+    private int heavySeenAt = -999, heavyRun;
+    /** Knocked flying again while already down: once per time it's down. */
+    private boolean relaunched;
 
     private static final java.util.List<Object[]> COMING_BACK = new java.util.ArrayList<>();
 
@@ -221,8 +227,10 @@ public class Dummy extends PathAwareEntity {
         if (source.isOf(DamageTypes.GENERIC_KILL) || source.isOf(DamageTypes.OUT_OF_WORLD)) return super.damage(source, amount);
         if (!getWorld().isClient && source.getAttacker() instanceof LivingEntity l && l != this) {
             provoke(l);
-            if (down() > 0) {
-                // Hit while it's down: knocked flying again, and it stays down longer.
+            if (down() > 0 && !relaunched) {
+                // Hit while it's down: knocked flying again, and it stays down longer (once: it isn't kept
+                // on the floor by being hit over and over).
+                relaunched = true;
                 Vec3d away = getPos().subtract(l.getPos()).multiply(1, 0, 1);
                 away = away.lengthSquared() < 1e-4 ? Vec3d.ZERO : away.normalize();
                 setVelocity(getVelocity().add(away.multiply(0.25 + amount * 0.05)).add(0, 0.2, 0));
@@ -315,6 +323,8 @@ public class Dummy extends PathAwareEntity {
     void blocked(int side) {
         react(side > 0 ? BLOCK_R : BLOCK_L);
         guardUntil = Math.max(guardUntil, age + 10);
+        // The better it is, the sooner it hits back off a block.
+        if (skill >= 2) cooldown = Math.min(cooldown, 4 - skill);
     }
 
     void parried(boolean kick) {
@@ -390,6 +400,7 @@ public class Dummy extends PathAwareEntity {
         if (getWorld().isClient) return;
         if (home == null) home = getBlockPos();
         if (down() > 0) dataTracker.set(DOWN, down() - 1);
+        else relaunched = false;
         // Never up again while still in the air: the body has to come down first.
         if (down() > 0 && down() < 24 && !grounded() && !isTouchingWater()) dataTracker.set(DOWN, 24);
         if (staggered() > 0) dataTracker.set(STAGGER, staggered() - 1);
@@ -487,7 +498,7 @@ public class Dummy extends PathAwareEntity {
         // Up in the air (knocked there): strikes from where it is. It never jumps after anyone (it steps,
         // dodges and grabs instead).
         if (!isOnGround()) return Intent.AERIAL;
-        if (d < 1.7 && cooldown <= 1 && random.nextFloat() < 0.12f && !Grapple.busy(foe) && !Fighting.guarding(foe) && foe.isOnGround())
+        if (d < 1.7 && cooldown <= 1 && random.nextFloat() < 0.05f + 0.035f * skill && !Grapple.busy(foe) && !Fighting.guarding(foe) && foe.isOnGround())
             return Intent.GRAB;
         if (age < retreatUntil && d < 2.6) return Intent.SPACE; // giving ground after its string
         if (d > 1.7) return d < 2.3 && cooldown <= 1 ? Intent.ATTACK : Intent.CLOSE;
@@ -595,18 +606,25 @@ public class Dummy extends PathAwareEntity {
      * line), or misread it and do nothing, like a person would. Reaction time 100 to 400 ms.
      */
     private void evadeOrGuard(LivingEntity by, Fighting.Move m, boolean rightLimb) {
+        // A string of heavies is read: the second and on are seen coming (and got out of the way of).
+        if (m.heavy()) {
+            heavyRun = age - heavySeenAt < 70 ? heavyRun + 1 : 1;
+            heavySeenAt = age;
+        }
+        boolean spam = m.heavy() && heavyRun >= 2;
         float roll = random.nextFloat();
-        if (roll > 0.8f) return; // didn't read it
+        if (!spam && roll > 0.72f + 0.07f * skill) return; // didn't read it
+        if (spam) roll *= 0.5f;
         // Kicks (flying ones most) are got out of the way of more often than blocked: a step back out of
         // their reach or aside, never a jump.
-        float dodge = m.leg() ? (Fighting.hop(m) > 0 ? 0.55f : 0.4f) : 0.28f;
+        float dodge = (m.leg() ? (Fighting.hop(m) > 0 ? 0.55f : 0.4f) : 0.28f) * (0.8f + 0.15f * skill) + (spam ? 0.25f : 0);
         if (roll < dodge && isOnGround() && down() <= 0) {
-            dodgeAt = age + 2 + random.nextInt(4);
+            dodgeAt = age + Math.max(1, 3 - skill) + random.nextInt(Math.max(1, 5 - skill));
             boolean straight = m.path() == Fighting.Path.STRAIGHT || m.path() == Fighting.Path.PALM || m.path() == Fighting.Path.FRONT_KICK || m.path() == Fighting.Path.SIDE_KICK;
             dodgeDir = straight && random.nextBoolean() ? (random.nextBoolean() ? 2 : 3) : 0;
             return;
         }
-        raiseAt = age + 2 + random.nextInt(7);
+        raiseAt = age + Math.max(1, 3 - skill) + random.nextInt(Math.max(2, 8 - 2 * skill));
         blockSide(by, m, rightLimb);
     }
 
@@ -688,6 +706,7 @@ public class Dummy extends PathAwareEntity {
         if (home != null) nbt.putLong("Home", home.asLong());
         nbt.putBoolean("Mortal", mortal);
         nbt.putBoolean("Respawn", respawn);
+        nbt.putInt("Skill", skill);
     }
 
     @Override
@@ -696,5 +715,6 @@ public class Dummy extends PathAwareEntity {
         if (nbt.contains("Home")) home = BlockPos.fromLong(nbt.getLong("Home"));
         if (nbt.contains("Mortal")) mortal = nbt.getBoolean("Mortal");
         if (nbt.contains("Respawn")) respawn = nbt.getBoolean("Respawn");
+        if (nbt.contains("Skill")) skill = nbt.getInt("Skill");
     }
 }

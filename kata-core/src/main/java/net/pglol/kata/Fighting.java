@@ -352,7 +352,7 @@ public final class Fighting {
     private static final Map<UUID, Boolean> GUARD = new HashMap<>();
     private static final Map<UUID, Integer> STANCE = new HashMap<>();
     private static final Map<UUID, Integer> GUARD_AT = new HashMap<>();
-    private static final Map<UUID, Integer> LAST = new HashMap<>();
+    private static final Map<UUID, Integer> LAST = new HashMap<>(), LAST_HEAVY = new HashMap<>();
     /** Guard stamina (0..1) as of a tick; it comes back on its own a second after the last hit taken. */
     private static final Map<UUID, Float> POISE = new HashMap<>();
     private static final Map<UUID, Integer> POISE_AT = new HashMap<>();
@@ -448,8 +448,8 @@ public final class Fighting {
             // The parry: the guard raised right as it arrives, towards the side it comes from. Towards
             // the wrong side, the guard is out of place and the hit lands clean.
             boolean window = guardAge(victim) <= PERFECT;
-            if (victim instanceof Dummy) {
-                if (window && w.random.nextFloat() < 0.3f) {
+            if (victim instanceof Dummy dv) {
+                if (window && w.random.nextFloat() < 0.2f + 0.12f * dv.skill) {
                     parry(victim, by, striking);
                     refusal = 11;
                     return false;
@@ -845,6 +845,15 @@ public final class Fighting {
         e.velocityModified = true;
     }
 
+    /** When each body was last knocked down (server ticks): it gets the chance to get back up. */
+    private static final Map<Integer, Integer> DOWNED_AT = new HashMap<>();
+
+    /** Knocked down within the last ticks (no knocking them down again, no grabbing them, till they've had a chance to get up). */
+    public static boolean justDowned(Entity e, int ticks) {
+        Integer at = DOWNED_AT.get(e.getId());
+        return at != null && e.getServer() != null && e.getServer().getTicks() - at < ticks;
+    }
+
     public static void knockdown(Entity e, Vec3d v) {
         // Fighters, not cannonballs: never more than a few blocks a second across, nor much up.
         knockdown(e, v, 0.34, 0.3);
@@ -852,6 +861,8 @@ public final class Fighting {
 
     /** As knockdown, with its own limits (a throw sends a body further than a blow does). */
     public static void knockdown(Entity e, Vec3d v, double across, double up) {
+        if (e.getServer() != null) DOWNED_AT.put(e.getId(), e.getServer().getTicks());
+        if (DOWNED_AT.size() > 1024) DOWNED_AT.clear();
         double hl = Math.hypot(v.x, v.z);
         if (hl > across) v = new Vec3d(v.x * across / hl, v.y, v.z * across / hl);
         v = new Vec3d(v.x, Math.min(v.y, up), v.z);
@@ -1010,6 +1021,13 @@ public final class Fighting {
                 dbg(p, 2, now - lastStart);
                 return;
             }
+            // Heavies can't be chained one into the next: a beat between them (a string of them is spam).
+            Integer lh = LAST_HEAVY.get(p.getUuid());
+            if (m.heavy() && lh != null && now - lh < 24) {
+                dbg(p, 15, now - lh);
+                return;
+            }
+            if (m.heavy()) LAST_HEAVY.put(p.getUuid(), now);
             LAST_ID.put(p.getUuid(), id);
             LAST_START.put(p.getUuid(), now);
             LAST_HITS.put(p.getUuid(), 1);
@@ -1159,7 +1177,8 @@ public final class Fighting {
         Vec3d flatLook = new Vec3d(look.x, 0, look.z);
         double charge = flatLook.lengthSquared() < 1e-6 ? 0 : Math.max(0, by.getPos().subtract(by.prevX, by.prevY, by.prevZ).dotProduct(flatLook.normalize()));
         boolean downing = m.heavy() ? power >= 0.75f || (charge > 0.2 && power >= 0.35f) : m.knockdown() || (charge > 0.3 && m.push() > 0);
-        boolean downs = !tanked && m.from() != From.AIR && downing;
+        // Just put down and getting up: not put straight back down (no keeping someone on the floor).
+        boolean downs = !tanked && m.from() != From.AIR && downing && !justDowned(t, 70);
         for (Landed l : LANDED) l.landed(by, t, m, part, power, downs);
         // The hit's reaction, for everyone to see: where it landed, what kind of strike, from which side.
         Vec3d from = by.getPos().subtract(t.getPos());
