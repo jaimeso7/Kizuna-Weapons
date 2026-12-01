@@ -779,14 +779,19 @@ public final class Fighting {
         if (at == null) return false;
         int age = p.getServer().getTicks() - at, kind = DODGE_KIND.getOrDefault(p.getUuid(), 0);
         if (kind >= 32) return false; // clinging to a wall: no dodge in that
-        if (kind == 0 || kind >= 16) return age <= DODGE_IFRAMES;
-        if (age > 8) return false;
-        return switch (kind) {
+        // The dodge reached the server late by the player's ping (and they saw the strike coming late by
+        // it too): the window is given back to them, up to five ticks of it.
+        int lag = p instanceof ServerPlayerEntity sp ? Math.min(5, Math.round(sp.networkHandler.getLatency() / 50f)) : 0;
+        // Any dodge, timed, gets out of anything; the right one for the strike (under a hook, aside from
+        // a straight, over a low kick, back from anything) holds a little longer.
+        boolean right = switch (kind) {
+            case 0 -> true;
             case 1 -> part == Part.HEAD || m.path() == Path.HOOK || m.path() == Path.BACKFIST || m.path() == Path.OVERHAND;
-            case 2, 3 -> thrust(m);
+            case 2, 3 -> thrust(m) || m.path() == Path.HOOK || m.path() == Path.ROUNDHOUSE;
             case 4 -> part == Part.LEG || m.path() == Path.LOW_KICK;
-            default -> false;
+            default -> kind >= 16;
         };
+        return age <= DODGE_IFRAMES + lag + (right ? 4 : 0);
     }
 
     /** Got out of the way: the one who missed spends breath on air, the one who avoided gets some back. */

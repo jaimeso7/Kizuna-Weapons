@@ -226,17 +226,28 @@ public final class Fight {
      */
     private static void dodge(ClientPlayerEntity p) {
         if (limp(p) || staggered() || p.getAbilities().flying) return;
-        // Pressed a beat too soon (finishing a strike, out of the last dodge, reeling): it isn't lost, it
-        // goes the moment it can (within a quarter second).
-        if (cur != null || charging || recovering() || flinching()) {
+        // Reeling from a hit, a dodge still gets you out (breaking out of their string costs a little
+        // more breath); a strike being thrown is given up for it (its startup cancelled), not waited on.
+        boolean breakOut = flinching();
+        if (cur != null && secs(curStart) < cur.contactOf(0)) {
+            cur = null; // still winding up: the dodge wins
+            lungeTicks = 0;
+        }
+        // Pressed a beat too soon (a strike past its contact, the last dodge's step): it isn't lost, it
+        // goes the moment it can.
+        if (cur != null || charging || recovering()) {
             dodgeQueued = clock();
             return;
         }
         dodgeQueued = 0;
-        // Cheap to dodge once; each one straight after another that didn't slip anything costs more.
-        if (secs(dodgeAt) > 1.2f) dodgeStreak = 0;
-        float cost = Math.min(0.3f, DODGE_COST * (1 + 0.6f * dodgeStreak) / Fighting.base(Deck.style()).agility());
-        if (net.pglol.kata.client.Move.winded() || net.pglol.kata.client.Move.stamina < Math.min(cost, 0.04f)) return;
+        // Cheap to dodge once; each one straight after another that didn't slip anything costs a bit more.
+        if (secs(dodgeAt) > 0.8f) dodgeStreak = 0;
+        float cost = Math.min(0.22f, DODGE_COST * (1 + 0.35f * dodgeStreak) / Fighting.base(Deck.style()).agility()) + (breakOut ? 0.05f : 0);
+        if (net.pglol.kata.client.Move.stamina < Math.min(cost, 0.03f)) {
+            if (MinecraftClient.getInstance().player != null) MinecraftClient.getInstance().player.sendMessage(net.minecraft.text.Text.literal("Out of breath"), true);
+            return;
+        }
+        if (breakOut) flinchUntil = 0;
         MinecraftClient mc = MinecraftClient.getInstance();
         float f = p.input.movementForward, sdw = p.input.movementSideways;
         Vec3d fw = Vec3d.fromPolar(0, p.getYaw()), left = new Vec3d(fw.z, 0, -fw.x);
@@ -740,8 +751,8 @@ public final class Fight {
         if (mc.world != null && mc.world.getTime() % 3 == 0) stars(mc);
         tethers(mc);
         while (KataClient.dodgeKey.wasPressed()) dodge(p);
-        if (dodgeQueued != 0 && secs(dodgeQueued) < 0.25f && cur == null && !charging && !recovering() && !flinching()) dodge(p);
-        else if (dodgeQueued != 0 && secs(dodgeQueued) >= 0.25f) dodgeQueued = 0;
+        if (dodgeQueued != 0 && secs(dodgeQueued) < 0.4f && cur == null && !charging && !recovering()) dodge(p);
+        else if (dodgeQueued != 0 && secs(dodgeQueued) >= 0.4f) dodgeQueued = 0;
         dodgeStep(p);
         guard = free && !Grip.involved() && !net.pglol.kata.client.Move.winded() && mc.options.useKey.isPressed() && cur == null && !charging && !staggered() && !recovering() && clock() > brokenUntil;
         if (guard && target < 0) target = pick(p, 8, 50); // raising a guard locks onto whoever's in front
