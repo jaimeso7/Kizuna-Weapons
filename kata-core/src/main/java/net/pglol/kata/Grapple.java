@@ -36,7 +36,7 @@ public final class Grapple {
 
     static final class Hold {
         final LivingEntity by, held;
-        int phase = CHOKE, since, slams, lastHit, lastStruggle, slamAt = -1;
+        int phase = CHOKE, since, slams, lastHit, lastStruggle, slamAt = -1, lastSlip = -99, lastElbow = -99;
         float grip, drag = 1;
 
         Hold(LivingEntity by, LivingEntity held, float grip, int now) {
@@ -210,6 +210,41 @@ public final class Grapple {
     }
 
     /** The held one, clicking: fighting the grip. */
+    /**
+     * The held one's ways out (kind): 0 a click (fighting the grip a little each time); 1 a slip (the
+     * dodge key: worked half loose, out in one go; too tight, it only loosens it a little); 2 an elbow
+     * back into them (the guard key: loosens it a lot and hurts them, once a second).
+     */
+    static void struggle(ServerPlayerEntity p, int kind) {
+        Hold h = heldIn(p);
+        if (h == null || h.phase != CHOKE) return;
+        int now = p.getServer().getTicks();
+        if (kind == 1) {
+            if (now - h.lastSlip < 20) return;
+            h.lastSlip = now;
+            if (h.grip >= 0.5f) {
+                breakOut(h);
+                return;
+            }
+            h.grip = Math.min(1, h.grip + 0.08f);
+            send(h);
+            return;
+        }
+        if (kind == 2) {
+            if (now - h.lastElbow < 24) return;
+            h.lastElbow = now;
+            h.grip = Math.min(1, h.grip + 0.17f);
+            h.by.timeUntilRegen = 0;
+            h.by.damage(p.getDamageSources().playerAttack(p), 1.2f);
+            Fighting.relayAround(h.by, KataNet.HIT, Fighting.Part.TORSO.ordinal() | Fighting.Path.ELBOW.ordinal() << 2);
+            sound(h.by, SoundEvents.ENTITY_PLAYER_ATTACK_STRONG, 0.9f);
+            send(h);
+            if (h.grip >= 1) breakOut(h);
+            return;
+        }
+        struggle(p);
+    }
+
     static void struggle(ServerPlayerEntity p) {
         Hold h = heldIn(p);
         int now = p.getServer().getTicks();

@@ -157,6 +157,7 @@ public final class DummyAnim {
         }
         s.prev = out.copy();
         Fight.react(d, out); // a hit landing on it
+        Contact.track(d, td, out); // guard up: the arm out to what's coming in
         Contact.apply(d, td, out); // a block: met where the strike really is
         Contact.deflect(d, out); // its own strike met: pushed off its line
         Contact.slip(d, td, out); // a slip: off the line of what's coming
@@ -249,6 +250,7 @@ public final class DummyAnim {
         else k = 1 - MathHelper.clamp((u - c - 0.05f) / Math.max(0.05f, end - c - 0.05f), 0, 1);
         k = k * k * (3 - 2 * k);
         k = Contact.stopK(d.getId(), k); // blocked: stopped where it met the block, then drawn back
+        if (k > 0.86f && Contact.guardAhead(d)) k = 0.86f; // never drawn through a raised arm
         boolean right = Fighting.rightLimb(m, Fighting.TR, hit);
         float out_ = right ? -1 : 1, sign = right ? -1 : 1;
         // The striking limb glows as it comes (the same as a player's).

@@ -368,6 +368,11 @@ public final class Fighting {
     private static Part strikingPart;
     /** A dodge's invulnerable start (ticks): strikes pass through. */
     public static final int DODGE_IFRAMES = 5;
+    /**
+     * Every strike's damage, scaled: fights should last (exchanges, reads, comebacks), not be over in
+     * a few hits. One number for any pack built on Kata Core to tune its combat by.
+     */
+    public static float DAMAGE_SCALE = 0.6f;
     /** The limb of the strike being dealt (true right, null unknown): it comes in on the other side of them. */
     private static Boolean strikeRight;
     /** The side of the victim the striker's screen saw its limb come in on (1 their right, -1 left, 0 not said). */
@@ -784,14 +789,17 @@ public final class Fighting {
         int lag = p instanceof ServerPlayerEntity sp ? Math.min(5, Math.round(sp.networkHandler.getLatency() / 50f)) : 0;
         // Any dodge, timed, gets out of anything; the right one for the strike (under a hook, aside from
         // a straight, over a low kick, back from anything) holds a little longer.
+        // Kicks come from low and slower: stepped back from, or jumped over (a low or a body one), ducked
+        // if they're high; a slip to the side barely helps against a sweeping leg.
+        boolean leg = m.leg();
         boolean right = switch (kind) {
             case 0 -> true;
             case 1 -> part == Part.HEAD || m.path() == Path.HOOK || m.path() == Path.BACKFIST || m.path() == Path.OVERHAND;
-            case 2, 3 -> thrust(m) || m.path() == Path.HOOK || m.path() == Path.ROUNDHOUSE;
-            case 4 -> part == Part.LEG || m.path() == Path.LOW_KICK;
+            case 2, 3 -> leg ? m.path() == Path.FRONT_KICK || m.path() == Path.SIDE_KICK || m.path() == Path.BACK_KICK : thrust(m) || m.path() == Path.HOOK;
+            case 4 -> leg ? part != Part.HEAD : part == Part.LEG;
             default -> kind >= 16;
         };
-        return age <= DODGE_IFRAMES + lag + (right ? 4 : 0);
+        return age <= DODGE_IFRAMES + lag + (right ? 4 : 0) + (leg && right ? 3 : 0);
     }
 
     /** Got out of the way: the one who missed spends breath on air, the one who avoided gets some back. */
@@ -1127,7 +1135,7 @@ public final class Fighting {
         if (Meditation.untouchable(t)) return false; // settled in meditation: nothing touches them
         Meditation.combat(by);
         Meditation.combat(t);
-        float dmg = m.damage() * (m.heavy() ? 0.5f + 0.5f * power : 1) * part.share * Injuries.strikeScale(by, m.leg())
+        float dmg = DAMAGE_SCALE * m.damage() * (m.heavy() ? 0.5f + 0.5f * power : 1) * part.share * Injuries.strikeScale(by, m.leg())
             * baseOf(by).power() / Math.max(0.5f, baseOf(t).sturdiness()); // the styles they fight in
         // A light into someone throwing a heavy: they take it (a little less) and keep going.
         boolean tanked = !m.heavy() && armoured(t);

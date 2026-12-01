@@ -270,6 +270,7 @@ public final class Animator {
         // A strike lands on top of the springs: the body drives it, the fist travels its path.
         Fight.apply(p, td, out);
         Fight.react(p, out); // a hit landing: the body reacts to where and how it was struck
+        Contact.track(p, td, out); // guard up: the arm out to what's coming in
         Contact.apply(p, td, out); // a block: the blocking limb onto the strike, where it really is
         Contact.deflect(p, out); // its own strike met: pushed off its line
         Contact.slip(p, td, out); // a slip: off the line of what's coming

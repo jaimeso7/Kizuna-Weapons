@@ -82,7 +82,7 @@ public class Dummy extends PathAwareEntity {
 
     public static DefaultAttributeContainer.Builder attributes() {
         return MobEntity.createMobAttributes()
-            .add(EntityAttributes.GENERIC_MAX_HEALTH, 30)
+            .add(EntityAttributes.GENERIC_MAX_HEALTH, 40)
             .add(EntityAttributes.GENERIC_MOVEMENT_SPEED, 0.3)
             .add(EntityAttributes.GENERIC_FOLLOW_RANGE, 24)
             .add(EntityAttributes.GENERIC_KNOCKBACK_RESISTANCE, 0.3);

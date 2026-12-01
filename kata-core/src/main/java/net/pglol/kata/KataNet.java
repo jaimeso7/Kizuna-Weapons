@@ -159,7 +159,7 @@ public final class KataNet {
                 case CLINCH -> Grapple.clinch(p, payload.a());
                 case CLINCH_HIT -> Grapple.hit(p, payload.a());
                 case CLINCH_THROW -> Grapple.throwThem(p, payload.a(), payload.b());
-                case STRUGGLE -> Grapple.struggle(p);
+                case STRUGGLE -> Grapple.struggle(p, payload.a());
                 case CLINCH_TRY -> Fighting.relay(p, CLINCH_TRY, 0); // the reach for a grab, for everyone to see
                 case BOW -> Courtesy.bow(p);
                 case THROW_AIM -> { if (Grapple.busy(p)) Fighting.relay(p, THROW_AIM, payload.a()); } // winding up a throw (1) or not (0)

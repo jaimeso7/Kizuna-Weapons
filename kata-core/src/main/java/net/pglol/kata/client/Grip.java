@@ -474,5 +474,7 @@ public final class Grip {
         int sx = x + (int) (bw * Grapple.SUBMIT);
         c.fill(sx, y - 2, sx + 1, y + 7, 0xFFE0A64A);
         if (!me && gripShown < Grapple.SUBMIT) Ui.text(c, tr, "G", sx + 4, y + 8, 0.6f, 0xFFE0A64A);
+        // The ways out, under your bar.
+        if (me) Ui.text(c, tr, "CLICK  struggle   ·   GUARD  elbow   ·   DODGE  slip" + (gripShown >= 0.5f ? " (now!)" : ""), x, y + 9, 0.5f, gripShown >= 0.5f ? 0xFFE0A64A : 0xFFA79F8E);
     }
 }

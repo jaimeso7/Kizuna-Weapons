@@ -750,7 +750,15 @@ public final class Fight {
         pounce(mc, p);
         if (mc.world != null && mc.world.getTime() % 3 == 0) stars(mc);
         tethers(mc);
-        while (KataClient.dodgeKey.wasPressed()) dodge(p);
+        while (KataClient.dodgeKey.wasPressed()) {
+            // Held in a choke: the dodge is a slip out of it.
+            if (Grip.held()) send(KataNet.STRUGGLE, 1, 0);
+            else dodge(p);
+        }
+        // Held: the guard key drives an elbow back into them.
+        boolean useNow = mc.options.useKey.isPressed() && mc.currentScreen == null;
+        if (useNow && !useWas && Grip.held()) send(KataNet.STRUGGLE, 2, 0);
+        useWas = useNow;
         if (dodgeQueued != 0 && secs(dodgeQueued) < 0.4f && cur == null && !charging && !recovering()) dodge(p);
         else if (dodgeQueued != 0 && secs(dodgeQueued) >= 0.4f) dodgeQueued = 0;
         dodgeStep(p);
@@ -1028,6 +1036,8 @@ public final class Fight {
         begin(p, Deck.pick(row(p), false, chain), 1);
         chain++;
     }
+
+    private static boolean useWas;
 
     /** When another heavy can go. */
     private static long heavyReadyAt;
@@ -1984,6 +1994,18 @@ public final class Fight {
             || othersStaggered(p) || (PARRIES.containsKey(p.getId()) && secs(PARRIES.get(p.getId()).at) < 0.5f);
     }
 
+    /** The strike someone's throwing right now, as drawn on this screen, or null. */
+    public static Move strikeOf(LivingEntity e) {
+        if (e instanceof net.pglol.kata.Dummy d) {
+            int id = d.move();
+            return id >= 0 && id < Fighting.MOVES.length ? Fighting.MOVES[id] : null;
+        }
+        if (!(e instanceof PlayerEntity p)) return null;
+        if (mine(p)) return cur;
+        Act a = MOVES.get(p.getId());
+        return a != null && secs(a.start) < a.move.length() ? a.move : null;
+    }
+
     public static boolean guardUpOf(PlayerEntity p) {
         return guardUp(p);
     }
@@ -2264,6 +2286,9 @@ public final class Fight {
         float end = hit < m.hits() - 1 ? m.interval() : m.length() - hit * m.interval();
         float c = m.contact(), hold = (m.heavy() ? 0.07f : 0.04f) + (m.leg() ? 0.03f : 0); // a kick holds its full extension a beat longer
         float k = Contact.stopK(p.getId(), strikeK(m, u, c, end, hold, hit, wind)); // blocked: stopped where it met the block
+        // Into a raised guard: the limb meets it, it doesn't pass into it (whether it lands is the server's
+        // to say; what's drawn never goes through an arm).
+        if (k > 0.86f && Contact.guardAhead(p)) k = 0.86f;
         // Part by part: the hips lead, the chest follows a beat later, the arm last (the fist arrives
         // after the body has already turned into it), and they settle back in the same order.
         float kHips = strikeK(m, u + 0.24f * c, c, end, hold, hit, wind), kChest = strikeK(m, u + 0.12f * c, c, end, hold, hit, wind);

@@ -125,10 +125,81 @@ public final class Contact {
             MEETS.remove(e.getId());
             return;
         }
-        // In fast (50 ms), held through the impact, eased off by half a second.
-        float w = t < 0.05f ? t / 0.05f : t < 0.2f ? 1 : 1 - (t - 0.2f) / 0.3f;
+        // In fast (50 ms; already there if the guard was tracking it in), held through the impact, eased
+        // off by half a second.
+        float w = t < 0.05f ? Math.max(t / 0.05f, TRACKED.getOrDefault(e.getId(), 0f)) : t < 0.2f ? 1 : 1 - (t - 0.2f) / 0.3f;
         w = smooth(w);
         if (w <= 0) return;
+        meet(e, td, out, m, w, t);
+    }
+
+    /** How far the guard was following a strike in, last frame (so the block carries on from there). */
+    private static final Map<Integer, Float> TRACKED = new HashMap<>();
+
+    /**
+     * The guard up and a strike coming in: the guard arm goes out to meet it as it comes, frame by
+     * frame, from where both bodies are drawn (so it's there when it lands, not after the server says
+     * so). The block itself (apply) takes over from wherever this has got to.
+     */
+    static void track(LivingEntity e, float td, Pose out) {
+        int id = e.getId();
+        if (MEETS.containsKey(id)) return;
+        boolean guard = e instanceof net.minecraft.entity.player.PlayerEntity pe ? Fight.guardUpOf(pe) : e instanceof net.pglol.kata.Dummy d && d.guarding();
+        if (!guard || e.getWorld() == null) {
+            TRACKED.remove(id);
+            return;
+        }
+        Vec3d pos = e.getLerpedPos(td);
+        Vec3d chest = pos.add(0, e.getHeight() * 0.7, 0);
+        float yaw = MathHelper.lerpAngleDegrees(td, e.prevBodyYaw, e.bodyYaw);
+        Vec3d fwd = Vec3d.fromPolar(0, yaw), rightV = new Vec3d(-fwd.z, 0, fwd.x);
+        LivingEntity from = null;
+        Vec3d tip = null;
+        net.pglol.kata.Fighting.Move mv = null;
+        double best = 1.2;
+        for (Entity o : e.getWorld().getOtherEntities(e, e.getBoundingBox().expand(3))) {
+            if (!(o instanceof LivingEntity a)) continue;
+            net.pglol.kata.Fighting.Move sm = Fight.strikeOf(a);
+            if (sm == null) continue;
+            int j = nearestEnd(a.getId(), chest, sm.path().leg());
+            Vec3d q = j >= 0 ? joint(a.getId(), j) : null;
+            if (q == null || q.subtract(chest).dotProduct(fwd) < -0.1) continue; // in front
+            double d = q.distanceTo(chest);
+            if (d < best) {
+                best = d;
+                from = a;
+                tip = q;
+                mv = sm;
+            }
+        }
+        if (from == null) {
+            TRACKED.remove(id);
+            return;
+        }
+        float w = smooth((float) (1.2 - best) / 0.65f) * 0.92f;
+        TRACKED.put(id, w);
+        if (w <= 0.01f) return;
+        // The same block, and the same one for the whole of this strike (seeded by who and when).
+        Meet fake = new Meet(from.getId(), tip.subtract(chest).dotProduct(rightV) > 0, mv.path(), System.nanoTime(), from.getId() * 31 + from.age / 25);
+        meet(e, td, out, fake, w, 0.05f);
+    }
+
+    /** Someone with their guard up right in front of this body, in reach of its strike (it stops at the guard). */
+    static boolean guardAhead(LivingEntity e) {
+        if (e.getWorld() == null) return false;
+        Vec3d f = Vec3d.fromPolar(0, e.getYaw());
+        for (Entity o : e.getWorld().getOtherEntities(e, e.getBoundingBox().expand(2.8))) {
+            if (!(o instanceof LivingEntity a)) continue;
+            boolean guard = a instanceof net.minecraft.entity.player.PlayerEntity pa ? Fight.guardUpOf(pa) : a instanceof net.pglol.kata.Dummy d && d.guarding();
+            if (!guard) continue;
+            Vec3d to = a.getPos().subtract(e.getPos()).multiply(1, 0, 1);
+            double d = to.length();
+            if (d < 2.8 && d > 1e-3 && to.dotProduct(f) / d > 0.55) return true;
+        }
+        return false;
+    }
+
+    private static void meet(LivingEntity e, float td, Pose out, Meet m, float w, float t) {
         if (m.path == Path.LOW_KICK) return; // checked on the shin (Fight.blockShape)
 
         Vec3d pos = e.getLerpedPos(td);
@@ -333,12 +404,22 @@ public final class Contact {
             out.set(Bone.LEFT_LEG, Pose.PITCH, out.get(Bone.LEFT_LEG, Pose.PITCH) - 20 * w);
         } else {
             // A slip to the side away from it (left is +x in the model).
+            // The weight goes over onto the far leg (that knee bends, the near one straightens), the hips
+            // shift, the torso bends off the line and turns with it, the head furthest of all; the guard
+            // stays up by the face on the side it went past.
             float sd = lateral > 0 ? 1 : -1;
-            out.set(Bone.CHEST, Pose.ROLL, out.get(Bone.CHEST, Pose.ROLL) + 22 * sd * w);
-            out.set(Bone.CHEST, Pose.YAW, out.get(Bone.CHEST, Pose.YAW) + 10 * sd * w);
-            out.set(Bone.HEAD, Pose.ROLL, out.get(Bone.HEAD, Pose.ROLL) + 12 * sd * w);
-            out.offset[0] += 2.2f * sd * w;
-            out.offset[1] += 1.0f * w;
+            out.set(Bone.ROOT, Pose.ROLL, out.get(Bone.ROOT, Pose.ROLL) + 6 * sd * w);
+            out.set(Bone.CHEST, Pose.ROLL, out.get(Bone.CHEST, Pose.ROLL) + 24 * sd * w);
+            out.set(Bone.CHEST, Pose.YAW, out.get(Bone.CHEST, Pose.YAW) + 14 * sd * w);
+            out.set(Bone.CHEST, Pose.PITCH, out.get(Bone.CHEST, Pose.PITCH) + 8 * w);
+            out.set(Bone.HEAD, Pose.ROLL, out.get(Bone.HEAD, Pose.ROLL) + 14 * sd * w);
+            out.offset[0] += 3.2f * sd * w;
+            out.offset[1] += 1.4f * w;
+            Bone far = sd > 0 ? Bone.LEFT_SHIN : Bone.RIGHT_SHIN, farLeg = sd > 0 ? Bone.LEFT_LEG : Bone.RIGHT_LEG;
+            out.set(far, Pose.PITCH, out.get(far, Pose.PITCH) + 34 * w);
+            out.set(farLeg, Pose.PITCH, out.get(farLeg, Pose.PITCH) - 18 * w);
+            Bone nearArm = sd > 0 ? Bone.RIGHT_ARM : Bone.LEFT_ARM;
+            out.set(nearArm, Pose.PITCH, out.get(nearArm, Pose.PITCH) - 14 * w);
         }
     }
 
