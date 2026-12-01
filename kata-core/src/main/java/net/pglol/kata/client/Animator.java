@@ -271,6 +271,8 @@ public final class Animator {
         Fight.apply(p, td, out);
         Fight.react(p, out); // a hit landing: the body reacts to where and how it was struck
         Contact.apply(p, td, out); // a block: the blocking limb onto the strike, where it really is
+        Contact.deflect(p, out); // its own strike met: pushed off its line
+        Contact.slip(p, td, out); // a slip: off the line of what's coming
         Grip.pose(p, out); // a grapple over everything
         Bow.pose(p, out);
         // Last: nothing jumps from one frame to the next (not for a frame export, whose frames are posed

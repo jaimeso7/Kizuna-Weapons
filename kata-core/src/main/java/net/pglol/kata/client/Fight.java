@@ -1746,6 +1746,7 @@ public final class Fight {
         if (mc.world != null) {
             if (kind == KataNet.EVADED) {
                 Afterimages.evade(entity);
+                Contact.evaded(entity, a);
                 if (mc.player != null && entity == mc.player.getId()) {
                     slowDown(); // you slipped it: time stretches
                     net.pglol.kata.client.Move.stamina = Math.min(1, net.pglol.kata.client.Move.stamina + 0.18f); // and a clean dodge puts breath back
@@ -1755,8 +1756,10 @@ public final class Fight {
                 if (mc.player != null && entity == mc.player.getId()) slowDown(); // yours went through nothing
                 return;
             } else if (kind == KataNet.STAGGER || kind == KataNet.GUARD_BROKEN || kind == KataNet.CONCUSS) Afterimages.stun(entity);
-            else if (kind == KataNet.PARRY) Afterimages.parry(entity);
-            else if (kind == KataNet.PARRIED) {
+            else if (kind == KataNet.PARRY) {
+                Afterimages.parry(entity);
+                Contact.parried(entity, a >>> 2, (a & 3) == 2);
+            } else if (kind == KataNet.PARRIED) {
                 Entity pe = mc.world.getEntityById(entity);
                 Vec3d back = pe == null ? Vec3d.ZERO : Vec3d.fromPolar(0, pe.getYaw()).multiply(-0.8);
                 Afterimages.parried(entity, back);
@@ -1827,7 +1830,7 @@ public final class Fight {
                 }
                 case KataNet.PARRY -> {
                     parryAt = clock();
-                    parryKind = a;
+                    parryKind = a & 3;
                     net.pglol.kata.client.Move.stamina = Math.min(1, net.pglol.kata.client.Move.stamina + 0.25f); // a parry gives breath back
                 }
                 case KataNet.DODGE -> { }
@@ -1888,7 +1891,7 @@ public final class Fight {
                 STAGGERS.put(entity, clock() + a * 50_000_000L);
                 MOVES.remove(entity); // whatever they were throwing is gone
             }
-            case KataNet.PARRY -> PARRIES.put(entity, new React(a, clock()));
+            case KataNet.PARRY -> PARRIES.put(entity, new React(a & 3, clock()));
             case KataNet.DODGE -> DODGES.put(entity, new React(a, clock()));
             case KataNet.POISE -> POISES.put(entity, a / 100f);
             case KataNet.KNOCKDOWN -> MOVES.remove(entity);

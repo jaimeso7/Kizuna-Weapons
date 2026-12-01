@@ -519,8 +519,9 @@ public final class Fighting {
         var w = victim.getWorld();
         w.playSound(null, victim.getX(), victim.getY(), victim.getZ(), SoundEvents.ITEM_SHIELD_BLOCK, SoundCategory.PLAYERS, 1f, 1.7f);
         boolean kick = m != null && m.leg();
-        tell(victim, KataNet.PARRY, kick ? 2 : 1);
-        tell(by, KataNet.PARRIED, kick ? 2 : 1);
+        // (With who it was against, from bit 2: each screen meets the two limbs, see Contact.)
+        tell(victim, KataNet.PARRY, (kick ? 2 : 1) | by.getId() << 2);
+        tell(by, KataNet.PARRIED, (kick ? 2 : 1) | victim.getId() << 2);
         // Seen and heard: a bright clash between them and a ringing clang.
         if (w instanceof net.minecraft.server.world.ServerWorld sw) {
             Vec3d mid = victim.getEyePos().add(by.getEyePos()).multiply(0.5).add(0, -0.3, 0);
@@ -792,7 +793,7 @@ public final class Fighting {
     private static void evaded(LivingEntity victim, Entity by) {
         setPoise(victim, Math.min(1, poise(victim) + 0.15f));
         if (by != null) setPoise(by, Math.max(0, poise(by) - 0.15f));
-        tell(victim, KataNet.EVADED, 0);
+        tell(victim, KataNet.EVADED, by != null ? by.getId() : 0); // who it was slipped from (see Contact)
         if (by != null) tell(by, KataNet.WHIFFED, 0); // the one who missed feels it too (the slow-down)
         victim.getWorld().playSound(null, victim.getX(), victim.getY(), victim.getZ(), SoundEvents.ENTITY_PLAYER_ATTACK_NODAMAGE, SoundCategory.PLAYERS, 0.7f, 1.4f);
     }

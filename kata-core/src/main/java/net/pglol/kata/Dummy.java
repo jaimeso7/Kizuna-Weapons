@@ -124,7 +124,26 @@ public class Dummy extends PathAwareEntity {
     }
 
     public int moveAge() {
-        return age - dataTracker.get(MOVE_AT);
+        return getWorld().isClient ? age - cMoveAt : age - dataTracker.get(MOVE_AT);
+    }
+
+    // The server's clock isn't this screen's (a body's age starts again from 0 each time this screen
+    // loads it: joining, respawning, coming back into range), so on a screen a move's and a reaction's
+    // start are taken from when the screen hears of them, not from the server's tick numbers.
+    private int cMoveAt, cReactAt = -9999, lastMoveAt = Integer.MIN_VALUE;
+
+    @Override
+    public void onTrackedDataSet(TrackedData<?> data) {
+        super.onTrackedDataSet(data);
+        if (!getWorld().isClient) return;
+        if (MOVE_AT.equals(data)) {
+            int v = dataTracker.get(MOVE_AT), d = v - lastMoveAt;
+            // A small step on is the same move held a beat (a hit-stop); anything else is a new one, from now.
+            cMoveAt = lastMoveAt != Integer.MIN_VALUE && d > 0 && d <= 5 ? cMoveAt + d : age;
+            lastMoveAt = v;
+        } else if (REACT_AT.equals(data)) {
+            cReactAt = dataTracker.get(REACT_AT) == -999 ? -9999 : age;
+        }
     }
 
     public int down() {
@@ -188,7 +207,7 @@ public class Dummy extends PathAwareEntity {
     }
 
     public int reactionAge() {
-        return age - dataTracker.get(REACT_AT);
+        return getWorld().isClient ? age - cReactAt : age - dataTracker.get(REACT_AT);
     }
 
     public boolean fighting() {

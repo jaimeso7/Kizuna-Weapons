@@ -877,9 +877,19 @@ public final class Rigging {
         Pose from = ENTER_FROM.get(id);
         if (from != null && age < 0.3f) {
             float k = smooth01(age / 0.3f);
-            for (Bone b : Bone.values()) for (int ax = 0; ax < 3; ax++) {
-                float a0 = from.get(b, ax);
-                out.set(b, ax, a0 + MathHelper.wrapDegrees(out.get(b, ax) - a0) * k);
+            // Each bone as one rotation (a body coming in out of a flip or a twist blends round the short
+            // way, not angle by angle through some other pose).
+            for (Bone b : Bone.values()) {
+                if (b == Bone.ROOT) {
+                    for (int ax = 0; ax < 3; ax++) {
+                        float a0 = from.get(b, ax);
+                        out.set(b, ax, a0 + MathHelper.wrapDegrees(out.get(b, ax) - a0) * k);
+                    }
+                    continue;
+                }
+                float tp = out.get(b, Pose.PITCH), ty = out.get(b, Pose.YAW), tr = out.get(b, Pose.ROLL);
+                out.set(b, from.get(b, Pose.PITCH), from.get(b, Pose.YAW), from.get(b, Pose.ROLL));
+                Fluid.toward(out, b, k, tp, ty, tr);
             }
             for (int a = 0; a < 3; a++) out.offset[a] = MathHelper.lerp(k, from.offset[a], out.offset[a]);
         }

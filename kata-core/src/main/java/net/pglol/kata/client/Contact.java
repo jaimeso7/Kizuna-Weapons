@@ -60,8 +60,12 @@ public final class Contact {
     private record Meet(int attacker, boolean right, Path path, long at, int style) { }
 
     private static final Map<Integer, Meet> MEETS = new HashMap<>();
-    /** Strikes stopped on a block, by the attacker: when. */
+    /** Strikes stopped on a block (or slapped aside by a parry), by the attacker: when. */
     private static final Map<Integer, Long> STOPPED = new HashMap<>();
+    /** ...by whom, whether it was a parry, and which of the attacker's joints was met. */
+    private static final Map<Integer, int[]> STOP_INFO = new HashMap<>();
+    /** Slips: the one who got out of the way, from whom, when. */
+    private static final Map<Integer, long[]> EVADES = new HashMap<>();
 
     /** The server says entity blocked (packed: bit 0 their right side, bits 1-4 path + 1, from bit 6 the attacker's id). */
     static void blocked(int defender, int packed) {
@@ -70,9 +74,28 @@ public final class Contact {
         int attacker = packed >>> 6;
         long now = System.nanoTime();
         MEETS.put(defender, new Meet(attacker, (packed & 1) != 0, path, now, (int) ((now >> 20) & 0xFFFF)));
-        if (attacker > 0) STOPPED.put(attacker, now);
+        if (attacker > 0) {
+            STOPPED.put(attacker, now);
+            STOP_INFO.put(attacker, new int[] {defender, 0, -1});
+        }
         if (MEETS.size() > 128) MEETS.clear();
         if (STOPPED.size() > 128) STOPPED.clear();
+    }
+
+    /** A parry: the defender's hand slaps the strike aside, and the attacker's limb is flung wide. */
+    static void parried(int defender, int attacker, boolean kick) {
+        long now = System.nanoTime();
+        MEETS.put(defender, new Meet(attacker, false, kick ? Path.FRONT_KICK : Path.STRAIGHT, now, -1));
+        if (attacker > 0) {
+            STOPPED.put(attacker, now);
+            STOP_INFO.put(attacker, new int[] {defender, 1, -1});
+        }
+    }
+
+    /** A slip: the strike went past them. */
+    static void evaded(int defender, int attacker) {
+        EVADES.put(defender, new long[] {attacker, System.nanoTime()});
+        if (EVADES.size() > 128) EVADES.clear();
     }
 
     /**
@@ -111,8 +134,8 @@ public final class Contact {
         Vec3d pos = e.getLerpedPos(td);
         float yaw = MathHelper.lerpAngleDegrees(td, e.prevBodyYaw, e.bodyYaw);
         Vec3d fwd = Vec3d.fromPolar(0, yaw), rightV = new Vec3d(-fwd.z, 0, fwd.x);
-        Vec3d side = m.right ? rightV : rightV.multiply(-1);
         Vec3d chest = pos.add(0, e.getHeight() * 0.7, 0);
+        boolean onRight = m.right;
 
         // The strike, where it's drawn: the attacker's striking end nearest the defender (fist, foot or knee).
         Vec3d tip = null;
@@ -130,6 +153,13 @@ public final class Contact {
                 }
             }
         }
+        if (m.style < 0 && tip != null) onRight = tip.subtract(chest).dotProduct(rightV) > 0; // a parry: towards wherever it is
+        Vec3d side = onRight ? rightV : rightV.multiply(-1);
+        // Which of theirs was met (the attacker's limb gets pushed off by it: see deflect).
+        if (m.attacker > 0 && tip != null) {
+            int[] info = STOP_INFO.get(m.attacker);
+            if (info != null && info[2] < 0) info[2] = nearestEnd(m.attacker, chest, m.path.leg());
+        }
         // Where it's met: on the line from the chest to the strike, an arm's bend out from the body
         // (never inside it, never further than an arm reaches).
         double height = (tip != null ? tip.y : chest.y + 0.2) - pos.y;
@@ -145,7 +175,7 @@ public final class Contact {
             default -> false;
         };
         boolean heavy = m.path == Path.ROUNDHOUSE || m.path == Path.OVERHAND;
-        int v = m.style % 3;
+        int v = Math.floorMod(m.style, 3);
 
         // The block: which arm, where its hand goes so that the forearm (or the palm) is what meets it,
         // and which way the elbow points.
@@ -172,7 +202,19 @@ public final class Contact {
             hand = at.add(side.multiply(0.14 * push));
             pole = new Vector3f(0, 1, 0.2f);
         }
+        // After it meets, the block carries on into it: out and forward, driving the strike off its line
+        // (a parry far harder than a block).
+        boolean parry = m.style < 0;
+        float drive = smooth((t - 0.05f) / 0.12f) * (parry ? 1 : 0.6f);
+        hand = hand.add(side.multiply(0.2 * drive)).add(fwd.multiply(0.1 * drive));
+        if (parry) {
+            // The palm onto it, whichever side it's coming: the hand on that side.
+            hand = at.add(side.multiply(0.05 + 0.28 * drive)).add(fwd.multiply(0.06 * drive)).add(0, 0.04, 0);
+            pole = new Vector3f(0, 1, 0.3f);
+            both = false;
+        }
         boolean rightArm = m.right;
+        if (parry && tip != null) rightArm = tip.subtract(chest).dotProduct(rightV) > 0;
         Matrix4f inv = Animator.armFrame(out).invert();
         Vector3f sR = new Vector3f(-5, 2, 0), sL = new Vector3f(5, 2, 0);
         Vector3f target = Animator.toModel(hand, pos, yaw);
@@ -186,10 +228,118 @@ public final class Contact {
             else Animator.reach(out, Bone.RIGHT_ARM, Bone.RIGHT_FOREARM, sR, t2, inv, w, new Vector3f(-1, 0.5f, 0.3f));
         }
         // The body takes it: braced into it, the chest turning a touch away from the side it came.
-        float sgn = m.right ? 1 : -1;
+        float sgn = onRight ? 1 : -1;
         out.set(Bone.CHEST, Pose.YAW, out.get(Bone.CHEST, Pose.YAW) + sgn * 8 * w);
         out.set(Bone.CHEST, Pose.ROLL, out.get(Bone.CHEST, Pose.ROLL) - sgn * 3 * w);
         out.set(Bone.HEAD, Pose.PITCH, out.get(Bone.HEAD, Pose.PITCH) + 6 * w); // chin down behind it
+    }
+
+    private static int nearestEnd(int id, Vec3d to, boolean leg) {
+        int[] ends = leg ? new int[] {Ragdoll.RF, Ragdoll.LF, Ragdoll.RK, Ragdoll.LK} : new int[] {Ragdoll.RH, Ragdoll.LH, Ragdoll.RE, Ragdoll.LE};
+        double best = 99;
+        int bj = -1;
+        for (int j : ends) {
+            Vec3d q = joint(id, j);
+            if (q != null && q.squaredDistanceTo(to) < best) {
+                best = q.squaredDistanceTo(to);
+                bj = j;
+            }
+        }
+        return bj;
+    }
+
+    /**
+     * The attacker's side of it: the limb that was met pushed off its line by the block (flung wide by a
+     * parry), the shoulder and chest turned open with it, the body rocked back a little.
+     */
+    static void deflect(LivingEntity e, Pose out) {
+        Long at = STOPPED.get(e.getId());
+        int[] info = STOP_INFO.get(e.getId());
+        if (at == null || info == null) return;
+        float t = (System.nanoTime() - at) / 1e9f;
+        if (t > 0.6f) return;
+        boolean parry = info[1] == 1;
+        float w = t < 0.05f ? 0 : t < 0.14f ? smooth((t - 0.05f) / 0.09f) : 1 - smooth((t - 0.14f) / (parry ? 0.42f : 0.3f));
+        if (w <= 0) return;
+        int j = info[2];
+        boolean leg = j == Ragdoll.RF || j == Ragdoll.LF || j == Ragdoll.RK || j == Ragdoll.LK;
+        boolean right = j == Ragdoll.RH || j == Ragdoll.RE || j == Ragdoll.RF || j == Ragdoll.RK;
+        if (j < 0) return;
+        float out_ = right ? -1 : 1; // the limb's outside, in the model
+        float amt = parry ? 1 : 0.55f;
+        if (leg) {
+            Bone lg = right ? Bone.RIGHT_LEG : Bone.LEFT_LEG;
+            out.set(lg, Pose.ROLL, out.get(lg, Pose.ROLL) - out_ * 28 * amt * w);
+            out.set(lg, Pose.PITCH, out.get(lg, Pose.PITCH) + 18 * amt * w);
+        } else {
+            Bone arm = right ? Bone.RIGHT_ARM : Bone.LEFT_ARM, fore = right ? Bone.RIGHT_FOREARM : Bone.LEFT_FOREARM;
+            out.set(arm, Pose.ROLL, out.get(arm, Pose.ROLL) - out_ * 34 * amt * w);
+            out.set(arm, Pose.YAW, out.get(arm, Pose.YAW) - out_ * 18 * amt * w);
+            out.set(fore, Pose.PITCH, out.get(fore, Pose.PITCH) + 16 * amt * w);
+        }
+        // Turned open on that side, rocked back.
+        out.set(Bone.CHEST, Pose.YAW, out.get(Bone.CHEST, Pose.YAW) - out_ * 16 * amt * w);
+        out.set(Bone.CHEST, Pose.PITCH, out.get(Bone.CHEST, Pose.PITCH) - 8 * amt * w);
+        out.set(Bone.HEAD, Pose.PITCH, out.get(Bone.HEAD, Pose.PITCH) - 6 * amt * w);
+        out.offset[2] += 1.2f * amt * w;
+    }
+
+    /**
+     * The slip, seen: the body taken off the line of the strike that's coming, away from wherever its
+     * fist or foot actually is: under a high one coming straight (a duck), aside from one coming at a
+     * side (a slip), back from a kick (a sway).
+     */
+    static void slip(LivingEntity e, float td, Pose out) {
+        long[] ev = EVADES.get(e.getId());
+        if (ev == null) return;
+        float t = (System.nanoTime() - ev[1]) / 1e9f;
+        if (t > 0.45f) {
+            EVADES.remove(e.getId());
+            return;
+        }
+        float w = t < 0.06f ? smooth(t / 0.06f) : t < 0.2f ? 1 : 1 - smooth((t - 0.2f) / 0.25f);
+        Vec3d pos = e.getLerpedPos(td);
+        float yaw = MathHelper.lerpAngleDegrees(td, e.prevBodyYaw, e.bodyYaw);
+        Vec3d fwd = Vec3d.fromPolar(0, yaw), rightV = new Vec3d(-fwd.z, 0, fwd.x);
+        Vec3d chest = pos.add(0, e.getHeight() * 0.7, 0);
+        int att = (int) ev[0];
+        Vec3d tip = null;
+        boolean leg = false;
+        if (att > 0) {
+            int jh = nearestEnd(att, chest, false), jl = nearestEnd(att, chest, true);
+            Vec3d h = jh >= 0 ? joint(att, jh) : null, l = jl >= 0 ? joint(att, jl) : null;
+            if (h != null && (l == null || h.squaredDistanceTo(chest) <= l.squaredDistanceTo(chest))) tip = h;
+            else if (l != null) {
+                tip = l;
+                leg = true;
+            }
+        }
+        double lateral = tip == null ? 0.3 : tip.subtract(chest).dotProduct(rightV);
+        double height = tip == null ? 1.5 : tip.y - pos.y;
+        if (leg && height < e.getHeight() * 0.8) {
+            // A sway back from the kick: hips back, chest up and back, hands up.
+            out.set(Bone.CHEST, Pose.PITCH, out.get(Bone.CHEST, Pose.PITCH) - 16 * w);
+            out.set(Bone.HEAD, Pose.PITCH, out.get(Bone.HEAD, Pose.PITCH) - 8 * w);
+            out.offset[2] += 2.6f * w;
+            out.offset[1] += 0.8f * w;
+        } else if (height > e.getHeight() * 0.72 && Math.abs(lateral) < 0.22) {
+            // A duck under it.
+            out.set(Bone.CHEST, Pose.PITCH, out.get(Bone.CHEST, Pose.PITCH) + 30 * w);
+            out.set(Bone.HEAD, Pose.PITCH, out.get(Bone.HEAD, Pose.PITCH) - 14 * w);
+            out.offset[1] += 3.4f * w;
+            out.set(Bone.RIGHT_SHIN, Pose.PITCH, out.get(Bone.RIGHT_SHIN, Pose.PITCH) + 40 * w);
+            out.set(Bone.LEFT_SHIN, Pose.PITCH, out.get(Bone.LEFT_SHIN, Pose.PITCH) + 40 * w);
+            out.set(Bone.RIGHT_LEG, Pose.PITCH, out.get(Bone.RIGHT_LEG, Pose.PITCH) - 20 * w);
+            out.set(Bone.LEFT_LEG, Pose.PITCH, out.get(Bone.LEFT_LEG, Pose.PITCH) - 20 * w);
+        } else {
+            // A slip to the side away from it (left is +x in the model).
+            float sd = lateral > 0 ? 1 : -1;
+            out.set(Bone.CHEST, Pose.ROLL, out.get(Bone.CHEST, Pose.ROLL) + 22 * sd * w);
+            out.set(Bone.CHEST, Pose.YAW, out.get(Bone.CHEST, Pose.YAW) + 10 * sd * w);
+            out.set(Bone.HEAD, Pose.ROLL, out.get(Bone.HEAD, Pose.ROLL) + 12 * sd * w);
+            out.offset[0] += 2.2f * sd * w;
+            out.offset[1] += 1.0f * w;
+        }
     }
 
     /** Who's struck a block in the last moment (for the attacker's hit-stop). */

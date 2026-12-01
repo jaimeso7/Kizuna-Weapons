@@ -111,7 +111,9 @@ public final class Fluid {
         l.at = now;
         for (int i = 0; i < LIMBS.length; i++) {
             Bone b = LIMBS[i];
-            float max = limit(b) * dt;
+            // A body can move fast (a flip, a catch): only a jump bigger than any real frame's worth is
+            // caught, and carried over a few frames, never slowed below a fast frame's movement.
+            float max = Math.max(limit(b) * dt, 40);
             if (hinge(b)) {
                 float want = out.get(b, Pose.PITCH);
                 if (!fresh && Math.abs(want - l.bend[i]) > max) out.set(b, Pose.PITCH, l.bend[i] + Math.signum(want - l.bend[i]) * max);

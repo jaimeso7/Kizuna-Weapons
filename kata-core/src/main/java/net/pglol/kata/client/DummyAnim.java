@@ -158,6 +158,8 @@ public final class DummyAnim {
         s.prev = out.copy();
         Fight.react(d, out); // a hit landing on it
         Contact.apply(d, td, out); // a block: met where the strike really is
+        Contact.deflect(d, out); // its own strike met: pushed off its line
+        Contact.slip(d, td, out); // a slip: off the line of what's coming
         Grip.pose(d, out); // caught in a hold
         Bow.pose(d, out);
         Fluid.settle(d.getId(), out); // last: nothing jumps from one frame to the next
