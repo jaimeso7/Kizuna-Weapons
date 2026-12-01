@@ -23,7 +23,7 @@ public final class BoutNet {
     public record Bout(int phase, String aka, String ao, int akaScore, int aoScore, int akaFouls, int aoFouls, int left, int you,
                        int seq, String kanji, String romaji, String sub, int side, boolean minor, int waitSecs,
                        int mode, int akaHp, int aoHp, String line, int akaRounds, int aoRounds, int bestOf) implements CustomPayload {
-        public static final Id<Bout> ID = new Id<>(Identifier.of(KataMod.ID, "bout"));
+        public static final Id<Bout> ID = new Id<>(Identifier.of(KataMod.ID, "bout_v2"));
         public static final PacketCodec<RegistryByteBuf, Bout> CODEC = PacketCodec.of((v, b) -> {
             b.writeVarInt(v.phase);
             b.writeString(v.aka);
@@ -60,7 +60,7 @@ public final class BoutNet {
 
     /** To the first one on the mat: choose the bout (open), or the choice is gone (closed); botsOnly: a training area. */
     public record Setup(boolean open, boolean botsOnly) implements CustomPayload {
-        public static final Id<Setup> ID = new Id<>(Identifier.of(KataMod.ID, "bout_setup"));
+        public static final Id<Setup> ID = new Id<>(Identifier.of(KataMod.ID, "bout_setup_v2"));
         public static final PacketCodec<RegistryByteBuf, Setup> CODEC = PacketCodec.of((v, b) -> {
             b.writeBoolean(v.open);
             b.writeBoolean(v.botsOnly);
@@ -77,7 +77,7 @@ public final class BoutNet {
      * 1 bots), best of (1, 3, 5), minutes (1-5), and the bots' level (0 shodan, 1 normal, 2 expert, 3 master).
      */
     public record Choose(int mode, int bots, int rounds, int minutes, int level) implements CustomPayload {
-        public static final Id<Choose> ID = new Id<>(Identifier.of(KataMod.ID, "bout_choose"));
+        public static final Id<Choose> ID = new Id<>(Identifier.of(KataMod.ID, "bout_choose_v2"));
         public static final PacketCodec<RegistryByteBuf, Choose> CODEC = PacketCodec.of((v, b) -> {
             b.writeVarInt(v.mode);
             b.writeVarInt(v.bots);
