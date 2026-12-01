@@ -18,10 +18,10 @@ import org.joml.Vector3f;
  *    the numbers between two ways swings the limb through its other side.
  *  - Solvers (the arm and leg IK) write their result the one standard way (see Animator.solve), so a
  *    shape layered on top means the same thing from one frame to the next.
- *  - Last of all, {@link #settle} keeps each limb from turning faster than a body can: a limb that
- *    would jump (two solutions swapping, a layer switching on in a single frame) is carried there
- *    through the frames instead, the short way round. Real strikes are well inside the limits, so
- *    they're untouched; only snaps are caught.
+ *  - Last of all, {@link #settle} joins everything up (inertial blending): wherever the pose would
+ *    jump between frames (a layer switching on or off, a move cut short, two solutions swapping), the
+ *    body carries on from where it was drawn and settles onto the new pose, decelerating into it.
+ *    Continuous motion passes untouched, so a strike keeps its snap; only the joins flow.
  */
 public final class Fluid {
     private Fluid() {}
@@ -72,30 +72,45 @@ public final class Fluid {
         return b == Bone.RIGHT_FOREARM || b == Bone.LEFT_FOREARM || b == Bone.RIGHT_SHIN || b == Bone.LEFT_SHIN;
     }
 
-    // ---- the last pass ----
+    // ---- the last pass: inertial blending ----
 
     private static final Bone[] LIMBS = {Bone.RIGHT_ARM, Bone.LEFT_ARM, Bone.RIGHT_FOREARM, Bone.LEFT_FOREARM,
         Bone.RIGHT_LEG, Bone.LEFT_LEG, Bone.RIGHT_SHIN, Bone.LEFT_SHIN, Bone.CHEST}; // not the head: it follows the view exactly
 
-    /** How fast each can turn (degrees a second): a fast kick or punch is well inside these. */
-    private static float limit(Bone b) {
-        return switch (b) {
-            case RIGHT_ARM, LEFT_ARM -> 2600;
-            case RIGHT_LEG, LEFT_LEG -> 2200;
-            case RIGHT_FOREARM, LEFT_FOREARM, RIGHT_SHIN, LEFT_SHIN -> 3000;
-            default -> 1500;
-        };
-    }
+    /**
+     * How quickly a join settles (seconds to half way). Short enough that nothing reads as late, long
+     * enough that a change of move is a body changing direction, not a cut.
+     */
+    private static final float HALF_LIFE = 0.085f;
+    /** A frame-to-frame turn bigger than this (degrees) is a join, not motion (strikes move far less a frame). */
+    private static final float JUMP = 16, JUMP_HINGE = 22, JUMP_MOVE = 1.6f;
 
     private static final class Last {
-        final Quaternionf[] q = new Quaternionf[LIMBS.length];
-        final float[] bend = new float[LIMBS.length];
+        final Quaternionf[] target = new Quaternionf[LIMBS.length], shown = new Quaternionf[LIMBS.length];
+        /** The offset still being worked off (a rotation vector, radians) and how fast it's changing. */
+        final Vector3f[] off = new Vector3f[LIMBS.length], vel = new Vector3f[LIMBS.length];
+        final float[] bendT = new float[LIMBS.length], bendShown = new float[LIMBS.length], bendOff = new float[LIMBS.length], bendVel = new float[LIMBS.length];
+        final float[] moveT = new float[3], moveShown = new float[3], moveOff = new float[3], moveVel = new float[3];
         long at;
+        boolean primed;
+
+        Last() {
+            for (int i = 0; i < LIMBS.length; i++) {
+                off[i] = new Vector3f();
+                vel[i] = new Vector3f();
+            }
+        }
     }
 
     private static final Map<Integer, Last> LAST = new HashMap<>();
 
-    /** The pose as it will be drawn: no limb jumps from one frame to the next. */
+    /**
+     * The pose as it will be drawn, joined up. Whatever the layers do (a strike starting or cut off, a
+     * reaction, a block, a dodge, a move ending), where the pose would jump from one frame to the next
+     * the body carries on from where it was, with the speed it had, and settles onto the new pose
+     * (critically damped: no overshoot, no wobble). Motion that's already continuous, the strike itself
+     * speeding into contact included, passes untouched.
+     */
     public static void settle(int id, Pose out) {
         long now = System.nanoTime();
         Last l = LAST.get(id);
@@ -104,34 +119,81 @@ public final class Fluid {
             LAST.put(id, l = new Last());
         }
         float dt = l.at == 0 ? 0 : (now - l.at) / 1e9f;
-        // Drawn again within the same frame (a second view of the same body: a shadow pass, a picture of
-        // it in a menu): as it is, and it doesn't count as the next frame.
+        // Drawn again within the same frame (a second view of the same body): as it was.
         if (l.at != 0 && dt >= 0 && dt < 0.003f) return;
-        boolean fresh = l.at == 0 || dt > 0.25f || dt <= 0; // first seen, or not drawn for a while: as it is
+        boolean fresh = !l.primed || dt > 0.25f || dt <= 0; // first seen, or not drawn for a while: as it is
         l.at = now;
+        float omega = 1.678f / HALF_LIFE * 1.0f;
         for (int i = 0; i < LIMBS.length; i++) {
             Bone b = LIMBS[i];
-            // A body can move fast (a flip, a catch): only a jump bigger than any real frame's worth is
-            // caught, and carried over a few frames, never slowed below a fast frame's movement.
-            float max = Math.max(limit(b) * dt, 40);
             if (hinge(b)) {
-                float want = out.get(b, Pose.PITCH);
-                if (!fresh && Math.abs(want - l.bend[i]) > max) out.set(b, Pose.PITCH, l.bend[i] + Math.signum(want - l.bend[i]) * max);
-                l.bend[i] = out.get(b, Pose.PITCH);
+                float t = out.get(b, Pose.PITCH);
+                if (fresh) {
+                    l.bendOff[i] = l.bendVel[i] = 0;
+                } else if (Math.abs(t - l.bendT[i]) > JUMP_HINGE) {
+                    l.bendOff[i] = l.bendShown[i] - t; // carry on from where it was drawn
+                }
+                if (!fresh) {
+                    float a = -omega * omega * l.bendOff[i] - 2 * omega * l.bendVel[i];
+                    l.bendVel[i] += a * dt;
+                    l.bendOff[i] += l.bendVel[i] * dt;
+                }
+                l.bendT[i] = t;
+                float shown = t + l.bendOff[i];
+                out.set(b, Pose.PITCH, shown);
+                l.bendShown[i] = shown;
                 continue;
             }
             Quaternionf q = rot(out, b);
-            Quaternionf was = l.q[i];
-            if (!fresh && was != null) {
-                if (was.dot(q) < 0) q.mul(-1);
-                float ang = (float) Math.toDegrees(2 * Math.acos(MathHelper.clamp(Math.abs(was.dot(q)), 0, 1)));
-                if (ang > max && ang > 1e-3f) {
-                    q = new Quaternionf(was).slerp(q, max / ang);
-                    write(out, b, q, out.get(b, Pose.PITCH), out.get(b, Pose.YAW), out.get(b, Pose.ROLL));
+            if (fresh || l.target[i] == null) {
+                l.off[i].zero();
+                l.vel[i].zero();
+            } else {
+                Quaternionf was = l.target[i];
+                float jump = (float) Math.toDegrees(2 * Math.acos(MathHelper.clamp(Math.abs(was.dot(q)), 0, 1)));
+                if (jump > JUMP) {
+                    // A join: the offset that keeps the body where it was drawn, to be worked off from here.
+                    Quaternionf o = new Quaternionf(l.shown[i]).mul(new Quaternionf(q).conjugate());
+                    if (o.w < 0) o.mul(-1);
+                    l.off[i].set(rotVec(o));
                 }
+                Vector3f a = new Vector3f(l.off[i]).mul(-omega * omega).sub(new Vector3f(l.vel[i]).mul(2 * omega));
+                l.vel[i].add(a.mul(dt));
+                l.off[i].add(new Vector3f(l.vel[i]).mul(dt));
             }
-            l.q[i] = rot(out, b);
+            l.target[i] = new Quaternionf(q);
+            Quaternionf shown = l.off[i].lengthSquared() < 1e-8f ? new Quaternionf(q) : fromRotVec(l.off[i]).mul(q);
+            if (l.off[i].lengthSquared() >= 1e-8f) write(out, b, shown, out.get(b, Pose.PITCH), out.get(b, Pose.YAW), out.get(b, Pose.ROLL));
+            l.shown[i] = shown;
         }
+        // The body's own shift (bob, drop, lean) joined up the same way.
+        for (int a = 0; a < 3; a++) {
+            float t = out.offset[a];
+            if (fresh) l.moveOff[a] = l.moveVel[a] = 0;
+            else {
+                if (Math.abs(t - l.moveT[a]) > JUMP_MOVE) l.moveOff[a] = l.moveShown[a] - t;
+                float acc = -omega * omega * l.moveOff[a] - 2 * omega * l.moveVel[a];
+                l.moveVel[a] += acc * dt;
+                l.moveOff[a] += l.moveVel[a] * dt;
+            }
+            l.moveT[a] = t;
+            out.offset[a] = t + l.moveOff[a];
+            l.moveShown[a] = out.offset[a];
+        }
+        l.primed = true;
+    }
+
+    private static Vector3f rotVec(Quaternionf q) {
+        float sinHalf = (float) Math.sqrt(q.x * q.x + q.y * q.y + q.z * q.z);
+        if (sinHalf < 1e-6f) return new Vector3f(q.x, q.y, q.z).mul(2);
+        float ang = 2 * (float) Math.atan2(sinHalf, q.w);
+        return new Vector3f(q.x, q.y, q.z).mul(ang / sinHalf);
+    }
+
+    private static Quaternionf fromRotVec(Vector3f r) {
+        float ang = r.length();
+        if (ang < 1e-6f) return new Quaternionf();
+        return new Quaternionf().rotationAxis(ang, r.x / ang, r.y / ang, r.z / ang);
     }
 
     /** Someone gone: forget them. */

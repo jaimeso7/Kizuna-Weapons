@@ -2957,8 +2957,11 @@ public final class Fight {
     }
 
     public static void react(LivingEntity e, Pose out) {
-        dodgePose(e, out);
-        suspendedPose(e, out);
+        // On a chain, bars or a rope: that's the body's pose; a flip or a dodge from before the catch isn't.
+        boolean holding = e instanceof PlayerEntity pl && Rigging.of(pl) != Rigging.Mode.NONE;
+        if (holding) DODGES.remove(e.getId());
+        else dodgePose(e, out);
+        if (!holding) suspendedPose(e, out);
         dazedPose(e, out);
         React r = HITS.get(e.getId());
         if (r == null) return;
