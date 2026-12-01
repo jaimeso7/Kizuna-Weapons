@@ -26,6 +26,9 @@ public final class KataModClient implements ClientModInitializer {
                 if (mc.currentScreen == null) mc.setScreen(new BoutSetupScreen(payload.botsOnly()));
             } else if (mc.currentScreen instanceof BoutSetupScreen s) s.dropped();
         });
+        // Transitions (between rounds, teleports): the curtain over the screen.
+        net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.registerGlobalReceiver(net.pglol.katamod.BoutNet.Curtain.ID, (payload, ctx) -> Curtain.play(payload.kind(), payload.ticks()));
+        net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback.EVENT.register((c, tick) -> Curtain.hud(c));
         // The bout says who you're facing: locked on to them (or let go).
         net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.registerGlobalReceiver(net.pglol.katamod.BoutNet.Focus.ID, (payload, ctx) -> net.pglol.kata.client.Fight.lockOn(payload.entity()));
         // The shop seal in the meditation menu (this server's; Kata Core alone has none).

@@ -22,9 +22,10 @@ public final class BoutSetupScreen extends Screen {
         {"倒し", "TAKEDOWN", "Put them down three times.", "A free fight."},
         {"お山の大将", "OYAMA NO TAISHO", "King of the hill.", "Hold the mat."},
         {"百人組手", "GAUNTLET", "Bot after bot.", "How long can you last?"},
+        {"乱戦", "RANSEN", "Teams: players and bots.", "Last side standing."},
     };
     /** The cards, in order, as the server's mode numbers. */
-    private static final int[] MODE_OF = {BoutNet.OFFICIAL, BoutNet.SUDDEN, BoutNet.KNOCKOUT, BoutNet.TAKEDOWN, BoutNet.KOTH, BoutNet.GAUNTLET};
+    private static final int[] MODE_OF = {BoutNet.OFFICIAL, BoutNet.SUDDEN, BoutNet.KNOCKOUT, BoutNet.TAKEDOWN, BoutNet.KOTH, BoutNet.GAUNTLET, BoutNet.BRAWL};
     private static final int[] ROUNDS = {1, 3, 5}, MINUTES = {1, 2, 3, 5};
     private static final String[] LEVELS = {"SHODAN", "NORMAL", "EXPERT", "MASTER"};
 
@@ -32,7 +33,7 @@ public final class BoutSetupScreen extends Screen {
     private int card = 0, bots = 0, rounds = 0, minutes = 2, level = 1;
     private boolean sent;
     private final long openedAt = System.nanoTime();
-    private final float[] hover = new float[6];
+    private final float[] hover = new float[8];
 
     public BoutSetupScreen(boolean botsOnly) {
         super(Text.literal("The bout"));
@@ -64,7 +65,7 @@ public final class BoutSetupScreen extends Screen {
     }
 
     private int cardW() {
-        return Math.min(132, (width - 60) / 3);
+        return Math.min(120, (width - 60) / 4);
     }
 
     private static final int CH = 62, GAP = 8;
@@ -74,33 +75,34 @@ public final class BoutSetupScreen extends Screen {
     }
 
     private int cardX(int i) {
-        int cw = cardW(), total = cw * 3 + GAP * 2;
-        return width / 2 - total / 2 + (i % 3) * (cw + GAP);
+        int cw = cardW(), total = cw * 4 + GAP * 3;
+        return width / 2 - total / 2 + (i % 4) * (cw + GAP);
     }
 
     private int cardY(int i) {
-        return cardsY() + (i / 3) * (CH + GAP);
+        return cardsY() + (i / 4) * (CH + GAP);
     }
 
     /** The settings rows: label, options, which is chosen, whether it applies to this bout. */
     private String[][] rowOptions() {
-        String[] who = mode() == BoutNet.KOTH ? new String[] {"OTHERS LINE UP", "BOTS LINE UP"} : new String[] {"A CHALLENGER", "A BOT"};
+        String[] who = mode() == BoutNet.BRAWL ? new String[] {"TWO TEAMS", "CO-OP VS BOTS", "FREE FOR ALL"}
+            : mode() == BoutNet.KOTH ? new String[] {"OTHERS LINE UP", "BOTS LINE UP"} : new String[] {"A CHALLENGER", "A BOT"};
         return new String[][] {who, {"BEST OF 1", "BEST OF 3", "BEST OF 5"}, {"1 MIN", "2 MIN", "3 MIN", "5 MIN"}, LEVELS};
     }
 
     private boolean rowOn(int r) {
         int m = mode();
         return switch (r) {
-            case 0 -> !botsOnly && m != BoutNet.GAUNTLET;
-            case 1 -> m != BoutNet.KOTH && m != BoutNet.GAUNTLET;
+            case 0 -> (!botsOnly || m == BoutNet.BRAWL) && m != BoutNet.GAUNTLET;
+            case 1 -> m != BoutNet.KOTH && m != BoutNet.GAUNTLET && m != BoutNet.BRAWL;
             case 2 -> m != BoutNet.GAUNTLET;
-            default -> bots == 1 || botsOnly || m == BoutNet.GAUNTLET;
+            default -> bots >= 1 || botsOnly || m == BoutNet.GAUNTLET || m == BoutNet.BRAWL;
         };
     }
 
     private int rowSel(int r) {
         return switch (r) {
-            case 0 -> bots;
+            case 0 -> mode() != BoutNet.BRAWL && bots > 1 ? 1 : bots;
             case 1 -> rounds;
             case 2 -> minutes;
             default -> level;
@@ -117,7 +119,7 @@ public final class BoutSetupScreen extends Screen {
     }
 
     private int rowsY() {
-        return cardY(3) + CH + 14;
+        return cardY(4) + CH + 14;
     }
 
     private static final int ROW_H = 15, ROW_GAP = 5, OPT_W = 74;
@@ -229,7 +231,7 @@ public final class BoutSetupScreen extends Screen {
         if (sent) return;
         sent = true;
         if (ClientPlayNetworking.canSend(BoutNet.Choose.ID))
-            ClientPlayNetworking.send(new BoutNet.Choose(mode(), botsOnly ? 1 : bots, ROUNDS[rounds], MINUTES[minutes], level));
+            ClientPlayNetworking.send(new BoutNet.Choose(mode(), mode() == BoutNet.BRAWL ? bots : botsOnly ? 1 : Math.min(1, bots), ROUNDS[rounds], MINUTES[minutes], level));
         close();
     }
 

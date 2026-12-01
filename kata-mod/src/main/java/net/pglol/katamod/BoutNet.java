@@ -11,7 +11,7 @@ public final class BoutNet {
     private BoutNet() {}
 
     /** The kinds of bout. */
-    public static final int OFFICIAL = 0, KNOCKOUT = 1, KOTH = 2, SUDDEN = 3, TAKEDOWN = 4, GAUNTLET = 5;
+    public static final int OFFICIAL = 0, KNOCKOUT = 1, KOTH = 2, SUDDEN = 3, TAKEDOWN = 4, GAUNTLET = 5, BRAWL = 6;
 
     /**
      * phase: 0 none, 1 waiting (waitSecs = seconds left, or 0 waiting on a challenger), 2 ready, 3 fight, 4 break,
@@ -103,7 +103,25 @@ public final class BoutNet {
         }
     }
 
+    /**
+     * A transition on screen: kind 0 a fade to black and back, 1 shoji doors sliding shut and open again,
+     * 2 a soft veil (for people watching); ticks long, the middle of it the moment things move behind it.
+     */
+    public record Curtain(int kind, int ticks) implements CustomPayload {
+        public static final Id<Curtain> ID = new Id<>(Identifier.of(KataMod.ID, "curtain"));
+        public static final PacketCodec<RegistryByteBuf, Curtain> CODEC = PacketCodec.of((v, b) -> {
+            b.writeVarInt(v.kind);
+            b.writeVarInt(v.ticks);
+        }, b -> new Curtain(b.readVarInt(), b.readVarInt()));
+
+        @Override
+        public Id<? extends CustomPayload> getId() {
+            return ID;
+        }
+    }
+
     static void register() {
+        PayloadTypeRegistry.playS2C().register(Curtain.ID, Curtain.CODEC);
         PayloadTypeRegistry.playS2C().register(Focus.ID, Focus.CODEC);
         PayloadTypeRegistry.playS2C().register(Bout.ID, Bout.CODEC);
         PayloadTypeRegistry.playS2C().register(Setup.ID, Setup.CODEC);

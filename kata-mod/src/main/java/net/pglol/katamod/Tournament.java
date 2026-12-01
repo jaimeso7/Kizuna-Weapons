@@ -93,8 +93,14 @@ public final class Tournament {
             if (b == null) return true;
             e.setHealth(1);
             Bout.Fighter f = b.of(e);
-            if (f != null && (b.phase == Phase.FIGHT || b.phase == Phase.BREAK)) b.knockedOut(f);
+            if (b.mode == BoutNet.BRAWL) b.brawlOut(e, "is knocked out");
+            else if (f != null && (b.phase == Phase.FIGHT || b.phase == Phase.BREAK)) b.knockedOut(f);
             return false;
+        });
+        // A brawl's teams: no hurting your own side.
+        ServerLivingEntityEvents.ALLOW_DAMAGE.register((victim, src, amount) -> {
+            Bout b = boutOf(victim);
+            return b == null || b.mode != BoutNet.BRAWL || !(src.getAttacker() instanceof LivingEntity a) || !b.sameTeam(a, victim);
         });
         CommandRegistrationCallback.EVENT.register((d, reg, env) -> d.register(CommandManager.literal("tapout").executes(c -> {
             ServerPlayerEntity p = c.getSource().getPlayerOrThrow();
@@ -190,7 +196,201 @@ public final class Tournament {
         private final List<Object[]> glides = new ArrayList<>();
 
         boolean fighting(LivingEntity e) {
+            if (mode == BoutNet.BRAWL) {
+                for (Member m : brawl) if (m.e == e && !m.out) return true;
+                return false;
+            }
             return (aka != null && aka.e == e) || (ao != null && ao.e == e);
+        }
+
+        // ---- the brawl (ransen): teams of players and bots together on the mat
+
+        static final class Member {
+            final LivingEntity e;
+            final int team;
+            final boolean bot;
+            boolean out;
+
+            Member(LivingEntity e, int team, boolean bot) {
+                this.e = e;
+                this.team = team;
+                this.bot = bot;
+            }
+        }
+
+        private final List<Member> brawl = new ArrayList<>();
+        /** 0: two teams (bots fill them), 1: everyone on the mat against bots, 2: free for all. */
+        private int brawlTeams, gatherUntil;
+        private final List<ServerPlayerEntity> gathered = new ArrayList<>();
+
+        boolean sameTeam(LivingEntity a, LivingEntity b) {
+            int ta = -1, tb = -2;
+            for (Member m : brawl) {
+                if (m.e == a) ta = m.team;
+                if (m.e == b) tb = m.team;
+            }
+            return ta == tb;
+        }
+
+        private static final String[] TEAM = {"RED", "BLUE"};
+
+        private void brawlTick(ServerWorld w, int now) {
+            switch (phase) {
+                case LINEUP -> {
+                    // Gathering: anyone stepping on in the next few seconds is in it.
+                    for (ServerPlayerEntity p : w.getPlayers(p -> onMat(p) && p.isAlive() && !p.isSpectator() && !gathered.contains(p))) gathered.add(p);
+                    gathered.removeIf(p -> p.isRemoved() || p.squaredDistanceTo(cx, y, cz) > 24 * 24);
+                    if (gathered.isEmpty()) {
+                        cleanup();
+                        return;
+                    }
+                    if (now >= gatherUntil) startBrawl(w, now);
+                    else if (now % 10 == 0) scoreboard(w);
+                }
+                case READY -> {
+                    if (now >= until) {
+                        phase = Phase.FIGHT;
+                        call(w, "始め", "HAJIME", brawlTeams == 2 ? "Last one standing" : "Last team standing", 0, false);
+                    }
+                }
+                case FIGHT -> {
+                    for (Member m : brawl) {
+                        if (m.out) continue;
+                        boolean gone = m.e.isRemoved() || !m.e.isAlive() || m.e.getWorld() != w || (m.e instanceof ServerPlayerEntity p && (p.isDisconnected() || p.isSpectator()));
+                        if (gone) {
+                            m.out = true;
+                            continue;
+                        }
+                        if (!onMat(m.e) && (m.e.isOnGround() || m.e.getY() < y - 0.1)) {
+                            brawlOut(m.e, "is off the mat");
+                            return;
+                        }
+                        // The bots go for whoever's nearest on another side.
+                        if (m.bot && m.e instanceof Dummy d && now % 10 == 0) {
+                            LivingEntity best = null;
+                            double bd = 1e9;
+                            for (Member o : brawl)
+                                if (!o.out && o.team != m.team && o.e.squaredDistanceTo(d) < bd) {
+                                    bd = o.e.squaredDistanceTo(d);
+                                    best = o.e;
+                                }
+                            if (best != null) d.engage(best, 40);
+                        }
+                    }
+                    if (now % 10 == 0) scoreboard(w);
+                    java.util.Set<Integer> teams = new HashSet<>();
+                    for (Member m : brawl) if (!m.out) teams.add(m.team);
+                    if (teams.size() <= 1) finishBrawl(w, teams.isEmpty() ? -1 : teams.iterator().next());
+                    else if (now - started > boutTicks) finishBrawl(w, -1);
+                }
+                case DONE -> {
+                    if (now >= until) cleanup();
+                }
+                default -> { }
+            }
+        }
+
+        private void startBrawl(ServerWorld w, int now) {
+            brawl.clear();
+            List<ServerPlayerEntity> ps = new ArrayList<>(gathered);
+            gathered.clear();
+            LivingEntity like = ps.get(0);
+            int n = ps.size();
+            switch (brawlTeams) {
+                case 1 -> {
+                    for (ServerPlayerEntity p : ps) brawl.add(new Member(p, 0, false));
+                    int bots = MathHelper.clamp(n + 1, 2, 6);
+                    for (int i = 0; i < bots; i++) brawl.add(new Member(spawnBot(w, aoMark, like, level), 1, true));
+                }
+                case 2 -> {
+                    for (int i = 0; i < n; i++) brawl.add(new Member(ps.get(i), i, false));
+                    for (int i = n; i < Math.max(4, n + 1) && i < 8; i++) brawl.add(new Member(spawnBot(w, aoMark, like, level), i, true));
+                }
+                default -> {
+                    int size = Math.max(2, (n + 1) / 2);
+                    int[] count = new int[2];
+                    for (int i = 0; i < n; i++) {
+                        brawl.add(new Member(ps.get(i), i % 2, false));
+                        count[i % 2]++;
+                    }
+                    for (int t = 0; t < 2; t++)
+                        for (int k = count[t]; k < size; k++) brawl.add(new Member(spawnBot(w, t == 0 ? akaMark : aoMark, like, level), t, true));
+                }
+            }
+            for (Member m : brawl) {
+                m.e.setHealth(m.e.getMaxHealth());
+                if (m.e instanceof Dummy d) d.calm();
+            }
+            // Out to their places: the two sides at the two ends; a free for all round a ring.
+            int[] k = new int[8];
+            for (int i = 0; i < brawl.size(); i++) {
+                Member m = brawl.get(i);
+                Vec3d at;
+                float yaw;
+                if (brawlTeams == 2) {
+                    double a = Math.PI * 2 * i / brawl.size(), rad = Math.min(3.5, Math.min(area.x1() - area.x0(), area.z1() - area.z0()) / 2.0 - 1);
+                    at = new Vec3d(cx + Math.cos(a) * rad, y, cz + Math.sin(a) * rad);
+                    yaw = (float) Math.toDegrees(Math.atan2(-(cx - at.x), cz - at.z));
+                } else {
+                    int j = k[m.team]++;
+                    Vec3d base = m.team == 0 ? akaMark : aoMark;
+                    double spread = (j - 1) * 1.4;
+                    at = alongX ? base.add(0, 0, spread) : base.add(spread, 0, 0);
+                    yaw = m.team == 0 ? akaYaw : aoYaw;
+                }
+                place(m.e, at, yaw);
+                if (m.e instanceof ServerPlayerEntity p) for (Member o : brawl) if (o.team != m.team) { focus(p, o.e.getId()); break; }
+            }
+            started = now;
+            phase = Phase.READY;
+            until = now + 70;
+            String what = switch (brawlTeams) {
+                case 1 -> n + (n == 1 ? " fighter" : " fighters") + " against " + (brawl.size() - n) + " bots";
+                case 2 -> brawl.size() + " in, one comes out";
+                default -> "Red against blue, " + brawl.size() / 2 + " a side";
+            };
+            call(w, "乱戦", "RANSEN", what, 0, false);
+        }
+
+        /** Out of the brawl: knocked out, or off the mat. Players off to the side; bots gone. */
+        void brawlOut(LivingEntity e, String why) {
+            for (Member m : brawl) {
+                if (m.e != e || m.out) continue;
+                m.out = true;
+                e.setHealth(e.getMaxHealth());
+                if (m.bot) {
+                    world.spawnParticles(ParticleTypes.CLOUD, e.getX(), e.getY() + 0.9, e.getZ(), 14, 0.3, 0.5, 0.3, 0.02);
+                    e.discard();
+                } else {
+                    int i = 0;
+                    for (Member o : brawl) if (o.out && !o.bot) i++;
+                    place(e, linePos(i - 1), lineYaw());
+                    focus(e, -1);
+                }
+                call(world, "退場", "OUT", nameOf(e) + " " + why, brawlTeams == 2 ? 3 : m.team == 0 ? 1 : 2, true);
+                return;
+            }
+        }
+
+        private void finishBrawl(ServerWorld w, int team) {
+            phase = Phase.DONE;
+            until = w.getServer().getTicks() + 90;
+            for (Member m : brawl) if (m.e instanceof Dummy d && !m.out) d.calm();
+            String who;
+            if (team < 0) who = "Time, and nobody's won it";
+            else if (brawlTeams == 2) {
+                LivingEntity last = null;
+                for (Member m : brawl) if (!m.out && m.team == team) last = m.e;
+                who = (last == null ? "Someone" : nameOf(last)) + " is the last one standing";
+            } else who = (brawlTeams == 1 ? (team == 0 ? "The fighters" : "The bots") : TEAM[team]) + " take it";
+            call(w, "勝負あり", "SHOBU ARI", who, team == 0 ? 1 : team == 1 ? 2 : 0, false);
+            for (Member m : brawl)
+                if (m.e instanceof ServerPlayerEntity sp) {
+                    boolean won = m.team == team;
+                    Shop.add(sp, area.credits(won ? 45 : 10));
+                    Shop.xp(sp, won ? 60 : 25);
+                }
+            w.playSound(null, cx, y, cz, SoundEvents.UI_TOAST_CHALLENGE_COMPLETE, SoundCategory.PLAYERS, 0.8f, 1f);
         }
 
         Fighter of(Entity e) {
@@ -244,11 +444,35 @@ public final class Tournament {
             int akaS = aka == null ? 0 : mode == BoutNet.KOTH ? points.getOrDefault(aka.e, 0) : mode == BoutNet.TAKEDOWN ? aka.downs : mode == BoutNet.GAUNTLET ? gauntletWins : aka.score;
             int aoS = ao == null ? 0 : mode == BoutNet.KOTH ? points.getOrDefault(ao.e, 0) : mode == BoutNet.TAKEDOWN ? ao.downs : ao.score;
             String akaN = aka != null ? aka.name() : phase == Phase.LINEUP && king != null ? nameOf(king) : phase == Phase.SETUP && chooser != null ? nameOf(chooser) : "";
+            String aoN = ao == null ? "" : ao.name();
+            if (mode == BoutNet.BRAWL) {
+                // Who's still in, a side each (or, a free for all, how many are left).
+                int[] in = new int[2];
+                int left = 0;
+                for (Member m : brawl) if (!m.out) {
+                    left++;
+                    if (m.team < 2) in[m.team]++;
+                }
+                if (phase == Phase.LINEUP) {
+                    akaN = "RANSEN";
+                    aoN = gathered.size() + " IN";
+                    wait = Math.max(0, gatherUntil - now) / 20;
+                } else if (brawlTeams == 2) {
+                    akaN = "FREE FOR ALL";
+                    aoN = left + " LEFT";
+                    akaS = aoS = 0;
+                } else {
+                    akaN = brawlTeams == 1 ? "FIGHTERS" : "RED";
+                    aoN = brawlTeams == 1 ? "BOTS" : "BLUE";
+                    akaS = in[0];
+                    aoS = in[1];
+                }
+            }
             for (ServerPlayerEntity p : w.getPlayers()) {
                 if (p.squaredDistanceTo(cx, y, cz) > 48 * 48) continue;
                 if (!ServerPlayNetworking.canSend(p, BoutNet.Bout.ID)) continue;
                 int you = aka != null && aka.e == p ? 1 : ao != null && ao.e == p ? 2 : 0;
-                ServerPlayNetworking.send(p, new BoutNet.Bout(ph, akaN, ao == null ? "" : ao.name(), akaS, aoS,
+                ServerPlayNetworking.send(p, new BoutNet.Bout(ph, akaN, aoN, akaS, aoS,
                     aka == null ? 0 : aka.fouls, ao == null ? 0 : ao.fouls, left(now), you, seq, cKanji, cRomaji, cSub, cSide, cMinor, wait,
                     mode, hp(aka), hp(ao), ln.toString(), aka == null ? 0 : aka.rounds, ao == null ? 0 : ao.rounds, bestOf));
             }
@@ -277,7 +501,7 @@ public final class Tournament {
             ServerWorld w = (ServerWorld) p.getWorld();
             int now = w.getServer().getTicks();
             int m = c.mode();
-            if (m < 0 || m > BoutNet.GAUNTLET || !onMat(p)) {
+            if (m < 0 || m > BoutNet.BRAWL || !onMat(p)) {
                 resting.add(p.getUuid());
                 chooser = null;
                 phase = Phase.IDLE;
@@ -286,11 +510,20 @@ public final class Tournament {
             }
             mode = m;
             bots = c.bots() == 1 || area.botsOnly() || m == BoutNet.GAUNTLET;
-            bestOf = m == BoutNet.KOTH || m == BoutNet.GAUNTLET ? 1 : c.rounds() == 5 ? 5 : c.rounds() == 3 ? 3 : 1;
+            bestOf = m == BoutNet.KOTH || m == BoutNet.GAUNTLET || m == BoutNet.BRAWL ? 1 : c.rounds() == 5 ? 5 : c.rounds() == 3 ? 3 : 1;
             boutTicks = MathHelper.clamp(c.minutes(), 1, 5) * 60 * 20;
             level = MathHelper.clamp(c.level(), 0, 3);
             chooser = null;
             gauntletWins = 0;
+            if (mode == BoutNet.BRAWL) {
+                brawlTeams = MathHelper.clamp(c.bots(), 0, 2);
+                gathered.clear();
+                gathered.add(p);
+                gatherUntil = now + 160;
+                phase = Phase.LINEUP;
+                call(w, "乱戦", "RANSEN", "Step onto the mat to join in", 0, true);
+                return;
+            }
             if (mode == BoutNet.KOTH) {
                 line.clear();
                 points.clear();
@@ -358,7 +591,11 @@ public final class Tournament {
                 if (e instanceof Dummy d) {
                     d.calm();
                     Vec3d at = linePos(i);
-                    if (d.squaredDistanceTo(at) > 0.5 && !gliding(d)) place(d, at, lineYaw());
+                    // Walked there (it's off the mat, in the crowd's view: no curtain for a bot finding its place).
+                    if (d.squaredDistanceTo(at) > 0.5 && !gliding(d)) {
+                        if (d.squaredDistanceTo(at) > 64) snap(d, at, lineYaw());
+                        else d.setHome(BlockPos.ofFloored(at)); // it walks back to its spot by itself
+                    } else if (d.squaredDistanceTo(at) <= 0.5) d.setYaw(lineYaw());
                 }
             }
         }
@@ -381,6 +618,10 @@ public final class Tournament {
                 for (VillagerEntity v : w.getEntitiesByClass(VillagerEntity.class, box.expand(2), v -> v != ref && v.hasCustomName() && "Referee".equals(v.getCustomName().getString()))) v.discard();
             }
             if (phase == Phase.READY || phase == Phase.FIGHT || phase == Phase.BREAK) keepOff(w);
+            if (mode == BoutNet.BRAWL && phase != Phase.IDLE && phase != Phase.SETUP) {
+                brawlTick(w, now);
+                return;
+            }
             switch (phase) {
                 case IDLE, WAITING -> lookForFighters(w, now);
                 case SETUP -> {
@@ -705,37 +946,47 @@ public final class Tournament {
             return false;
         }
 
+        /** Ticks a transition lasts (the move happens at its middle, behind it). */
+        static final int CURTAIN = 26;
+        private int curtainMid = -1;
+
+        /**
+         * Someone to their mark: never snapped there in view. The ones moved see shoji doors slide shut
+         * (fighters) or a fade (the line), are moved while it's closed, and it opens on them in place;
+         * anyone watching nearby gets a soft veil over the moment, and a puff where they went from and to.
+         */
         private void place(LivingEntity e, Vec3d at, float yaw) {
             glides.removeIf(g -> g[0] == e);
-            double d = e.getPos().distanceTo(at);
-            if (d > 14 || e.getWorld() != world) {
+            int now = world.getServer().getTicks();
+            if (e.getWorld() != world) {
                 snap(e, at, yaw);
                 return;
             }
-            int ticks = (int) MathHelper.clamp(6 + d * 2.2, 8, 26);
-            glides.add(new Object[] {e, e.getPos(), at, e.getYaw(), yaw, world.getServer().getTicks(), ticks});
+            if (curtainMid < now) {
+                curtainMid = now + CURTAIN / 2;
+                for (ServerPlayerEntity v : world.getPlayers(v -> v.squaredDistanceTo(cx, y, cz) < 40 * 40))
+                    if (v != e && !fighting(v) && !line.contains(v)) curtain(v, 2);
+            }
+            if (e instanceof ServerPlayerEntity p) curtain(p, fighting(p) || p == king ? 1 : 0);
+            glides.add(new Object[] {e, at, yaw});
         }
 
+        private static void curtain(ServerPlayerEntity p, int kind) {
+            if (ServerPlayNetworking.canSend(p, BoutNet.Curtain.ID)) ServerPlayNetworking.send(p, new BoutNet.Curtain(kind, CURTAIN));
+        }
+
+        /** The middle of a transition: everyone waiting to move is moved, behind it. */
         private void glide(int now) {
-            for (var it = glides.iterator(); it.hasNext(); ) {
-                Object[] g = it.next();
+            if (glides.isEmpty() || now < curtainMid) return;
+            for (Object[] g : glides) {
                 LivingEntity e = (LivingEntity) g[0];
-                if (e.isRemoved()) {
-                    it.remove();
-                    continue;
-                }
-                Vec3d from = (Vec3d) g[1], to = (Vec3d) g[2];
-                float y0 = (float) g[3], y1 = (float) g[4];
-                int t0 = (int) g[5], n = (int) g[6];
-                float u = MathHelper.clamp((now - t0) / (float) n, 0, 1);
-                float k = u * u * (3 - 2 * u);
-                Vec3d at = from.lerp(to, k);
-                // A little lift through the middle so it reads as a step, not a slide through the floor.
-                at = at.add(0, Math.sin(Math.PI * k) * 0.06, 0);
-                float yaw = y0 + MathHelper.wrapDegrees(y1 - y0) * k;
-                snap(e, at, yaw);
-                if (u >= 1) it.remove();
+                if (e.isRemoved()) continue;
+                Vec3d to = (Vec3d) g[1];
+                world.spawnParticles(ParticleTypes.CLOUD, e.getX(), e.getY() + 0.9, e.getZ(), 10, 0.25, 0.45, 0.25, 0.01);
+                snap(e, to, (float) g[2]);
+                world.spawnParticles(ParticleTypes.CLOUD, to.x, to.y + 0.9, to.z, 10, 0.25, 0.45, 0.25, 0.01);
             }
+            glides.clear();
         }
 
         private static void snap(LivingEntity e, Vec3d at, float yaw) {
@@ -760,6 +1011,10 @@ public final class Tournament {
         // ---- judging
 
         void landed(LivingEntity by, LivingEntity t, Fighting.Move m, Fighting.Part part, float power, boolean down) {
+            if (mode == BoutNet.BRAWL) {
+                if (phase == Phase.FIGHT && t.getHealth() <= 1.01f) brawlOut(t, "is knocked out");
+                return;
+            }
             Fighter a = of(by), b = of(t);
             if (a == null || b == null || a == b || !(by.getWorld() instanceof ServerWorld w)) return;
             if (mode != BoutNet.OFFICIAL && mode != BoutNet.SUDDEN) {
@@ -949,6 +1204,16 @@ public final class Tournament {
                     resting.add(e.getUuid());
                 }
             }
+            for (Member m : brawl) {
+                if (m.bot) m.e.discard();
+                else if (!m.e.isRemoved()) {
+                    m.e.setHealth(m.e.getMaxHealth());
+                    resting.add(m.e.getUuid());
+                    focus(m.e, -1);
+                }
+            }
+            brawl.clear();
+            gathered.clear();
             line.clear();
             points.clear();
             glides.clear();
