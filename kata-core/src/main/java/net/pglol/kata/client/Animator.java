@@ -109,14 +109,27 @@ public final class Animator {
         final float[] armP = new float[2], armR = new float[2], legP = new float[2], legR = new float[2];
         float ftFwd, ftSide, ftVy, ftYaw;
         boolean ftInit;
+        long frame = -1;
     }
 
     private static final Map<Integer, State> STATES = new HashMap<>();
+    /** The world frame being drawn (counted at the start of each). */
+    static long frame;
+
+    static void newFrame() {
+        frame++;
+    }
 
     public static Pose pose(PlayerEntity p, float td) {
         State s = STATES.computeIfAbsent(p.getId(), k -> new State());
         long now = System.nanoTime();
         float dt = MathHelper.clamp((now - s.last) / 1e9f, 0, 0.1f);
+        // Posed once a frame: anyone else asking this frame (a strike's reach, a hand's touch, a hitbox)
+        // gets the body exactly as it's drawn, and the layers' clocks only move once a frame. (The deck's
+        // preview is its own body.)
+        boolean previewing = Fight.previewing && p == MinecraftClient.getInstance().player;
+        if (!s.first && s.out != null && s.frame == frame && dt < 0.05f && !previewing) return s.out;
+        s.frame = frame;
         s.last = now;
         if (STATES.size() > 256) {
             var w = MinecraftClient.getInstance().world;
@@ -269,6 +282,8 @@ public final class Animator {
         Rigging.pose(p, td, out); // on a chain, bars, a rope
         // A strike lands on top of the springs: the body drives it, the fist travels its path.
         Fight.apply(p, td, out);
+        Clips.pose(p, out); // authored animations: a move's own, or one an addon plays
+        net.pglol.kata.api.client.KataClientApi.runLayers(p, td, out); // addons' layers (a weapon held, a power)
         Fight.react(p, out); // a hit landing: the body reacts to where and how it was struck
         Contact.track(p, td, out); // guard up: the arm out to what's coming in
         Contact.apply(p, td, out); // a block: the blocking limb onto the strike, where it really is
@@ -281,6 +296,8 @@ public final class Animator {
         // (The deck's preview is drawn from the same player as the body in the world, in the same frame:
         // it keeps its own track, so neither drags the other.)
         boolean preview = Fight.previewing && p == MinecraftClient.getInstance().player;
+        // The body's weight: sway, blows, contact (see Physique).
+        if (!preview && Fight.previewFixed < 0) Physique.apply(p, td, out);
         if (Fight.previewFixed < 0) Fluid.settle(preview ? ~p.getId() : p.getId(), out);
         if (!preview) Contact.record(p, out, td); // where its limbs are, for anything that has to meet them
         if (!preview) Fight.drawTrail(p, out, td);

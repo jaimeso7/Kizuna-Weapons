@@ -66,6 +66,7 @@ public final class KataCore implements ModInitializer {
 
     @Override
     public void onInitialize() {
+        net.pglol.kata.api.KataApi.init(); // addons built on the core: their styles, animations, modules and code
         CommandRegistrationCallback.EVENT.register((d, reg, env) -> d.register(CommandManager.literal("kata")
             .requires(s -> s.hasPermissionLevel(2))
             .then(CommandManager.literal("dummy").executes(c -> {

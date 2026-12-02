@@ -1,0 +1,4 @@
+{
+  "_doc": "This addon's fighting styles, in order. Each name is a file here: <name>.json, the same format as Kata Core's own styles (see kata_core/styles/taijutsu.json in kata-core.jar for every field).",
+  "styles": ["ember"]
+}

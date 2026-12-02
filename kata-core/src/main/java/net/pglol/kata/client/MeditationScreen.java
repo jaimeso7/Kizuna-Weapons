@@ -34,11 +34,11 @@ import java.util.Map;
  * mobility). Moving, jumping or a click out on the world ends it.
  */
 public class MeditationScreen extends Screen {
-    public static final int EQUIPMENT = 0, INVENTORY = 1, DECK = 2, SYSTEM = 3;
+    public static final int EQUIPMENT = 0, INVENTORY = 1, DECK = 2, ARTS = 3, SYSTEM = 4;
 
     private static final int VERMILION = 0xFFD9472B, GOLD = 0xFFE0A64A, PAPER = 0xFFF0E9DC, SOFT = 0xFFA79F8E, FAINT = 0xFF5F5A52;
     private static final int INK = 0xF0111214, INK2 = 0xFF17181B, LINE = 0x26F0E9DC;
-    private static final String[] SEALS = {"装", "蔵", "型", "心"}, NAMES = {"EQUIPMENT", "STORAGE", "COMBAT DECK", "SYSTEM"};
+    private static final String[] SEALS = {"装", "蔵", "型", "術", "心"}, NAMES = {"EQUIPMENT", "STORAGE", "COMBAT DECK", "ARTS", "SYSTEM"};
 
     /**
      * A tab a game mod adds (the Kata server's shop, say): its seal, its name, and what it draws. Kata
@@ -284,6 +284,7 @@ public class MeditationScreen extends Screen {
             case EQUIPMENT -> equipment(c, mc, cx, cy, cw, ph - 70, alpha, dt);
             case INVENTORY -> inventory(c, mc, cx, cy, cw, ph - 70, alpha, dt);
             case DECK -> deck(c, mc, cx, cy, cw, ph - 70, alpha, dt);
+            case ARTS -> arts(c, mc, cx, cy, cw, ph - 70, alpha, dt);
             case SYSTEM -> system(c, mc, cx, cy, cw, ph - 70, alpha, dt);
             default -> {
                 int i = tab - SEALS.length;
@@ -870,6 +871,52 @@ public class MeditationScreen extends Screen {
         yy += 8;
         yy = sysButton(c, x, yy, bw, "Quit game", "", this::disconnect, a, dt, i);
         if (systemSide != null && !beside) systemSide.draw(this, c, x, yy + 14, w, y + h - yy - 14, a, dt);
+    }
+
+    /**
+     * Arts: what the fighting is built from. Kata Core's own schools, then every addon built on it (weapon
+     * mods, power mods, more styles), each with its kind and what it brings.
+     */
+    private void arts(DrawContext c, MinecraftClient mc, int x, int y, int w, int h, float a, float dt) {
+        title(c, x, y, "ARTS", "", a);
+        java.util.List<net.pglol.kata.api.KataModule> mods = new java.util.ArrayList<>();
+        java.util.Set<String> claimed = new java.util.HashSet<>();
+        for (var m : net.pglol.kata.api.KataApi.modules()) claimed.addAll(m.styles());
+        java.util.List<String> core = new java.util.ArrayList<>();
+        for (Fighting.Style s : Fighting.STYLES) if (!claimed.contains(s.id())) core.add(s.id());
+        mods.add(new net.pglol.kata.api.KataModule("kata_core", "Kata Core", "core", "The body, its movement and the schools of the empty hand.", 0xD9472B, "空", core));
+        mods.addAll(net.pglol.kata.api.KataApi.modules());
+        int yy = y + 22, cardH = 46, i = 0;
+        for (var m : mods) {
+            if (yy + cardH > y + h) break;
+            float in = stagger(0.1f, i, 0.05f) * a;
+            boolean on = over(x, yy, w, cardH - 4);
+            float hv = hover("art" + m.id(), on, dt);
+            int col = 0xFF000000 | m.color();
+            c.fill(x, yy, x + w, yy + cardH - 4, Ui.alpha(0xF0E9DC, (0.04f + 0.04f * hv) * in));
+            c.fill(x, yy, x + 2, yy + cardH - 4, Ui.alpha(col, in));
+            // The seal.
+            c.fill(x + 8, yy + 8, x + 34, yy + 34, Ui.alpha(col, 0.85f * in));
+            String seal = m.seal().isEmpty() ? "?" : m.seal().substring(0, 1);
+            Ui.text(c, textRenderer, seal, x + 21 - Ui.width(textRenderer, seal, 1.3f) / 2, yy + 15, 1.3f, Ui.alpha(PAPER, in));
+            Ui.text(c, textRenderer, m.name().toUpperCase(java.util.Locale.ROOT), x + 42, yy + 7, 0.75f, Ui.alpha(PAPER, in));
+            String kind = m.kind().toUpperCase(java.util.Locale.ROOT);
+            Ui.text(c, textRenderer, kind, x + w - 8 - Ui.width(textRenderer, kind, 0.5f), yy + 8, 0.5f, Ui.alpha(GOLD, in));
+            String blurb = textRenderer.trimToWidth(m.blurb(), (int) ((w - 50) / 0.55f));
+            Ui.text(c, textRenderer, blurb, x + 42, yy + 18, 0.55f, Ui.alpha(SOFT, in));
+            StringBuilder st = new StringBuilder();
+            for (String sid : m.styles()) {
+                for (Fighting.Style s : Fighting.STYLES) if (s.id().equals(sid)) {
+                    if (st.length() > 0) st.append("  ·  ");
+                    st.append(s.name()).append(" (").append(s.pool().length).append(")");
+                }
+            }
+            if (st.length() > 0) Ui.text(c, textRenderer, textRenderer.trimToWidth(st.toString(), (int) ((w - 50) / 0.5f)), x + 42, yy + 29, 0.5f, Ui.alpha(FAINT, in));
+            yy += cardH;
+            i++;
+        }
+        if (mods.size() == 1 && yy + 20 < y + h)
+            Ui.text(c, textRenderer, "Weapon and power mods built on Kata Core show here once installed.", x, yy + 4, 0.55f, Ui.alpha(FAINT, a));
     }
 
     private int sysButton(DrawContext c, int x, int y, int w, String label, String sub, Runnable run, float a, float dt, int i) {

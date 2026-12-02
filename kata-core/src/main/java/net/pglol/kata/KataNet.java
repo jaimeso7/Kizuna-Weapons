@@ -123,6 +123,8 @@ public final class KataNet {
     public static final int BRACE = 31;
     /** Act mode meaning "slammed into a wall"; side carries the speed (twentieths of a block a tick). */
     public static final int IMPACT = 32;
+    /** Server -> client (FightOf): an animation on that body (a: its number, see KataApi; -1 stop). */
+    public static final int ANIM = 60;
 
     /** Each player's current movement mode (as their game last said), for anyone who starts watching them. */
     public static final java.util.Map<java.util.UUID, int[]> MODES = new java.util.HashMap<>();

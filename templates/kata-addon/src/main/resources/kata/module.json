@@ -1,0 +1,9 @@
+{
+  "_doc": "How the menu's Arts tab shows this addon. kind: style | weapon | power. seal: one character. styles: the style ids this addon adds (from kata/styles/).",
+  "name": "Example Arts",
+  "kind": "style",
+  "seal": "炎",
+  "color": "#E07A2E",
+  "blurb": "A starter school: two strikes, one with its own animation.",
+  "styles": ["ember"]
+}

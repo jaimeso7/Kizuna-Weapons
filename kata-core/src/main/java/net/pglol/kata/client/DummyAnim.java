@@ -156,6 +156,8 @@ public final class DummyAnim {
             for (int a = 0; a < 3; a++) out.offset[a] = s.prev.offset[a] + (out.offset[a] - s.prev.offset[a]) * f;
         }
         s.prev = out.copy();
+        Clips.pose(d, out); // authored animations an addon plays on it
+        net.pglol.kata.api.client.KataClientApi.runLayers(d, td, out);
         Fight.react(d, out); // a hit landing on it
         Contact.track(d, td, out); // guard up: the arm out to what's coming in
         Contact.apply(d, td, out); // a block: met where the strike really is
@@ -163,6 +165,7 @@ public final class DummyAnim {
         Contact.slip(d, td, out); // a slip: off the line of what's coming
         Grip.pose(d, out); // caught in a hold
         Bow.pose(d, out);
+        Physique.apply(d, td, out); // its weight: sway, blows, contact
         Fluid.settle(d.getId(), out); // last: nothing jumps from one frame to the next
         Contact.record(d, out, td);
         Afterimages.record(d, out, td);

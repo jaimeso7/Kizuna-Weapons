@@ -49,6 +49,9 @@ public final class Fight {
     static boolean guard;
     /** Who your last strike touched, and when (an impact on them is yours). */
     private static int lastStruck = -1;
+    /** The last strike of yours that landed: which limb (for a guard it bounces off) and when it was shown landing. */
+    private static boolean lastRight, lastLeg;
+    private static long predictedAt;
     private static long lastStruckAt;
     /** /kdebug: show the striking limb and report every strike's fate. */
     static boolean debug;
@@ -916,9 +919,11 @@ public final class Fight {
                         float stop = stopOf(cur.heavy(), curPower);
                         curStart += (long) (stop * 1e9);
                         // Both bodies hold still for it, and you stop where you are (you don't skate on through them).
+                        // You hold on it; they don't: their body takes the blow the frame it lands (not after
+                        // the server has heard of it, not after the hold), so the impact reads as the impact.
                         freeze(p.getId(), stop);
-                        freeze(hit, stop);
                         lungeConnect(p);
+                        predictHit(mc, p, hit, packed, right, stop);
                         // The view kicks the way the strike went: a hook from the right swings it left, a
                         // straight or a kick drives it in.
                         ImpactFrames.jolt(joltYaw(cur, right, true), joltPitch(cur, true), cur.heavy() ? 0.6f + 0.6f * curPower : 0.45f);
@@ -1422,6 +1427,31 @@ public final class Fight {
      * and whoever's strike it was, their move paused right where it met), the view of the one it landed
      * on kicks the way it came from, and where it met: sparks and a ring of air thrown out round it.
      */
+    /**
+     * Your strike touches them: shown landing now, the way the server will say it did (it says so a
+     * round trip later, and then nothing's started twice). Their body takes the knock, your limb takes the
+     * rebound, the crack and the sparks are where it met.
+     */
+    private static void predictHit(MinecraftClient mc, ClientPlayerEntity p, int hit, int packed, boolean right, float stop) {
+        if (mc.world == null || cur == null || !(mc.world.getEntityById(hit) instanceof LivingEntity he)) return;
+        lastRight = right;
+        lastLeg = cur.leg();
+        predictedAt = clock();
+        int sideBits = (packed >> 18) & 3;
+        // Which side of them it came in on: as drawn, or else from the limb (a right hand lands on their left).
+        boolean fromRight = sideBits == 2 || (sideBits == 0 && !right);
+        int tier = !cur.heavy() ? 0 : curPower < 0.4f ? 0 : curPower < 0.8f ? 1 : 2;
+        int react = lastPart.ordinal() | cur.path().ordinal() << 2 | (fromRight ? 1 << 7 : 0) | (cur.heavy() ? 1 << 8 : 0) | tier << 9;
+        HITS.put(hit, new React(react, clock()));
+        Physique.struck(hit, lastPart, cur.path(), fromRight ? 1 : -1, cur.heavy(), curPower);
+        Physique.landed(p.getId(), right, cur.leg(), cur.heavy(), curPower);
+        // The crack of it, now (the server's sound of it isn't played for you).
+        mc.world.playSound(he.getX(), he.getY() + he.getHeight() * 0.6, he.getZ(),
+            cur.heavy() ? net.minecraft.sound.SoundEvents.ENTITY_PLAYER_ATTACK_KNOCKBACK : net.minecraft.sound.SoundEvents.ENTITY_PLAYER_ATTACK_STRONG,
+            net.minecraft.sound.SoundCategory.PLAYERS, 0.9f, (cur.heavy() ? 0.75f : 1f) + mc.world.random.nextFloat() * 0.2f, false);
+        impactFx(mc, he, p, cur.heavy(), cur.heavy() ? (curPower >= 0.8f ? 1 : curPower >= 0.4f ? 0.6f : 0.3f) : 1, tier, react & 3);
+    }
+
     private static void impact(MinecraftClient mc, int entity, int a) {
         if (mc.world == null || mc.player == null) return;
         Entity he = mc.world.getEntityById(entity);
@@ -1433,7 +1463,10 @@ public final class Fight {
         float power = !heavy ? 1 : tier == 2 ? 1 : tier == 1 ? 0.6f : 0.3f;
         float stop = stopOf(heavy, power);
         boolean mine = entity == lastStruck && clock() - lastStruckAt < 800_000_000L;
-        if (!FREEZE.containsKey(entity) || !mine) freeze(entity, stop);
+        // Shown already, the moment your strike touched them (see predictHit).
+        if (mine && clock() - predictedAt < 800_000_000L) return;
+        // Someone else's: their body takes it now (it isn't held still: the one who threw it is).
+        Physique.struck(entity, Fighting.Part.values()[(a & 3) % Fighting.Part.values().length], path, fromRight ? 1 : -1, heavy, power);
         // Whoever threw it (not you: your own strike already held on contact), mid-strike right beside them.
         if (!mine) {
             int best = -1;
@@ -1469,13 +1502,15 @@ public final class Fight {
             ImpactFrames.jolt(yaw, pitch, heavy ? 0.7f + 0.5f * power : 0.55f);
             ImpactFrames.struck();
         }
-        // Where it met: sparks thrown off it and a ring of air pushed out round the blow.
-        int part = a & 3;
+        impactFx(mc, he, mine ? mc.player : null, heavy, power, tier, a & 3);
+    }
+
+    /** Where it met: sparks thrown off it and a ring of air pushed out round the blow. */
+    private static void impactFx(MinecraftClient mc, Entity he, Entity src, boolean heavy, float power, int tier, int part) {
         double hgt = he.getHeight();
         double y = switch (part) { case 0 -> hgt * 0.88; case 3 -> hgt * 0.3; default -> hgt * 0.62; };
         Vec3d at = he.getLerpedPos(1).add(0, y, 0);
         Vec3d along = he.getPos().subtract(mc.player.getPos()).multiply(1, 0, 1);
-        Entity src = mine ? mc.player : null;
         if (src == null) {
             Entity best = null;
             double bd = 16;
@@ -1760,6 +1795,10 @@ public final class Fight {
             Meditate.heard(entity, a);
             return;
         }
+        if (kind == KataNet.ANIM) {
+            Clips.heard(entity, a);
+            return;
+        }
         if (kind == KataNet.BOW || kind == KataNet.BOW_ASK) {
             Bow.heard(entity, kind, a);
             return;
@@ -1829,7 +1868,9 @@ public final class Fight {
                         (mc.world.random.nextDouble() - 0.5) * 0.8, mc.world.random.nextDouble() * 0.4, (mc.world.random.nextDouble() - 0.5) * 0.8);
                 }
             }
-            HITS.put(entity, new React(a, clock()));
+            React shown = HITS.get(entity);
+            boolean already = entity == lastStruck && shown != null && clock() - shown.at() < 600_000_000L && clock() - predictedAt < 800_000_000L;
+            if (!already) HITS.put(entity, new React(a, clock()));
             if (HITS.size() > 256) HITS.clear();
             return;
         }
@@ -1838,8 +1879,15 @@ public final class Fight {
             // The two limbs meet (see Contact): the block onto the strike, the strike stopped on it, both
             // bodies held a beat on the impact.
             Contact.blocked(entity, a);
-            freeze(entity, 0.06f);
-            if ((a >>> 6) > 0) freeze(a >>> 6, 0.07f);
+            // Predicted as a hit, it wasn't one: the reaction's taken back (the guard took it).
+            if (entity == lastStruck) HITS.remove(entity);
+            Physique.blocked(entity, (a & 1) != 0, false);
+            int by = a >>> 6;
+            if (by > 0) {
+                freeze(by, 0.07f);
+                if (mc.player != null && by == mc.player.getId()) Physique.bounced(by, lastRight, lastLeg);
+                else Physique.bounced(by, true, false);
+            }
             if (BLOCKS.size() > 256) BLOCKS.clear();
             return;
         }
@@ -2034,6 +2082,14 @@ public final class Fight {
         if (mine(p)) return cur;
         Act a = MOVES.get(p.getId());
         return a != null && secs(a.start) < a.move.length() ? a.move : null;
+    }
+
+    /** Seconds into the strike a body is throwing now (-1: none). */
+    public static float strikeTime(LivingEntity e) {
+        if (!(e instanceof PlayerEntity p)) return -1;
+        if (mine(p)) return cur != null ? secs(curStart) : -1;
+        Act a = MOVES.get(p.getId());
+        return a != null && secs(a.start) < a.move.length() ? secs(a.start) : -1;
     }
 
     public static boolean guardUpOf(PlayerEntity p) {

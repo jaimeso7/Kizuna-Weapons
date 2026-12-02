@@ -1,0 +1,13 @@
+{
+  "_doc": "Its id is example_addon:rising_flame (mod id : file name). Angles in degrees, pitch/yaw/roll, on top of standing straight; t in seconds. Only the bones named here are posed: the rest of the body keeps doing what it was. Press O in game for the pose editor to find angles.",
+  "length": 0.45,
+  "blend_in": 0.05,
+  "blend_out": 0.12,
+  "keys": [
+    {"t": 0.0,  "right_arm": [10, 0, 20],  "right_forearm": [110, 0, 0], "chest": [12, -20, 0], "right_leg": [-10, 0, 0], "right_shin": [30, 0, 0]},
+    {"t": 0.12, "right_arm": [30, 0, 15],  "right_forearm": [120, 0, 0], "chest": [20, -30, 0], "right_shin": [45, 0, 0], "offset": [0, 1.5, 0]},
+    {"t": 0.2,  "right_arm": [-165, 0, 5], "right_forearm": [10, 0, 0],  "chest": [-14, 15, 0], "right_shin": [5, 0, 0], "offset": [0, -1, 0]},
+    {"t": 0.32, "right_arm": [-150, 0, 8], "right_forearm": [25, 0, 0],  "chest": [-6, 8, 0]},
+    {"t": 0.45, "right_arm": [-20, 0, 10], "right_forearm": [60, 0, 0],  "chest": [5, 0, 0]}
+  ]
+}

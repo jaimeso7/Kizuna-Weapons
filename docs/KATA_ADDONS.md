@@ -1,0 +1,46 @@
+# Building on Kata Core
+
+Kata Core is the body, movement and combat underneath Kizuna. It's open: weapon mods, power mods,
+more fighting styles, or a whole anime fighting game can sit on top of it and use everything it does
+with the body (the bending rig, the strikes and their contact, blocks, dodges, the body's weight and
+the smoothing that keeps every animation joined up).
+
+A starter you can copy is in `templates/kata-addon/`. Put `kata-core.jar` from `dist/` in its `libs/`
+folder, rename the mod id and the package, and build with `gradle build`.
+
+## What an addon can add
+
+| What | Where | Notes |
+|---|---|---|
+| Fighting styles and their moves | `kata/styles/index.json` and `kata/styles/<name>.json` | Same format as Kata Core's own (`kata_core/styles/` in kata-core.jar). They join the combat deck. |
+| Animations | `kata/animations/<name>.json` | Keyframes per bone. Id: `<modid>:<name>`. |
+| A move's own look | `"anim": "<id>"` on a move | It hits like its `path` (reach, which limb, blocks) and looks like the clip. |
+| Its card in the menu | `kata/module.json` | Shown on the **Arts** tab (right of Combat Deck): name, kind (`style`, `weapon`, `power`), seal, colour, blurb, styles. |
+| Code, both sides | entrypoint `"kata"` → `net.pglol.kata.api.KataAddon` | e.g. `KataApi.onLanded(...)`, `KataApi.play(entity, "<id>")` |
+| Code, client | entrypoint `"kata_client"` → `net.pglol.kata.api.client.KataClientAddon` | `KataClientApi.layer(...)`, `knock(...)`, `shove(...)`, `toward(...)` |
+
+Both sides need the same addons: styles, moves and animations are numbered in mod id order for the network.
+
+## How a body is drawn each frame (the layers)
+
+Every layer is open to read; addons add theirs at step 4.
+
+1. **Springs**: the walk, run, jump and landing, from how the body moves.
+2. **Holding on**: ledges, chains, ropes, a grapple, meditation.
+3. **The strike**: the move's path (or its clip).
+4. **Animations, then addon layers**: clips playing on the body, then every `PoseLayer`.
+5. **Defence and contact**: hit reactions, the guard tracking what's coming, blocks meeting the strike, slips.
+6. **Weight** (`Physique`): every part springs about its pose. Blows knock the part they land on, landed strikes rebound, guards give, and the body's own speeding up, stopping and turning sway the chest, head and arms. Motion runs down the body: chest to head and arms, arm to forearm.
+7. **Smoothing** (`Fluid.settle`): wherever the pose would jump between frames, it carries on from where it was drawn and settles onto the new pose.
+
+Rules for a layer:
+- Change only the bones you mean to; the rest of the body keeps doing what it was.
+- Blend a bone toward a shape as one rotation (`KataClientApi.toward`), never angle by angle.
+- Don't smooth or delay inside your layer; steps 6 and 7 do that for everything, the same way.
+- Don't fight Minecraft's model: Kata owns the limbs, so Minecraft's walk swing never adds on top.
+
+## Angles
+
+Degrees, as `[pitch, yaw, roll]` on top of standing straight, the same numbers the pose editor shows
+(press O in game). Arms: pitch -90 points forward, -180 straight up. Forearms and shins only bend
+(pitch, positive). `offset` is the whole body's shift in model pixels: x left, y down, z back.

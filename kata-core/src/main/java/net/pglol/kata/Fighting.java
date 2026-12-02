@@ -136,6 +136,13 @@ public final class Fighting {
 
     /** Ground kicks that spring the fighter up off the floor, and how hard (vertical speed, blocks a tick). */
     private static final Map<String, Float> HOP = new HashMap<>();
+    /** A move's own animation (an addon's clip, see net.pglol.kata.api.Clip), by move id. */
+    private static final Map<String, String> ANIM = new HashMap<>();
+
+    /** The animation a move is drawn with instead of its path's (null: its path's). */
+    public static String anim(Move m) {
+        return m == null ? null : ANIM.get(m.id());
+    }
 
     /** Moves the whole body turns over through: 1 a backflip, 2 a front flip, 3 a corkscrew. */
     private static final Map<String, Integer> FLIP = new HashMap<>();
@@ -224,6 +231,18 @@ public final class Fighting {
         } catch (Exception e) {
             KataCore.LOG.error("Couldn't load the fighting styles", e);
         }
+        // Then every addon's (see net.pglol.kata.api.KataApi), in mod id order.
+        try {
+            for (com.google.gson.JsonObject o : net.pglol.kata.api.KataApi.addonStyles()) {
+                try {
+                    styles.add(loadStyle(o));
+                } catch (Exception e) {
+                    KataCore.LOG.error("Couldn't load an addon's fighting style", e);
+                }
+            }
+        } catch (Throwable t) {
+            KataCore.LOG.error("Couldn't look for addon fighting styles", t);
+        }
         if (styles.isEmpty()) {
             // A fallback so fists always work: one jab.
             Move jab = new Move("basic:jab", "Jab", Path.STRAIGHT, true, false, From.FRONT, false, 0.08f, 0.25f, 2, 0.2f, 0, 1, 0, false, false, Role.OPENER);
@@ -253,6 +272,7 @@ public final class Fighting {
             // (lights most, heavies a little less, air strings least so juggles still connect).
             boolean heavyM = "heavy".equals(m.get("kind").getAsString()), airM = "air".equals(from);
             float tempo = airM ? 1.2f : heavyM ? 1.25f : 1.35f;
+            if (m.has("anim")) ANIM.put(sid + ":" + m.get("id").getAsString(), m.get("anim").getAsString());
             if (m.has("hop")) HOP.put(sid + ":" + m.get("id").getAsString(), m.get("hop").getAsFloat());
             if (m.has("flip")) FLIP.put(sid + ":" + m.get("id").getAsString(), switch (m.get("flip").getAsString()) { case "front" -> 2; case "corkscrew" -> 3; default -> 1; });
             pool.add(new Move(sid + ":" + m.get("id").getAsString(), m.get("name").getAsString(),
@@ -1221,7 +1241,7 @@ public final class Fighting {
         if (m.from() == From.AIR) {
             if (m.heavy()) smash(by, t, look);
             else juggle(by, t, look);
-            t.getWorld().playSound(null, t.getX(), t.getY(), t.getZ(), SoundEvents.ENTITY_PLAYER_ATTACK_STRONG, SoundCategory.PLAYERS, 0.9f, 1.1f + t.getRandom().nextFloat() * 0.2f);
+            t.getWorld().playSound(by instanceof net.minecraft.entity.player.PlayerEntity bpl ? bpl : null, t.getX(), t.getY(), t.getZ(), SoundEvents.ENTITY_PLAYER_ATTACK_STRONG, SoundCategory.PLAYERS, 0.9f, 1.1f + t.getRandom().nextFloat() * 0.2f);
             return true;
         }
         float shove = m.push() * (m.heavy() ? 0.6f + 0.6f * power : 1) * might(by);
@@ -1249,7 +1269,8 @@ public final class Fighting {
                 }
             });
         }
-        t.getWorld().playSound(null, t.getX(), t.getY(), t.getZ(),
+        t.getWorld().playSound(by instanceof net.minecraft.entity.player.PlayerEntity bpl ? bpl : null, // (whoever threw it heard it land already)
+            t.getX(), t.getY(), t.getZ(),
             m.heavy() || down ? SoundEvents.ENTITY_PLAYER_ATTACK_KNOCKBACK : SoundEvents.ENTITY_PLAYER_ATTACK_STRONG,
             SoundCategory.PLAYERS, 0.9f, (m.heavy() ? 0.75f : 1f) + t.getRandom().nextFloat() * 0.2f);
         return true;
@@ -1292,7 +1313,7 @@ public final class Fighting {
     }
 
     /** Tell everyone who can see e (and e itself, if a player) about something that happened to it. */
-    static void relayAround(Entity e, int kind, int value) {
+    public static void relayAround(Entity e, int kind, int value) {
         if (e.getWorld().isClient) return;
         for (ServerPlayerEntity o : PlayerLookup.tracking(e)) {
             if (ServerPlayNetworking.canSend(o, KataNet.FightOf.ID)) ServerPlayNetworking.send(o, new KataNet.FightOf(e.getId(), kind, value));

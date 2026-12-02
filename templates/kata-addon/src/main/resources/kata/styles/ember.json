@@ -1,0 +1,20 @@
+{
+  "id": "ember",
+  "name": "Ember-ryu",
+  "blurb": "A starter school: quick palms and a rising strike with its own animation.",
+  "color": "#E07A2E",
+  "base": {"speed": 1.04, "power": 1.0, "sturdiness": 0.98, "stamina": 1.0, "agility": 1.02},
+  "moves": [
+    {"id": "spark_palm", "name": "Spark palm", "path": "palm", "hand": "lead", "kind": "light", "from": "front",
+     "contact": 0.14, "length": 0.33, "damage": 2.0, "push": 0.3, "role": "opener"},
+    {"id": "rising_flame", "name": "Rising flame", "path": "upper", "hand": "rear", "kind": "light", "from": "front",
+     "contact": 0.2, "length": 0.45, "damage": 3.0, "push": 0.3, "lift": 0.2, "role": "finisher",
+     "anim": "example_addon:rising_flame"},
+    {"id": "ember_kick", "name": "Ember kick", "path": "roundhouse", "hand": "rear", "kind": "heavy", "from": "front",
+     "contact": 0.3, "length": 0.7, "damage": 5.0, "push": 0.8}
+  ],
+  "starter": {
+    "top_right": ["spark_palm", "spark_palm", "rising_flame", "ember_kick"],
+    "top_left": ["spark_palm", "rising_flame", null, "ember_kick"]
+  }
+}

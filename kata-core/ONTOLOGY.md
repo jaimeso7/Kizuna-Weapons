@@ -384,7 +384,7 @@ moves the body somewhere the physics wouldn't.
 - Juggled bodies show it: tipped back, head thrown back, arms and legs loose and flailing.
 - Holding attack in the air at any point (0.12 s) cuts the string off with the Hammer smash: a hitch at the top, then down they go hard, and the attacker dives after them. When they hit the ground: a burst of dust, a thud, knocked flat, then concussed for 3 s (head lolling, swaying, stars, slow, unable to strike).
 
-## The combat deck (K)
+## The combat deck (in the menu; K opens it there)
 - Left: the styles you know (everyone starts with their first style; operators know all of them).
 - Top: the stance diamond (a quadrant, or AIR) and its chain: three light slots in order, then HOLD. Slots show their move's icon; the selected slot is outlined (vermilion, gold for HOLD).
 - Top right: the selected move, thrown on your own body over and over, with its name and speed and power pips.
@@ -593,3 +593,33 @@ moves the body somewhere the physics wouldn't.
 ## Styles as bases
 - Style JSON "base": speed, power, sturdiness, stamina, agility. Client applies speed/stamina/agility for the local
   player; the server multiplies damage by attacker power / target sturdiness (KataNet.STYLE tells it the style).
+
+## The animation pipeline (one body, one frame)
+
+Each frame every body is posed once (`Animator.pose`, cached for the frame: hit checks and anything else
+asking get exactly the pose that's drawn). The layers, in order:
+
+1. **Springs**: the gait, jump and landing, from movement.
+2. **Holding on**: ledges, chains/ropes (`Rigging`), grapples, meditation.
+3. **The strike** (`Fight.apply`), then **clips** (`Clips`: a move's own animation, or one an addon plays) and **addon layers** (`PoseLayer`).
+4. **Defence and contact**: reactions, guard tracking, blocks meeting strikes, slips.
+5. **Weight** (`Physique`): every part springs about its pose. Blows, rebounds, guards giving and the body's own acceleration drive it; motion runs down the chain (hips → chest → head and arms → forearms; hips → thighs → shins).
+6. **Smoothing** (`Fluid.settle`): any jump between frames is carried on from where it was drawn.
+
+Rules: Kata owns the limbs (Minecraft's walk swing is taken out whenever Kata poses them, not only
+while walking). No layer smooths or delays on its own; 5 and 6 do it for all of them.
+
+## Impact
+
+- A strike that touches is shown landing at once on the attacker's screen: the target's body takes the
+  knock (`Physique.struck`), the attacker's limb rebounds (`Physique.landed`), the sound and sparks are
+  where it met. The server's word comes a round trip later and nothing is started twice; if it says
+  blocked, the reaction is taken back and the block plays.
+- Only the attacker holds in the hit-stop. The body struck reacts from the frame it's touched.
+- A guard that takes a strike gives under it (`Physique.blocked`); the strike bounces off (`Physique.bounced`).
+
+## Open framework (addons)
+
+Kata Core is the base for weapon, power and style mods: see `docs/KATA_ADDONS.md` and
+`templates/kata-addon`. Data from `kata/` in any mod (styles, animations, the module card), code via the
+`kata` and `kata_client` entrypoints. Addons show on the menu's **Arts** tab, right of Combat Deck.

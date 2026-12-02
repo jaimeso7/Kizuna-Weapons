@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "example_addon",
+  "version": "${version}",
+  "name": "Example Kata Addon",
+  "description": "A starter for a weapon, power or style mod built on Kata Core.",
+  "authors": ["you"],
+  "environment": "*",
+  "entrypoints": {
+    "kata": ["com.example.kataaddon.ExampleAddon"],
+    "kata_client": ["com.example.kataaddon.client.ExampleClient"]
+  },
+  "depends": {
+    "fabricloader": ">=0.16.0",
+    "minecraft": "~1.21.1",
+    "java": ">=21",
+    "fabric-api": "*",
+    "kata_core": "*"
+  }
+}

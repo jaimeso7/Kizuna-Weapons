@@ -20,6 +20,13 @@ public final class KataClient implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
+        for (var c : net.fabricmc.loader.api.FabricLoader.getInstance().getEntrypointContainers(net.pglol.kata.api.KataApi.CLIENT_ENTRYPOINT, net.pglol.kata.api.client.KataClientAddon.class)) {
+            try {
+                c.getEntrypoint().initClient();
+            } catch (Throwable t) {
+                net.pglol.kata.KataCore.LOG.error("Kata addon {} failed to start on the client", c.getProvider().getMetadata().getId(), t);
+            }
+        }
         editorKey = KeyBindingHelper.registerKeyBinding(new KeyBinding("key.kata_core.pose_editor", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_O, "category.kata_core"));
         ClientCommandRegistrationCallback.EVENT.register((d, reg) -> d.register(ClientCommandManager.literal("kdebug").executes(c -> {
             Fight.debug = !Fight.debug;
@@ -49,6 +56,7 @@ public final class KataClient implements ClientModInitializer {
             long now = System.nanoTime();
             float dt = lastFrame == 0 ? 0 : Math.min(0.1f, (now - lastFrame) / 1e9f);
             lastFrame = now;
+            Animator.newFrame();
             Fight.frame(MinecraftClient.getInstance(), ctx.tickCounter().getTickDelta(false), dt);
             Grip.frame(MinecraftClient.getInstance(), ctx.tickCounter().getTickDelta(false));
         });
@@ -106,7 +114,7 @@ public final class KataClient implements ClientModInitializer {
         // Kata is played in third person, always (the body is the point).
         if (mc.player != null && mc.options.getPerspective() != Perspective.THIRD_PERSON_BACK) mc.options.setPerspective(Perspective.THIRD_PERSON_BACK);
         while (editorKey.wasPressed()) if (mc.currentScreen == null) openEditor = true;
-        while (deckKey.wasPressed()) if (mc.currentScreen == null && mc.player != null) mc.setScreen(new DeckScreen());
+        while (deckKey.wasPressed()) if (mc.currentScreen == null && mc.player != null) mc.setScreen(new MeditationScreen(MeditationScreen.DECK)); // the deck lives in the menu (one place for it)
         if (openEditor && mc.player != null) {
             openEditor = false;
             mc.setScreen(new PoseEditorScreen());

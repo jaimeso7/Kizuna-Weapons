@@ -239,7 +239,7 @@ public final class LockerScreen extends Screen {
             return;
         }
         switch (to) {
-            case "headband" -> mc.setScreen(new net.pglol.kata.client.DeckScreen());
+            case "headband" -> mc.setScreen(new net.pglol.kata.client.MeditationScreen(net.pglol.kata.client.MeditationScreen.DECK));
             case "bag" -> mc.setScreen(new InventoryScreen(mc.player));
             case "books" -> mc.setScreen(new net.pglol.kata.client.KataCamScreen(null));
             case "manga" -> mc.setScreen(new KeybindsScreen(null, mc.options));
