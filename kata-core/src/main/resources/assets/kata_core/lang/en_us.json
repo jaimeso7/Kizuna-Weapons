@@ -5,10 +5,14 @@
   "key.kata_core.dodge": "Dodge",
   "key.kata_core.shoulder": "Swap camera shoulder",
   "entity.kata_core.dummy": "Training dummy",
-  "key.kata_core.deck": "Combat deck",
+  "key.kata_core.deck": "Combat deck (menu)",
   "item.kata_core.bandage": "Bandage",
   "key.kata_core.interact": "Interact / pick up",
   "key.kata_core.draw": "Draw / sheathe",
   "key.kata_core.grab": "Grab / drag / let go",
-  "key.kata_core.bow": "Bow"
+  "key.kata_core.bow": "Bow",
+  "key.kata_core.ability_1": "Ability 1",
+  "key.kata_core.ability_2": "Ability 2",
+  "key.kata_core.ability_3": "Ability 3",
+  "key.kata_core.ability_4": "Ability 4"
 }

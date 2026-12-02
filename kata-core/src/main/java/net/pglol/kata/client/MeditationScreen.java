@@ -874,49 +874,185 @@ public class MeditationScreen extends Screen {
     }
 
     /**
-     * Arts: what the fighting is built from. Kata Core's own schools, then every addon built on it (weapon
-     * mods, power mods, more styles), each with its kind and what it brings.
+     * Arts: powers and skills, from the mods built on Kata Core (nothing of the core's own fighting: that's
+     * the Combat Deck). Down the left, the categories and their trees; in the middle the chosen tree, roots at
+     * the top growing down, each node lit as it's learned; on the right, the chosen ability: what it does,
+     * its rank, what it needs, learning it, and putting an active one in an ability slot.
      */
+    private String artsTree, artsSel;
+
     private void arts(DrawContext c, MinecraftClient mc, int x, int y, int w, int h, float a, float dt) {
         title(c, x, y, "ARTS", "", a);
-        java.util.List<net.pglol.kata.api.KataModule> mods = new java.util.ArrayList<>();
-        java.util.Set<String> claimed = new java.util.HashSet<>();
-        for (var m : net.pglol.kata.api.KataApi.modules()) claimed.addAll(m.styles());
-        java.util.List<String> core = new java.util.ArrayList<>();
-        for (Fighting.Style s : Fighting.STYLES) if (!claimed.contains(s.id())) core.add(s.id());
-        mods.add(new net.pglol.kata.api.KataModule("kata_core", "Kata Core", "core", "The body, its movement and the schools of the empty hand.", 0xD9472B, "空", core));
-        mods.addAll(net.pglol.kata.api.KataApi.modules());
-        int yy = y + 22, cardH = 46, i = 0;
-        for (var m : mods) {
-            if (yy + cardH > y + h) break;
-            float in = stagger(0.1f, i, 0.05f) * a;
-            boolean on = over(x, yy, w, cardH - 4);
-            float hv = hover("art" + m.id(), on, dt);
-            int col = 0xFF000000 | m.color();
-            c.fill(x, yy, x + w, yy + cardH - 4, Ui.alpha(0xF0E9DC, (0.04f + 0.04f * hv) * in));
-            c.fill(x, yy, x + 2, yy + cardH - 4, Ui.alpha(col, in));
-            // The seal.
-            c.fill(x + 8, yy + 8, x + 34, yy + 34, Ui.alpha(col, 0.85f * in));
-            String seal = m.seal().isEmpty() ? "?" : m.seal().substring(0, 1);
-            Ui.text(c, textRenderer, seal, x + 21 - Ui.width(textRenderer, seal, 1.3f) / 2, yy + 15, 1.3f, Ui.alpha(PAPER, in));
-            Ui.text(c, textRenderer, m.name().toUpperCase(java.util.Locale.ROOT), x + 42, yy + 7, 0.75f, Ui.alpha(PAPER, in));
-            String kind = m.kind().toUpperCase(java.util.Locale.ROOT);
-            Ui.text(c, textRenderer, kind, x + w - 8 - Ui.width(textRenderer, kind, 0.5f), yy + 8, 0.5f, Ui.alpha(GOLD, in));
-            String blurb = textRenderer.trimToWidth(m.blurb(), (int) ((w - 50) / 0.55f));
-            Ui.text(c, textRenderer, blurb, x + 42, yy + 18, 0.55f, Ui.alpha(SOFT, in));
-            StringBuilder st = new StringBuilder();
-            for (String sid : m.styles()) {
-                for (Fighting.Style s : Fighting.STYLES) if (s.id().equals(sid)) {
-                    if (st.length() > 0) st.append("  ·  ");
-                    st.append(s.name()).append(" (").append(s.pool().length).append(")");
-                }
-            }
-            if (st.length() > 0) Ui.text(c, textRenderer, textRenderer.trimToWidth(st.toString(), (int) ((w - 50) / 0.5f)), x + 42, yy + 29, 0.5f, Ui.alpha(FAINT, in));
-            yy += cardH;
-            i++;
+        String pts = SkillsClient.points + " POINTS" + (SkillsClient.level > 0 ? "   LEVEL " + SkillsClient.level : "");
+        Ui.text(c, textRenderer, pts, x + w - Ui.width(textRenderer, pts, 0.6f), y + 3, 0.6f, Ui.alpha(GOLD, a));
+        var trees = net.pglol.kata.api.KataApi.trees();
+        if (trees.isEmpty()) {
+            Ui.text(c, textRenderer, "No powers or skills yet.", x, y + 30, 0.75f, Ui.alpha(SOFT, a));
+            Ui.text(c, textRenderer, "Mods built on Kata Core add their skill trees here.", x, y + 44, 0.55f, Ui.alpha(FAINT, a));
+            return;
         }
-        if (mods.size() == 1 && yy + 20 < y + h)
-            Ui.text(c, textRenderer, "Weapon and power mods built on Kata Core show here once installed.", x, yy + 4, 0.55f, Ui.alpha(FAINT, a));
+        net.pglol.kata.api.SkillTree tree = null;
+        for (var t : trees) if (t.id().equals(artsTree)) tree = t;
+        if (tree == null) {
+            tree = trees.get(0);
+            artsTree = tree.id();
+        }
+        // The categories and their trees.
+        java.util.Map<String, java.util.List<net.pglol.kata.api.SkillTree>> cats = new java.util.LinkedHashMap<>();
+        for (var t : trees) cats.computeIfAbsent(t.category().toUpperCase(java.util.Locale.ROOT), k -> new java.util.ArrayList<>()).add(t);
+        int lw = 96, ly = y + 22, i = 0;
+        for (var en : cats.entrySet()) {
+            Ui.text(c, textRenderer, en.getKey(), x, ly, 0.5f, Ui.alpha(FAINT, a));
+            ly += 9;
+            for (var t : en.getValue()) {
+                boolean sel = t.id().equals(artsTree), on = over(x, ly, lw, 14);
+                float hv = hover("tree" + t.id(), on || sel, dt), in = stagger(0.1f, i++, 0.04f) * a;
+                int col = 0xFF000000 | t.color();
+                c.fill(x, ly, x + lw, ly + 14, Ui.alpha(sel ? col : 0xF0E9DC, (sel ? 0.75f : 0.04f + 0.06f * hv) * in));
+                Ui.text(c, textRenderer, t.seal().isEmpty() ? "" : t.seal().substring(0, 1), x + 4, ly + 3, 0.8f, Ui.alpha(sel ? PAPER : col, in));
+                Ui.text(c, textRenderer, textRenderer.trimToWidth(t.name(), (int) ((lw - 20) / 0.62f)), x + 16, ly + 4, 0.62f, Ui.alpha(PAPER, in));
+                var tt = t;
+                hots.add(new Hot(x, ly, lw, 14, () -> {
+                    artsTree = tt.id();
+                    artsSel = null;
+                }));
+                ly += 16;
+            }
+            ly += 4;
+        }
+        // The chosen ability (or the tree's first).
+        net.pglol.kata.api.Ability sel = net.pglol.kata.api.KataApi.ability(artsSel);
+        if (sel == null || !sel.tree().equals(tree.id())) sel = tree.abilities().isEmpty() ? null : tree.abilities().get(0);
+        int pw = w >= 420 ? 150 : 0;
+        int gx = x + lw + 14, gw = w - lw - 14 - (pw > 0 ? pw + 12 : 0), gy = y + 22;
+        int tcol = 0xFF000000 | tree.color();
+        Ui.text(c, textRenderer, tree.name().toUpperCase(java.util.Locale.ROOT), gx, gy, 0.7f, Ui.alpha(tcol, a));
+        if (!tree.description().isEmpty())
+            Ui.text(c, textRenderer, textRenderer.trimToWidth(tree.description(), (int) (gw / 0.55f)), gx, gy + 10, 0.55f, Ui.alpha(SOFT, a));
+        // The tree: lines from what each needs, then the nodes over them.
+        int node = 24, cw = 46, rh = 40, ox = gx + 4, oy = gy + 26;
+        java.util.Map<String, int[]> at = new java.util.HashMap<>();
+        for (var ab : tree.abilities()) at.put(ab.id(), new int[] {ox + ab.col() * cw, oy + ab.row() * rh});
+        for (var ab : tree.abilities()) {
+            int[] p1 = at.get(ab.id());
+            for (String req : ab.requires()) {
+                String rid = req.contains("@") ? req.substring(0, req.lastIndexOf('@')) : req;
+                if (!rid.contains(":")) rid = ab.id().substring(0, ab.id().indexOf(':') + 1) + rid;
+                int[] p0 = at.get(rid);
+                if (p0 == null) continue;
+                boolean lit = SkillsClient.rank(rid) > 0;
+                int lc = Ui.alpha(lit ? tcol : 0xF0E9DC, (lit ? 0.8f : 0.15f) * a);
+                int x0 = p0[0] + node / 2, y0 = p0[1] + node, x1 = p1[0] + node / 2, y1 = p1[1];
+                int my = (y0 + y1) / 2;
+                c.fill(x0, y0, x0 + 1, my, lc);
+                c.fill(Math.min(x0, x1), my, Math.max(x0, x1) + 1, my + 1, lc);
+                c.fill(x1, my, x1 + 1, y1, lc);
+            }
+        }
+        int k = 0;
+        for (var ab : tree.abilities()) {
+            int[] p0 = at.get(ab.id());
+            int nx = p0[0], ny = p0[1];
+            if (ny + node > y + h) continue;
+            int r = SkillsClient.rank(ab.id());
+            boolean ready = SkillsClient.ready(ab), chosen = sel != null && sel.id().equals(ab.id()), on = over(nx, ny, node, node);
+            float hv = hover("node" + ab.id(), on || chosen, dt), in = stagger(0.2f, k++, 0.03f) * a;
+            int ny2 = ny - (int) (2 * hv);
+            if (chosen) c.fill(nx - 2, ny2 - 2, nx + node + 2, ny2 + node + 2, Ui.alpha(GOLD, in));
+            c.fill(nx, ny2, nx + node, ny2 + node, Ui.alpha(r > 0 ? tcol : 0x17181B, (r > 0 ? 0.9f : 0.95f) * in));
+            if (r == 0) {
+                int edge = Ui.alpha(ready ? tcol : 0x5F5A52, (ready ? 0.9f : 0.5f) * in);
+                c.fill(nx, ny2, nx + node, ny2 + 1, edge);
+                c.fill(nx, ny2 + node - 1, nx + node, ny2 + node, edge);
+                c.fill(nx, ny2, nx + 1, ny2 + node, edge);
+                c.fill(nx + node - 1, ny2, nx + node, ny2 + node, edge);
+            }
+            String seal = ab.seal().isEmpty() ? "?" : ab.seal().substring(0, 1);
+            Ui.text(c, textRenderer, seal, nx + node / 2f - Ui.width(textRenderer, seal, 1.1f) / 2, ny2 + 7, 1.1f, Ui.alpha(r > 0 || ready ? PAPER : FAINT, in));
+            if (!ab.active()) c.fill(nx + node - 5, ny2 + 2, nx + node - 2, ny2 + 5, Ui.alpha(PAPER, 0.5f * in)); // passives: a corner mark
+            // Rank pips.
+            for (int q = 0; q < ab.maxRank() && ab.maxRank() > 1; q++) {
+                int px = nx + node / 2 - ab.maxRank() * 2 + q * 4;
+                c.fill(px, ny2 + node + 2, px + 3, ny2 + node + 4, Ui.alpha(q < r ? GOLD : 0x5F5A52, in));
+            }
+            var abF = ab;
+            hots.add(new Hot(nx, ny, node, node, () -> artsSel = abF.id()));
+        }
+        // The chosen ability.
+        if (sel == null || pw == 0) return;
+        int px = x + w - pw, py = gy;
+        c.fill(px - 6, py - 4, px + pw, y + h, Ui.alpha(0xF0E9DC, 0.04f * a));
+        Ui.text(c, textRenderer, sel.name().toUpperCase(java.util.Locale.ROOT), px, py, 0.75f, Ui.alpha(PAPER, a));
+        int r = SkillsClient.rank(sel.id());
+        String kind = (sel.active() ? "ACTIVE" : "PASSIVE") + (sel.maxRank() > 1 ? "   RANK " + r + "/" + sel.maxRank() : r > 0 ? "   LEARNED" : "")
+            + (sel.active() && sel.cooldown() > 0 ? "   " + trimNum(sel.cooldown()) + "s" : "");
+        Ui.text(c, textRenderer, kind, px, py + 11, 0.5f, Ui.alpha(GOLD, a));
+        int ty = py + 22;
+        for (String line : wrap(sel.description(), (int) (pw / 0.6f))) {
+            Ui.text(c, textRenderer, line, px, ty, 0.6f, Ui.alpha(SOFT, a));
+            ty += 8;
+        }
+        ty += 4;
+        if (!sel.requires().isEmpty() || sel.level() > 0) {
+            StringBuilder need = new StringBuilder("NEEDS ");
+            boolean first = true;
+            for (String req : sel.requires()) {
+                String rid = req.contains("@") ? req.substring(0, req.lastIndexOf('@')) : req;
+                if (!rid.contains(":")) rid = sel.id().substring(0, sel.id().indexOf(':') + 1) + rid;
+                var ra = net.pglol.kata.api.KataApi.ability(rid);
+                need.append(first ? "" : ", ").append(ra == null ? rid : ra.name()).append(req.contains("@") ? " " + req.substring(req.lastIndexOf('@') + 1) : "");
+                first = false;
+            }
+            if (sel.level() > 0) need.append(first ? "" : ", ").append("level ").append(sel.level());
+            for (String line : wrap(need.toString(), (int) (pw / 0.5f))) {
+                Ui.text(c, textRenderer, line, px, ty, 0.5f, Ui.alpha(SkillsClient.ready(sel) ? FAINT : VERMILION, a));
+                ty += 7;
+            }
+            ty += 4;
+        }
+        var selF = sel;
+        if (r < sel.maxRank()) {
+            if (sel.byPoints()) {
+                boolean can = SkillsClient.ready(sel) && SkillsClient.points >= sel.cost();
+                ty = button(c, px, ty, pw, (r == 0 ? "LEARN" : "RAISE") + "  (" + sel.cost() + " pt" + (sel.cost() == 1 ? ")" : "s)"),
+                    () -> { if (can) Fight.send(KataNet.SKILL_LEARN, net.pglol.kata.api.KataApi.abilityIndex(selF.id()), 0); }, can ? a : a * 0.45f, dt);
+            } else {
+                Ui.text(c, textRenderer, "Learned out in the world.", px, ty + 2, 0.55f, Ui.alpha(FAINT, a));
+                ty += 14;
+            }
+        }
+        if (sel.active() && r > 0) {
+            Ui.text(c, textRenderer, "SLOT", px, ty + 2, 0.5f, Ui.alpha(FAINT, a));
+            int in = SkillsClient.slotOf(sel.id());
+            for (int q = 0; q < net.pglol.kata.api.Skills.SLOTS; q++) {
+                int bx = px + 24 + q * 26, slotQ = q;
+                boolean here = in == q, on = over(bx, ty, 22, 14);
+                c.fill(bx, ty, bx + 22, ty + 14, Ui.alpha(here ? GOLD : 0xF0E9DC, here ? 0.9f * a : (0.08f + (on ? 0.1f : 0)) * a));
+                String key = SkillsClient.KEYS[q].getBoundKeyLocalizedText().getString();
+                if (key.length() > 3) key = key.substring(0, 3);
+                Ui.text(c, textRenderer, key, bx + 11 - Ui.width(textRenderer, key, 0.6f) / 2, ty + 4, 0.6f, Ui.alpha(here ? 0x111111 : PAPER, a));
+                hots.add(new Hot(bx, ty, 22, 14, () -> Fight.send(KataNet.SKILL_SLOT, slotQ, here ? 0 : net.pglol.kata.api.KataApi.abilityIndex(selF.id()) + 1)));
+            }
+        }
+    }
+
+    private static String trimNum(float f) {
+        return f == Math.round(f) ? String.valueOf(Math.round(f)) : String.format(java.util.Locale.ROOT, "%.1f", f);
+    }
+
+    /** Words broken into lines no wider than w (in unscaled pixels). */
+    private java.util.List<String> wrap(String text, int w) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        StringBuilder line = new StringBuilder();
+        for (String word : text.split(" ")) {
+            String t = line.length() == 0 ? word : line + " " + word;
+            if (textRenderer.getWidth(t) > w && line.length() > 0) {
+                out.add(line.toString());
+                line = new StringBuilder(word);
+            } else line = new StringBuilder(t);
+        }
+        if (line.length() > 0) out.add(line.toString());
+        return out;
     }
 
     private int sysButton(DrawContext c, int x, int y, int w, String label, String sub, Runnable run, float a, float dt, int i) {

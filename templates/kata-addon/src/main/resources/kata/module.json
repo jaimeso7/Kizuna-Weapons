@@ -1,9 +1,14 @@
 {
-  "_doc": "How the menu's Arts tab shows this addon. kind: style | weapon | power. seal: one character. styles: the style ids this addon adds (from kata/styles/).",
+  "_doc": "This addon. name/blurb/color/seal: how it's named in game. styles: fighting styles it adds (kata/styles/). combat: only for combat mods: replace_core_styles takes Kata Core's own schools out (yours replace them); learn is how your styles are learned: 'start' (everyone knows them) or 'granted' (only once your mod teaches them, with KataApi.teach: a teacher NPC, a scroll, a level...); learn_each sets it per style. Powers and skills go in kata/skills/ and show on the Arts tab.",
   "name": "Example Arts",
-  "kind": "style",
+  "kind": "power",
   "seal": "炎",
   "color": "#E07A2E",
-  "blurb": "A starter school: two strikes, one with its own animation.",
-  "styles": ["ember"]
+  "blurb": "A starter: a fighting style, and a tree of flame powers.",
+  "styles": ["ember"],
+  "combat": {
+    "replace_core_styles": false,
+    "learn": "start",
+    "learn_each": {"ember": "start"}
+  }
 }

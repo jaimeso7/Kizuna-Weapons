@@ -227,7 +227,9 @@ public final class Fighting {
         java.util.List<Style> styles = new java.util.ArrayList<>();
         try {
             com.google.gson.JsonObject index = json("index.json");
-            for (com.google.gson.JsonElement n : index.getAsJsonArray("styles")) styles.add(loadStyle(json(n.getAsString() + ".json")));
+            // (Unless a combat mod replaces them with its own.)
+            if (!net.pglol.kata.api.KataApi.replacesCoreStyles())
+                for (com.google.gson.JsonElement n : index.getAsJsonArray("styles")) styles.add(loadStyle(json(n.getAsString() + ".json")));
         } catch (Exception e) {
             KataCore.LOG.error("Couldn't load the fighting styles", e);
         }

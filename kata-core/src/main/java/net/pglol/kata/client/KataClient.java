@@ -69,6 +69,8 @@ public final class KataClient implements ClientModInitializer {
         net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents.AFTER_ENTITIES.register(Marker::render);
         HudRenderCallback.EVENT.register((c, tick) -> Hud.render(c, tick.getTickDelta(false)));
         HudRenderCallback.EVENT.register(ImpactFrames::render);
+        HudRenderCallback.EVENT.register((c, tick) -> SkillsClient.hud(c, tick.getTickDelta(false)));
+        SkillsClient.register();
         // The striking limb's glow, on every player.
         net.fabricmc.fabric.api.client.rendering.v1.LivingEntityFeatureRendererRegistrationCallback.EVENT.register((type, renderer, helper, ctx) -> {
             if (renderer instanceof net.minecraft.client.render.entity.PlayerEntityRenderer pr) helper.register(new StrikeGlow<>(pr));
@@ -109,6 +111,7 @@ public final class KataClient implements ClientModInitializer {
         Grip.tick(mc);
         Bow.tick(mc);
         Meditate.tick(mc);
+        SkillsClient.tick(mc);
         KataCam.tick(mc);
         if (mc.player != null) Ragdoll.syncOut(mc.player);
         // Kata is played in third person, always (the body is the point).

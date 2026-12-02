@@ -12,14 +12,19 @@ folder, rename the mod id and the package, and build with `gradle build`.
 
 | What | Where | Notes |
 |---|---|---|
-| Fighting styles and their moves | `kata/styles/index.json` and `kata/styles/<name>.json` | Same format as Kata Core's own (`kata_core/styles/` in kata-core.jar). They join the combat deck. |
-| Animations | `kata/animations/<name>.json` | Keyframes per bone. Id: `<modid>:<name>`. |
-| A move's own look | `"anim": "<id>"` on a move | It hits like its `path` (reach, which limb, blocks) and looks like the clip. |
-| Its card in the menu | `kata/module.json` | Shown on the **Arts** tab (right of Combat Deck): name, kind (`style`, `weapon`, `power`), seal, colour, blurb, styles. |
-| Code, both sides | entrypoint `"kata"` → `net.pglol.kata.api.KataAddon` | e.g. `KataApi.onLanded(...)`, `KataApi.play(entity, "<id>")` |
-| Code, client | entrypoint `"kata_client"` → `net.pglol.kata.api.client.KataClientAddon` | `KataClientApi.layer(...)`, `knock(...)`, `shove(...)`, `toward(...)` |
+| Powers and skills | `kata/skills/<tree>.json` | Skill trees on the **Arts** tab (right of Combat Deck), grouped by category. Each ability: active or passive, ranks, cost, requirements, level, cooldown. |
+| What an active does | `KataApi.onUse("<id>", (player, rank) -> ...)` | Used with its ability slot's key (Z X C V by default); the server checks it's learned and off cooldown. |
+| Progression | `KataApi.givePoints`, `setLevel`, `grant`, `rank` | Points are spent on the trees; `"learn": "granted"` abilities only come from your mod (a teacher NPC, a quest, an item). |
+| Animations | `kata/animations/<name>.json` | Keyframes per bone, id `<modid>:<name>`. An ability's `"anim"` plays when it's used; `KataApi.play` plays one any time. |
+| Fighting styles (combat mods) | `kata/styles/index.json` + `kata/styles/<name>.json` | Same format as Kata Core's own. They join the **Combat Deck**, not Arts. A move's `"anim"` gives it its own look. |
+| Combat settings | `kata/module.json` → `"combat"` | `replace_core_styles`: take Kata Core's own schools out. `learn`: `start` (known from the start) or `granted` (only once you call `KataApi.teach`); `learn_each` per style. |
+| Code, both sides | entrypoint `"kata"` → `KataAddon` | `onLanded`, `onUse`, `onLearned`, `play`, `teach`, `grant`... |
+| Code, client | entrypoint `"kata_client"` → `KataClientAddon` | `KataClientApi.layer(...)`, `knock(...)`, `shove(...)`, `toward(...)` |
 
-Both sides need the same addons: styles, moves and animations are numbered in mod id order for the network.
+The Arts tab is only for powers and skills. Kata Core's own fighting, and any combat mod's styles, live
+in the Combat Deck.
+
+Both sides need the same addons: styles, moves, abilities and animations are numbered in id order for the network.
 
 ## How a body is drawn each frame (the layers)
 

@@ -622,4 +622,11 @@ while walking). No layer smooths or delays on its own; 5 and 6 do it for all of 
 
 Kata Core is the base for weapon, power and style mods: see `docs/KATA_ADDONS.md` and
 `templates/kata-addon`. Data from `kata/` in any mod (styles, animations, the module card), code via the
-`kata` and `kata_client` entrypoints. Addons show on the menu's **Arts** tab, right of Combat Deck.
+`kata` and `kata_client` entrypoints.
+
+- **Arts** (menu tab right of Combat Deck): powers and skills only, from addons' skill trees, grouped by
+  category. Abilities are active (four slots, keys Z X C V) or passive, ranked, learned with points or
+  granted by the addon's own world (teacher, quest, item), gated by requirements and level. The server
+  keeps them (`api.Skills`, saved per world) and checks every learn and use.
+- **Combat Deck**: Kata Core's schools and any combat mod's styles. A combat mod can replace the core's
+  schools and decide whether its styles are known from the start or taught (`KataApi.teach`).

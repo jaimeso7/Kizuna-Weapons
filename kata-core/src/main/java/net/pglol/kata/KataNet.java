@@ -125,6 +125,10 @@ public final class KataNet {
     public static final int IMPACT = 32;
     /** Server -> client (FightOf): an animation on that body (a: its number, see KataApi; -1 stop). */
     public static final int ANIM = 60;
+    /** Powers and skills (see net.pglol.kata.api.Skills). Server -> the player: SKILL_RANK (a: ability << 8 | rank),
+     * SKILL_POINTS, SKILL_LEVEL, SKILL_SLOT (a: slot << 16 | ability + 1), SKILL_COOL (a: slot << 16 | ticks), SKILL_RESET,
+     * STYLE_TEACH (a: style). Client -> server (Fight): SKILL_LEARN (a: ability), SKILL_USE (a: slot), SKILL_SLOT (a: slot, b: ability + 1). */
+    public static final int SKILL_RANK = 61, SKILL_POINTS = 62, SKILL_LEARN = 63, SKILL_USE = 64, STYLE_TEACH = 65, SKILL_SLOT = 66, SKILL_COOL = 67, SKILL_LEVEL = 68, SKILL_RESET = 69;
 
     /** Each player's current movement mode (as their game last said), for anyone who starts watching them. */
     public static final java.util.Map<java.util.UUID, int[]> MODES = new java.util.HashMap<>();
@@ -167,6 +171,9 @@ public final class KataNet {
                 case THROW_AIM -> { if (Grapple.busy(p)) Fighting.relay(p, THROW_AIM, payload.a()); } // winding up a throw (1) or not (0)
                 case PICKUP -> Kit.pickup(p, payload.a());
                 case KIT -> Kit.handle(p, payload.a(), payload.b());
+                case SKILL_LEARN -> net.pglol.kata.api.Skills.learn(p, payload.a());
+                case SKILL_USE -> net.pglol.kata.api.Skills.use(p, payload.a());
+                case SKILL_SLOT -> net.pglol.kata.api.Skills.slot(p, payload.a(), payload.b() - 1);
                 default -> { }
             }
         });

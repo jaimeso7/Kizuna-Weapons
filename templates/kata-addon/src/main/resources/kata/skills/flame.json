@@ -1,0 +1,18 @@
+{
+  "_doc": "A skill tree on the Arts tab (id example_addon:flame). category groups trees: power, technique, weapon, body, spirit, movement, or your own word. Each ability: id, name, description, kind (active: slotted and used with its key; passive: always on once learned), max_rank, cost (points a rank), learn (points: spent on the tree; granted: only your mod gives it, KataApi.grant), requires ([\"id\"] or [\"id@rank\"]), level (KataApi.setLevel), col/row (where on the tree), cooldown (seconds), seal (one character), anim (a clip played when used).",
+  "name": "Flame",
+  "category": "power",
+  "color": "#E07A2E",
+  "seal": "炎",
+  "description": "Fire drawn up from the breath.",
+  "abilities": [
+    {"id": "ember", "name": "Ember", "kind": "active", "max_rank": 3, "cost": 1, "cooldown": 6, "seal": "火",
+     "description": "A flick of flame from the lead hand. Each rank burns longer.", "col": 1, "row": 0, "anim": "example_addon:rising_flame"},
+    {"id": "hot_blood", "name": "Hot blood", "kind": "passive", "max_rank": 2, "cost": 1, "seal": "血",
+     "description": "Fire can't hold you: burning ends sooner.", "requires": ["ember"], "col": 0, "row": 1},
+    {"id": "flare_step", "name": "Flare step", "kind": "active", "cost": 2, "cooldown": 10, "seal": "歩",
+     "description": "A burst forward on a trail of sparks.", "requires": ["ember@2"], "col": 2, "row": 1},
+    {"id": "phoenix", "name": "Phoenix", "kind": "active", "learn": "granted", "level": 5, "cooldown": 60, "seal": "鳳",
+     "description": "Taught only by the old woman at the shrine.", "requires": ["hot_blood", "flare_step"], "col": 1, "row": 2}
+  ]
+}

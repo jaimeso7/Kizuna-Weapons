@@ -1804,6 +1804,11 @@ public final class Fight {
             Clips.heard(entity, a);
             return;
         }
+        if (kind >= KataNet.SKILL_RANK && kind <= KataNet.SKILL_RESET && kind != KataNet.SKILL_LEARN && kind != KataNet.SKILL_USE) {
+            if (kind == KataNet.STYLE_TEACH) Deck.teach(a);
+            else SkillsClient.heard(kind, a);
+            return;
+        }
         if (kind == KataNet.BOW || kind == KataNet.BOW_ASK) {
             Bow.heard(entity, kind, a);
             return;

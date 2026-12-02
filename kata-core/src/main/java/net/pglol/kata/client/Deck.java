@@ -55,8 +55,10 @@ public final class Deck {
     static void load() {
         if (loaded) return;
         loaded = true;
-        // While the styles are being tried out, everyone knows every style and its starter moves.
+        // While the styles are being tried out, everyone knows every style and its starter moves (but
+        // a combat mod's style it teaches through its own world: see KataApi.teach).
         for (Style st : Fighting.STYLES) {
+            if (!net.pglol.kata.api.KataApi.styleFromStart(st.id())) continue;
             KNOWN.add(st.id());
             for (int[] row : starter(st)) for (int id : row) if (id >= 0) LEARNED.add(Fighting.MOVES[id].id());
         }
@@ -125,6 +127,16 @@ public final class Deck {
         List<Move> out = new ArrayList<>();
         for (Move m : s.pool()) if (op() || LEARNED.contains(m.id())) out.add(m);
         return out;
+    }
+
+    /** Taught a style (by a combat mod's own system, through the server): known, with its starter moves. */
+    static void teach(int index) {
+        load();
+        if (index < 0 || index >= Fighting.STYLES.length) return;
+        Style st = Fighting.STYLES[index];
+        KNOWN.add(st.id());
+        for (int[] row : starter(st)) for (int id : row) if (id >= 0) LEARNED.add(Fighting.MOVES[id].id());
+        save();
     }
 
     /** Tell the server which style we fight in (its base is applied there too). */
