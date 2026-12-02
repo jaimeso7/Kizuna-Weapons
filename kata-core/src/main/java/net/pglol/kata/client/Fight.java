@@ -1748,6 +1748,11 @@ public final class Fight {
     public static boolean controlled() {
         return clock() < controlledUntil;
     }
+
+    /** A launch you meant from something else (off a chain's swing, say): no speed ragdoll for it for this long. */
+    static void launched(float secs) {
+        controlledUntil = Math.max(controlledUntil, clock() + (long) (secs * 1e9));
+    }
     /** On a wall until then (nanos), facing out along this normal. */
     private static long clingUntil;
     private static Vec3d clingNormal;

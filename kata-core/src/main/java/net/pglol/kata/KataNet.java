@@ -180,7 +180,7 @@ public final class KataNet {
                 KataCore.impact(p, payload.side() / 20.0);
                 return;
             }
-            int mode = Math.max(0, Math.min(15, payload.mode())), side = Math.max(-1, Math.min(1, payload.side()));
+            int mode = Math.max(0, Math.min(15, payload.mode())), side = Math.max(-1, Math.min(3, payload.side())); // (a landing's kind goes up to 2)
             MODES.put(p.getUuid(), new int[] {mode, side});
             if (MODES.size() > 1024) MODES.clear();
             for (ServerPlayerEntity other : PlayerLookup.tracking(p)) {

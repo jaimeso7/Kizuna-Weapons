@@ -280,6 +280,7 @@ public final class Animator {
         Meditate.pose(p, dt, out);
         KitClient.grabPose(p, out);
         Rigging.pose(p, td, out); // on a chain, bars, a rope
+        landing(p, out); // a roll or a scramble out of a caught landing
         // A strike lands on top of the springs: the body drives it, the fist travels its path.
         Fight.apply(p, td, out);
         Clips.pose(p, out); // authored animations: a move's own, or one an addon plays
@@ -324,6 +325,61 @@ public final class Animator {
      */
     /** How much of the limp shows, per body (eased: 1 walking about, 0 hanging, climbing, on a wall, flying). */
     private static final java.util.Map<Integer, Float> LIMP_K = new java.util.HashMap<>();
+
+    /**
+     * Caught landings that move (see Parkour.land): drawn over the springs, since the roll turns the body
+     * right over (springs on angles would take it round the long way).
+     *  - The roll: down onto the lead shoulder, over in a tight ball, and up onto the feet running, all
+     *    in one turn.
+     *  - The scramble: the hands go down first, a couple of strides on all fours low to the ground, and the
+     *    body comes up through a crouch into the run.
+     */
+    private static void landing(PlayerEntity p, Pose out) {
+        Parkour.View v = Parkour.view(p);
+        if (v.mode() != Parkour.Mode.LAND || v.side() == Parkour.LAND_CAUGHT) return;
+        float k = v.progress();
+        // In and out of whatever the body was doing (the run carries on after).
+        float w = Math.min(1, k / 0.08f) * (1 - smooth(MathHelper.clamp((k - 0.88f) / 0.12f, 0, 1)));
+        if (w <= 0) return;
+        if (v.side() == Parkour.LAND_ROLL) {
+            float ball = MathHelper.sin(MathHelper.PI * MathHelper.clamp(k * 1.1f, 0, 1));
+            Fluid.toward(out, Bone.RIGHT_LEG, w, -105 * ball - 10, 0, 6);
+            Fluid.toward(out, Bone.LEFT_LEG, w, -95 * ball - 25 * (1 - ball), 0, -6);
+            Fluid.toward(out, Bone.RIGHT_SHIN, w, 125 * ball + 20, 0, 0);
+            Fluid.toward(out, Bone.LEFT_SHIN, w, 120 * ball + 40 * (1 - ball), 0, 0);
+            // The arms: reaching down to take the ground first, then tucked in, then out to come up.
+            float reach = 1 - smooth(MathHelper.clamp(k / 0.25f, 0, 1));
+            Fluid.toward(out, Bone.RIGHT_ARM, w, -100 * reach - 60 * ball * (1 - reach), 0, 14);
+            Fluid.toward(out, Bone.LEFT_ARM, w, -85 * reach - 55 * ball * (1 - reach), 0, -18);
+            Fluid.toward(out, Bone.RIGHT_FOREARM, w, 20 + 70 * ball, 0, 0);
+            Fluid.toward(out, Bone.LEFT_FOREARM, w, 20 + 70 * ball, 0, 0);
+            Fluid.toward(out, Bone.CHEST, w, 45 * ball, 0, 8 * ball);
+            Fluid.toward(out, Bone.HEAD, w, 35 * ball, 0, 0);
+            out.offset[1] -= 8 * ball * w; // carried a little up through it so it turns over the ground, not into it
+            // Over the right shoulder: the turn's axis tipped a little across the body.
+            float turn = 360 * smooth(MathHelper.clamp((k - 0.04f) / 0.86f, 0, 1));
+            Vector3f axis = new Quaternionf().rotationY((float) Math.toRadians(out.get(Bone.ROOT, Pose.YAW))).transform(new Vector3f(1, 0, -0.25f));
+            Fight.tip(out, axis, turn * w);
+            return;
+        }
+        // The scramble.
+        float down = smooth(MathHelper.clamp(k / 0.12f, 0, 1)), up = smooth(MathHelper.clamp((k - 0.55f) / 0.4f, 0, 1));
+        float low = down * (1 - up);
+        float ph = MathHelper.clamp((k - 0.1f) / 0.5f, 0, 1) * MathHelper.PI * 4; // two strides on all fours
+        float s = MathHelper.sin(ph) * low;
+        Fluid.toward(out, Bone.RIGHT_ARM, w, MathHelper.lerp(low, -40, -95 + 30 * s), 0, 10);
+        Fluid.toward(out, Bone.LEFT_ARM, w, MathHelper.lerp(low, -25, -95 - 30 * s), 0, -10);
+        Fluid.toward(out, Bone.RIGHT_FOREARM, w, 15 + 15 * low, 0, 0);
+        Fluid.toward(out, Bone.LEFT_FOREARM, w, 15 + 15 * low, 0, 0);
+        Fluid.toward(out, Bone.RIGHT_LEG, w, MathHelper.lerp(low, -30, -70 - 25 * s), 0, 5);
+        Fluid.toward(out, Bone.LEFT_LEG, w, MathHelper.lerp(low, 10, -70 + 25 * s), 0, -5);
+        Fluid.toward(out, Bone.RIGHT_SHIN, w, MathHelper.lerp(low, 35, 105 + 15 * s), 0, 0);
+        Fluid.toward(out, Bone.LEFT_SHIN, w, MathHelper.lerp(low, 25, 105 - 15 * s), 0, 0);
+        Fluid.toward(out, Bone.CHEST, w, 18 * low + 10 * up * (1 - up), 0, 4 * s);
+        Fluid.toward(out, Bone.HEAD, w, -30 * low, 0, 0);
+        out.offset[1] += 9 * low * w;
+        Fight.tip(out, new Quaternionf().rotationY((float) Math.toRadians(out.get(Bone.ROOT, Pose.YAW))).transform(new Vector3f(1, 0, 0)), (58 * low + 14 * up * (1 - k)) * w);
+    }
 
     private static void injured(PlayerEntity p, float td, Pose out) {
         int id = p.getId(), m = Fight.injuries(id);
@@ -840,6 +896,7 @@ public final class Animator {
                     float sway = MathHelper.sin(pv.secs() * (11 + 6 * r)) * (0.4f + r) * (1 - k);
                     want = Presets.caught(r, sway);
                     weight = k < 0.12f ? k / 0.12f : 1 - MathHelper.clamp((k - 0.55f) / 0.45f, 0, 1);
+                    if (pv.side() != Parkour.LAND_CAUGHT) weight = 0; // a roll or a scramble: drawn over the springs (see landing)
                 }
                 case FACEPLANT -> {
                     // Down on the face, a bounce, lie there a beat, push up onto a knee and stand.

@@ -9,6 +9,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /** While a player is being drawn (body, armour, held items), the rig has their pose for this frame. */
 @Mixin(PlayerEntityRenderer.class)
@@ -21,5 +22,12 @@ public abstract class PlayerRendererMixin {
     @Inject(method = "render(Lnet/minecraft/client/network/AbstractClientPlayerEntity;FFLnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/VertexConsumerProvider;I)V", at = @At("RETURN"))
     private void kata$end(AbstractClientPlayerEntity player, float yaw, float tickDelta, MatrixStack matrices, VertexConsumerProvider vcp, int light, CallbackInfo ci) {
         Rig.current = null;
+    }
+
+    /** Limp, crouch held: Minecraft would draw a sneaking body lower; a limp body lies where it lies. */
+    @Inject(method = "getPositionOffset(Lnet/minecraft/client/network/AbstractClientPlayerEntity;F)Lnet/minecraft/util/math/Vec3d;", at = @At("HEAD"), cancellable = true)
+    private void kata$noSneakDrop(AbstractClientPlayerEntity player, float tickDelta, CallbackInfoReturnable<net.minecraft.util.math.Vec3d> cir) {
+        if (net.pglol.kata.client.Parkour.view(player).mode() == net.pglol.kata.client.Parkour.Mode.RAGDOLL
+            || net.pglol.kata.client.Ragdoll.of(player) != null) cir.setReturnValue(net.minecraft.util.math.Vec3d.ZERO);
     }
 }
