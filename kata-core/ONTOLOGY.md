@@ -625,7 +625,7 @@ Kata Core is the base for weapon, power and style mods: see `docs/KATA_ADDONS.md
 `kata` and `kata_client` entrypoints.
 
 - **Arts** (menu tab right of Combat Deck): powers and skills only, from addons' skill trees, grouped by
-  category. Abilities are active (four slots, keys Z X C V) or passive, ranked, learned with points or
+  category. Abilities are active (four slots, keys Z C B H) or passive, ranked, learned with points or
   granted by the addon's own world (teacher, quest, item), gated by requirements and level. The server
   keeps them (`api.Skills`, saved per world) and checks every learn and use.
 - **Combat Deck**: Kata Core's schools and any combat mod's styles. A combat mod can replace the core's

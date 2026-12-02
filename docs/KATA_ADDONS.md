@@ -13,7 +13,7 @@ folder, rename the mod id and the package, and build with `gradle build`.
 | What | Where | Notes |
 |---|---|---|
 | Powers and skills | `kata/skills/<tree>.json` | Skill trees on the **Arts** tab (right of Combat Deck), grouped by category. Each ability: active or passive, ranks, cost, requirements, level, cooldown. |
-| What an active does | `KataApi.onUse("<id>", (player, rank) -> ...)` | Used with its ability slot's key (Z X C V by default); the server checks it's learned and off cooldown. |
+| What an active does | `KataApi.onUse("<id>", (player, rank) -> ...)` | Used with its ability slot's key (Z C B H by default); the server checks it's learned and off cooldown. |
 | Progression | `KataApi.givePoints`, `setLevel`, `grant`, `rank` | Points are spent on the trees; `"learn": "granted"` abilities only come from your mod (a teacher NPC, a quest, an item). |
 | Animations | `kata/animations/<name>.json` | Keyframes per bone, id `<modid>:<name>`. An ability's `"anim"` plays when it's used; `KataApi.play` plays one any time. |
 | Fighting styles (combat mods) | `kata/styles/index.json` + `kata/styles/<name>.json` | Same format as Kata Core's own. They join the **Combat Deck**, not Arts. A move's `"anim"` gives it its own look. |

@@ -29,9 +29,10 @@ public final class SkillsClient {
     static final KeyBinding[] KEYS = new KeyBinding[Skills.SLOTS];
 
     static void register() {
-        int[] keys = {GLFW.GLFW_KEY_Z, GLFW.GLFW_KEY_X, GLFW.GLFW_KEY_C, GLFW.GLFW_KEY_V};
+        // (Not V: that's the bow; not X: the draw; not G, F or R: grab, interact, lock on.)
+        int[] keys = {GLFW.GLFW_KEY_Z, GLFW.GLFW_KEY_C, GLFW.GLFW_KEY_B, GLFW.GLFW_KEY_H};
         for (int i = 0; i < Skills.SLOTS; i++)
-            KEYS[i] = KeyBindingHelper.registerKeyBinding(new KeyBinding("key.kata_core.ability_" + (i + 1), InputUtil.Type.KEYSYM, keys[i], "category.kata_core"));
+            KEYS[i] = KeyBindingHelper.registerKeyBinding(new KeyBinding("key.kata_core.skill_" + (i + 1), InputUtil.Type.KEYSYM, keys[i], "category.kata_core"));
     }
 
     static void tick(MinecraftClient mc) {

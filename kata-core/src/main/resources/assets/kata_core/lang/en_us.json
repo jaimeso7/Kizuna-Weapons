@@ -11,8 +11,8 @@
   "key.kata_core.draw": "Draw / sheathe",
   "key.kata_core.grab": "Grab / drag / let go",
   "key.kata_core.bow": "Bow",
-  "key.kata_core.ability_1": "Ability 1",
-  "key.kata_core.ability_2": "Ability 2",
-  "key.kata_core.ability_3": "Ability 3",
-  "key.kata_core.ability_4": "Ability 4"
+  "key.kata_core.skill_1": "Ability 1",
+  "key.kata_core.skill_2": "Ability 2",
+  "key.kata_core.skill_3": "Ability 3",
+  "key.kata_core.skill_4": "Ability 4"
 }

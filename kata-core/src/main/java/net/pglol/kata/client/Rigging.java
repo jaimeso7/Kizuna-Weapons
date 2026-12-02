@@ -68,8 +68,7 @@ public final class Rigging {
     static double ropeStride(double bps) {
         return ROPE_STEP + MathHelper.clamp((bps - 4) / 2.6, 0, 1) * 0.55;
     }
-    private static boolean quick, lastJump = true, lastSneak = true, ctrlWas;
-    private static int ctrlAt;
+    private static boolean quick, lastJump = true, lastSneak = true;
     private static int cooldown, ticks, beat;
     private static BlockPos lastLine;
 
@@ -810,13 +809,10 @@ public final class Rigging {
             leave(p, look.multiply(0.3 + Math.abs(alongV) * 0.9).add(0, 0.47, 0));
             return true;
         }
-        // Sprint tapped (pressed and let go quickly): a hop back off it and down to catch it, hanging
-        // under it, with a moment to spring away forward (jump).
-        boolean ctrl = Move.sprintHeld(mc);
-        if (ctrl && !ctrlWas) ctrlAt = ticks;
-        boolean tapped = !ctrl && ctrlWas && ticks - ctrlAt <= 5;
-        ctrlWas = ctrl;
-        if (tapped) {
+
+        if (sneakEdge) {
+            // Crouch: a hop back off it and down to catch it, hanging under it, with a moment to spring
+            // away forward (jump).
             Vec3d look = Vec3d.fromPolar(0, p.getYaw());
             double back = -Math.signum(look.dotProduct(u));
             if (back == 0) back = -1;
@@ -838,19 +834,10 @@ public final class Rigging {
             w.playSound(p.getX(), lineY, p.getZ(), net.minecraft.sound.SoundEvents.BLOCK_CHAIN_HIT, net.minecraft.sound.SoundCategory.PLAYERS, 0.45f, 1.05f, false);
             return true;
         }
-        if (sneakEdge) {
-            // Down: drop and catch it, hanging underneath.
-            mode = Mode.HANG;
-            lineY = at.getY() + 0.5;
-            theta = 0;
-            omega = 0;
-            p.setPosition(pivot().x, lineY - HANG_R, pivot().z);
-            return true;
-        }
         float fwd = p.input.movementForward;
         Vec3d look = Vec3d.fromPolar(0, p.getYaw());
         double dirAlong = Math.signum(look.dotProduct(u));
-        double speed = p.isSprinting() || (ctrl && ticks - ctrlAt > 5) ? 0.33 : 0.2;
+        double speed = p.isSprinting() || Move.sprintHeld(mc) ? 0.33 : 0.2;
         double target = fwd > 0.1 ? speed * dirAlong : fwd < -0.1 ? -0.06 * dirAlong : 0;
         // Coming on fast (off a run), the pace bleeds off over a moment instead of stopping dead.
         alongV += (target - alongV) * (Math.abs(alongV) > speed + 0.01 ? 0.12 : 0.3);
