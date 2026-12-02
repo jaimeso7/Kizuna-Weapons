@@ -49,6 +49,19 @@ public final class Fight {
     static boolean guard;
     /** Who your last strike touched, and when (an impact on them is yours). */
     private static int lastStruck = -1;
+    /** Knocked up in someone's air string: helpless until then (fight clock). */
+    private static long juggledUntil;
+
+    /** Hanging helpless in an air string (you): nothing to throw, block or dodge with. */
+    static boolean juggled() {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        if (clock() >= juggledUntil) return false;
+        if (mc.player != null && (mc.player.isOnGround() || mc.player.isTouchingWater())) {
+            juggledUntil = 0; // down: it's over
+            return false;
+        }
+        return true;
+    }
     /** The last strike of yours that landed: which limb (for a guard it bounces off) and when it was shown landing. */
     private static boolean lastRight, lastLeg;
     private static long predictedAt;
@@ -228,7 +241,7 @@ public final class Fight {
      * a flip whichever way you're pressing (once a jump), invulnerable while it starts.
      */
     private static void dodge(ClientPlayerEntity p) {
-        if (limp(p) || staggered() || p.getAbilities().flying) return;
+        if (limp(p) || staggered() || p.getAbilities().flying || juggled()) return;
         // Reeling from a hit, a dodge still gets you out (breaking out of their string costs a little
         // more breath); a strike being thrown is given up for it (its startup cancelled), not waited on.
         boolean breakOut = flinching();
@@ -765,7 +778,7 @@ public final class Fight {
         if (dodgeQueued != 0 && secs(dodgeQueued) < 0.4f && cur == null && !charging && !recovering()) dodge(p);
         else if (dodgeQueued != 0 && secs(dodgeQueued) >= 0.4f) dodgeQueued = 0;
         dodgeStep(p);
-        guard = free && !Grip.involved() && !net.pglol.kata.client.Move.winded() && mc.options.useKey.isPressed() && cur == null && !charging && !staggered() && !recovering() && clock() > brokenUntil;
+        guard = free && !juggled() && !Grip.involved() && !net.pglol.kata.client.Move.winded() && mc.options.useKey.isPressed() && cur == null && !charging && !staggered() && !recovering() && clock() > brokenUntil;
         if (guard && target < 0) target = pick(p, 8, 50); // raising a guard locks onto whoever's in front
         // The guard covers the side of your stance (a left stance on the diamond guards the left); pressing
         // left or right while guarding turns it to that side instead; raised while pressing one, it's a
@@ -986,6 +999,7 @@ public final class Fight {
         ClientPlayerEntity p = MinecraftClient.getInstance().player;
         if (p == null) return false;
         if (limp(p)) return true; // a limp body throws nothing (and doesn't swing either)
+        if (juggled()) return true; // knocked up in their string: nothing to throw
         if (!fists(p) && !Grip.involved()) return false;
         if (Grip.click(p)) return true; // a grab (guard up and a click), or in a hold the hold's
         // Coming out of a dodge: not lost, it goes the moment you can.
@@ -2006,9 +2020,21 @@ public final class Fight {
                     });
                 }
                 case KataNet.AIR_HIT -> {
-                    // An air hit, given or taken: hang there for the next. Given, another air strike is yours.
-                    hangUntil = clock() + a * 50_000_000L;
-                    HANGS.put(entity, hangUntil);
+                    // An air hit, given or taken: hang there for the next.
+                    long until = clock() + (a & 0xFFFF) * 50_000_000L;
+                    HANGS.put(entity, until);
+                    if ((a >> 16 & 1) != 0) {
+                        // Taken: knocked up and held, helpless (limp in the air) until the string ends;
+                        // whatever you were throwing is gone.
+                        juggledUntil = until + 150_000_000L;
+                        if (charging) send(KataNet.CHARGE, 0, 0);
+                        cur = null;
+                        charging = pressing = pendingLight = false;
+                        pendingHeavy = -1;
+                        break;
+                    }
+                    hangUntil = until;
+                    // Given: another air strike is yours.
                     airLanded = true;
                     // Rising with them: the string carries you both up together.
                     if (mc.player != null && !mc.player.isOnGround()) {
@@ -2070,7 +2096,7 @@ public final class Fight {
                 else CHARGES.remove(entity);
                 STANCE_AT.put(entity, clock());
             }
-            case KataNet.AIR_HIT -> HANGS.put(entity, clock() + a * 50_000_000L);
+            case KataNet.AIR_HIT -> HANGS.put(entity, clock() + (a & 0xFFFF) * 50_000_000L);
             case KataNet.CONCUSS -> CONCUSSED.put(entity, clock() + a * 50_000_000L);
             case KataNet.STANCE -> {
                 STANCES.put(entity, MathHelper.clamp(a, 0, 3));
@@ -3427,17 +3453,25 @@ public final class Fight {
         if (!(e instanceof PlayerEntity pl2 && mine(pl2)) && MOVES.containsKey(e.getId()) && secs(MOVES.get(e.getId()).start) < MOVES.get(e.getId()).move.length()) return;
         float w = MathHelper.clamp(left / 0.15f + 1, 0, 1);
         float tt = (clock() % 1_000_000_000_000L) / 1e9f;
-        add(out, Bone.ROOT, Pose.PITCH, -22 * w);
-        add(out, Bone.CHEST, Pose.PITCH, -12 * w);
-        add(out, Bone.HEAD, Pose.PITCH, -18 * w);
-        add(out, Bone.RIGHT_ARM, Pose.PITCH, (-60 + 12 * MathHelper.sin(tt * 9)) * w);
-        add(out, Bone.LEFT_ARM, Pose.PITCH, (-55 + 12 * MathHelper.sin(tt * 8 + 1)) * w);
-        add(out, Bone.RIGHT_ARM, Pose.ROLL, 30 * w);
-        add(out, Bone.LEFT_ARM, Pose.ROLL, -30 * w);
-        add(out, Bone.RIGHT_LEG, Pose.PITCH, -30 * w);
-        add(out, Bone.LEFT_LEG, Pose.PITCH, 10 * w);
-        add(out, Bone.RIGHT_SHIN, Pose.PITCH, 50 * w);
-        add(out, Bone.LEFT_SHIN, Pose.PITCH, 35 * w);
+        // Helpless: laid back in the air, head thrown back, arms flung loose and trailing, legs hanging
+        // slack (each blow on top of this knocks it about: see Physique).
+        if (e instanceof PlayerEntity pl3 && mine(pl3)) {
+            // (No guard, no strike of your own shows through it.)
+            for (Bone b : new Bone[] {Bone.RIGHT_ARM, Bone.LEFT_ARM, Bone.RIGHT_FOREARM, Bone.LEFT_FOREARM}) toward(out, b, w, 0, 0, 0);
+        }
+        add(out, Bone.ROOT, Pose.PITCH, -34 * w);
+        add(out, Bone.CHEST, Pose.PITCH, -16 * w);
+        add(out, Bone.HEAD, Pose.PITCH, -28 * w);
+        add(out, Bone.RIGHT_ARM, Pose.PITCH, (-75 + 14 * MathHelper.sin(tt * 7)) * w);
+        add(out, Bone.LEFT_ARM, Pose.PITCH, (-68 + 14 * MathHelper.sin(tt * 6 + 1)) * w);
+        add(out, Bone.RIGHT_ARM, Pose.ROLL, 48 * w);
+        add(out, Bone.LEFT_ARM, Pose.ROLL, -48 * w);
+        add(out, Bone.RIGHT_FOREARM, Pose.PITCH, 25 * w);
+        add(out, Bone.LEFT_FOREARM, Pose.PITCH, 30 * w);
+        add(out, Bone.RIGHT_LEG, Pose.PITCH, (-24 + 6 * MathHelper.sin(tt * 5)) * w);
+        add(out, Bone.LEFT_LEG, Pose.PITCH, (14 + 6 * MathHelper.sin(tt * 5 + 2)) * w);
+        add(out, Bone.RIGHT_SHIN, Pose.PITCH, 55 * w);
+        add(out, Bone.LEFT_SHIN, Pose.PITCH, 40 * w);
     }
 
     /** Concussed: the head lolls round, the body sways, the arms hang heavy. */

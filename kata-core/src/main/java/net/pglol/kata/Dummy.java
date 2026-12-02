@@ -404,7 +404,8 @@ public class Dummy extends PathAwareEntity {
         // Never up again while still in the air: the body has to come down first.
         if (down() > 0 && down() < 24 && !grounded() && !isTouchingWater()) dataTracker.set(DOWN, 24);
         if (staggered() > 0) dataTracker.set(STAGGER, staggered() - 1);
-        boolean busy = down() > 0 || staggered() > 0;
+        boolean busy = down() > 0 || staggered() > 0 || Fighting.juggled(this);
+        if (Fighting.juggled(this) && guarding()) setGuard(false); // helpless in the air
 
         // The guard: up when it decided to raise it, down again a moment after nothing more comes.
         if (raiseAt >= 0 && age >= raiseAt && !busy && move() < 0) {
@@ -468,8 +469,8 @@ public class Dummy extends PathAwareEntity {
     private void fight(LivingEntity foe) {
         double d = Math.sqrt(squaredDistanceTo(foe));
         face(foe);
-        if (age < reelUntil || Grapple.busy(this)) {
-            getNavigation().stop(); // reeling, or caught in a hold: it goes where it's sent
+        if (age < reelUntil || Grapple.busy(this) || Fighting.juggled(this)) {
+            getNavigation().stop(); // reeling, caught in a hold, or knocked up in an air string: it goes where it's sent
             return;
         }
         Intent intent = decide(foe, d);

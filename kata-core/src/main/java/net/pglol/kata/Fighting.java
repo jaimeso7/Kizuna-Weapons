@@ -632,7 +632,7 @@ public final class Fighting {
         TETHER.put(t.getUuid(), by);
         relayAround(t, KataNet.TETHER, by.getId());
         tell(by, KataNet.AIR_HIT, FLOAT_TICKS);
-        tell(t, KataNet.AIR_HIT, FLOAT_TICKS);
+        tell(t, KataNet.AIR_HIT, FLOAT_TICKS | 1 << 16); // (marked: this one took it, and hangs helpless)
     }
 
     private static void hold(LivingEntity t, int ticks) {
@@ -849,6 +849,7 @@ public final class Fighting {
 
     /** A dodge begins (dir: 0 back, 1 forward, 2 left, 3 right): i-frames, and everyone sees it. */
     static void dodge(ServerPlayerEntity p, int dir) {
+        if (juggled(p)) return;
         DODGE_AT.put(p.getUuid(), p.getServer().getTicks());
         if (DODGE_AT.size() > 1024) DODGE_AT.clear();
         DODGE_KIND.put(p.getUuid(), MathHelper.clamp(dir, 0, 127));
@@ -934,6 +935,7 @@ public final class Fighting {
 
     /** The guard packet: bit 0 up or down, bits 1-2 the side it was raised towards (for a parry). */
     static void guard(ServerPlayerEntity p, int packed) {
+        if (juggled(p) && (packed & 1) != 0) return; // no guard up in the air string
         boolean on = (packed & 1) != 0;
         // A parry is only one reached for on purpose (raised while pressing a side), not the guard's
         // resting side.
@@ -990,6 +992,7 @@ public final class Fighting {
 
     /** A heavy being charged (1) or let go of (0): everyone sees the wind-up building. */
     static void charge(ServerPlayerEntity p, int on) {
+        if (juggled(p)) return;
         // Charging, and through the swing after it: armoured against light strikes.
         ARMOUR_UNTIL.put(p.getUuid(), on != 0 ? Integer.MAX_VALUE : p.getServer().getTicks() + 14);
         if (ARMOUR_UNTIL.size() > 1024) ARMOUR_UNTIL.clear();
@@ -1032,6 +1035,7 @@ public final class Fighting {
     static void strike(ServerPlayerEntity p, int packed, int target) {
         int id = packed & 0xFF;
         if (id >= MOVES.length || !p.isAlive() || p.isSpectator()) return;
+        if (juggled(p)) return; // hanging helpless in someone's air string
         Move m = MOVES[id];
         boolean atPlayer = target >= 0 && p.getWorld().getEntityById(target) instanceof ServerPlayerEntity;
         float power = m.heavy() ? MathHelper.clamp(((packed >> 9) & 0x7F) / 100f, 0.3f, 1f) : 1f;
@@ -1324,6 +1328,11 @@ public final class Fighting {
     }
 
     /** Held up in an air string (lifted, tethered): not a fall. */
+    /** Knocked up and held in someone's air string: no strikes, guard, dodge or charge of their own until it ends. */
+    public static boolean juggled(LivingEntity e) {
+        return FLOAT_UNTIL.containsKey(e.getUuid()) || TETHER.containsKey(e.getUuid());
+    }
+
     static boolean airHeld(UUID id) {
         return FLOAT_UNTIL.containsKey(id) || TETHER.containsKey(id);
     }
