@@ -283,6 +283,7 @@ public final class Animator {
         landing(p, out); // a roll or a scramble out of a caught landing
         // A strike lands on top of the springs: the body drives it, the fist travels its path.
         Fight.apply(p, td, out);
+        Rigging.repin(p, td, out); // holding on: the hands stay on the chain through a kick
         Clips.pose(p, out); // authored animations: a move's own, or one an addon plays
         net.pglol.kata.api.client.KataClientApi.runLayers(p, td, out); // addons' layers (a weapon held, a power)
         Fight.react(p, out); // a hit landing: the body reacts to where and how it was struck

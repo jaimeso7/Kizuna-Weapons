@@ -1052,6 +1052,11 @@ public final class Fight {
     private static double runThrustSpeed;
 
     private static void begin(ClientPlayerEntity p, Move m, float power) {
+        // Holding on to something: the strike that fits it (a swing kick hanging, nothing that leaves a rope).
+        if (Rigging.active()) {
+            m = Rigging.adapt(m);
+            if (m == null) return;
+        }
         if (flinching()) return; // reeling from a hit: block or parry, not throw
         if (m == null || staggered()) return;
         // In the air only air moves; on the ground none of them.
@@ -1107,17 +1112,13 @@ public final class Fight {
                 // Air strikes keep you up and drift you in to stay on them.
                 // Pulled in to who you're stringing (or locked on to, or right in front of you), to just inside
                 // a punch's reach, and up or down to their height.
+                // Steered through the whole strike (see airSteer): onto the spot where this limb meets
+                // them, timed to arrive as it lands.
                 Entity tg = heldByMe(p);
                 if (tg == null) tg = targetEntity(MinecraftClient.getInstance());
                 if (tg == null) tg = softTarget(p, m);
-                Vec3d in = tg != null ? tg.getPos().subtract(p.getPos()).multiply(1, 0, 1) : f;
-                double dist = in.length();
-                Vec3d dir = dist > 1e-3 ? in.multiply(1 / dist) : f;
-                double drift = tg != null ? MathHelper.clamp((dist - 1.0) * 0.35, 0, 0.45) : 0.06;
-                double up = tg != null ? MathHelper.clamp((tg.getY() - p.getY()) * 0.25 + 0.06, -0.1, 0.3) : Math.max(v.y, 0.1);
-                // Drawn in to them over a few ticks, not yanked: the body's own momentum blends into the pull.
-                airPull = new Vec3d(v.x * 0.3 + dir.x * drift, up, v.z * 0.3 + dir.z * drift);
-                airPullTicks = 5;
+                airTarget = tg != null ? tg.getId() : -1;
+                airPullTicks = (int) Math.ceil(m.length() * 20) + 1;
             }
         } else if (p.isOnGround()) {
             startLunge(p, m);
@@ -1218,18 +1219,61 @@ public final class Fight {
     }
 
     /** An air strike's pull towards who it's at: where the velocity's going, and for how many more ticks. */
-    private static Vec3d airPull = Vec3d.ZERO;
-    private static int airPullTicks;
+    private static int airPullTicks, airTarget = -1;
+
+    /**
+     * An air strike, each tick: where the body must be for this limb to meet them (its reach out from
+     * the body, at the height it strikes), and the speed that gets it there exactly as the hit lands,
+     * blended into the speed it has (momentum carries, then bends onto them). The body turns onto them
+     * as it goes, so the limb comes in on their line. After the hit: held just there, in reach for the
+     * next one. Nobody to hit: your own momentum, held up a little.
+     */
+    private static void airSteer(ClientPlayerEntity p) {
+        Vec3d v = p.getVelocity();
+        Entity tg = airTarget >= 0 && p.getWorld() != null ? p.getWorld().getEntityById(airTarget) : null;
+        if (tg == null || !tg.isAlive() || tg.squaredDistanceTo(p) > 7 * 7) {
+            Vec3d f = Vec3d.fromPolar(0, p.getYaw());
+            p.setVelocity(v.x * 0.92 + f.x * 0.02, Math.max(v.y, -0.08), v.z * 0.92 + f.z * 0.02);
+            return;
+        }
+        Vec3d flat = tg.getPos().subtract(p.getPos()).multiply(1, 0, 1);
+        double d = flat.length();
+        Vec3d dir = d > 1e-3 ? flat.multiply(1 / d) : Vec3d.fromPolar(0, p.getYaw());
+        // How far out the limb reaches at contact, from the body's middle to theirs.
+        double reach = cur.leg() ? 1.25 : 0.95;
+        // Punches at their head and chest, kicks from a little above (the leg comes up from the hip).
+        double wantY = tg.getY() + (cur.leg() ? 0.05 : 0.2);
+        Vec3d want = new Vec3d(tg.getX() - dir.x * reach, wantY, tg.getZ() - dir.z * reach);
+        int i = Math.min(nextHit, cur.hits() - 1);
+        float left = cur.contactOf(i) - secs(curStart);
+        boolean after = nextHit >= cur.hits() || left < 0;
+        int ticks = after ? 3 : Math.max(1, Math.round(left * 20));
+        Vec3d need = want.subtract(p.getPos()).multiply(1.0 / ticks);
+        double hs = Math.hypot(need.x, need.z), cap = 0.62;
+        if (hs > cap) need = new Vec3d(need.x * cap / hs, need.y, need.z * cap / hs);
+        // Gravity takes some of each tick back: allowed for, so the height is met, not fallen short of.
+        double vy = MathHelper.clamp(need.y + 0.04, -0.4, 0.38);
+        if (after) vy = Math.max(vy, -0.06);
+        double k = after ? 0.35 : 0.55;
+        p.setVelocity(MathHelper.lerp(k, v.x, need.x), MathHelper.lerp(k, v.y, vy), MathHelper.lerp(k, v.z, need.z));
+        // Square up to them (a little each tick, never a snap), unless locked on (then the view is theirs).
+        if (target < 0) {
+            float wantYaw = (float) Math.toDegrees(Math.atan2(-dir.x, dir.z));
+            float diff = MathHelper.wrapDegrees(wantYaw - p.getYaw());
+            if (Math.abs(diff) < 100) {
+                float turn = MathHelper.clamp(diff * 0.3f, -14, 14);
+                p.setYaw(p.getYaw() + turn);
+                p.setBodyYaw(p.getYaw());
+            }
+        }
+    }
 
     private static void lungeTick(ClientPlayerEntity p) {
         if (airPullTicks > 0) {
             airPullTicks--;
-            if (p.isOnGround() || cur == null || cur.from() != Fighting.From.AIR) airPullTicks = 0;
-            else {
-                Vec3d v = p.getVelocity();
-                double k = airPullTicks >= 4 ? 0.45 : 0.3;
-                p.setVelocity(v.lerp(airPull, k));
-            }
+            if (p.isOnGround() || cur == null || cur.from() != Fighting.From.AIR || cur.heavy() || frozen(p)) {
+                if (p.isOnGround() || cur == null) airPullTicks = 0;
+            } else airSteer(p);
         }
         // A flying kick: up off the floor, then it hangs at the top (nearly weightless) through the kick.
         if (hopping) {

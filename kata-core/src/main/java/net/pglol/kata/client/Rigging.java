@@ -1010,6 +1010,51 @@ public final class Rigging {
         }
     }
 
+    /** Where the hands hold (world), climbing or hanging, for anything posed after (a kick) to keep them there. */
+    private static final Map<Integer, Vec3d[]> PINS = new HashMap<>();
+
+    /**
+     * Fighting while holding on: a strike drawn over the body moves the hips and the chest; the hands go
+     * back onto the chain where they hold it (the swing kick hangs from them).
+     */
+    static void repin(PlayerEntity p, float td, Pose out) {
+        Mode m = of(p);
+        if (m != Mode.HANG && m != Mode.CLIMB) {
+            PINS.remove(p.getId());
+            return;
+        }
+        Vec3d[] h = PINS.get(p.getId());
+        if (h == null || Fight.strikeOf(p) == null) return;
+        Vec3d pos = p.getLerpedPos(td);
+        float bodyYaw = MathHelper.lerpAngleDegrees(td, p.prevBodyYaw, p.bodyYaw);
+        if (h[0] != null) handTo(out, true, Animator.toModel(h[0], pos, bodyYaw), new Vector3f(-1, 0, 0.3f));
+        if (h[1] != null) handTo(out, false, Animator.toModel(h[1], pos, bodyYaw), new Vector3f(1, 0, 0.3f));
+    }
+
+    /**
+     * What a strike becomes on something held. On a rope: anything that would leave it (a hop, a flip, an
+     * air move) is thrown from where you stand instead. Hanging: a swing kick, both feet. Climbing or
+     * getting up: nothing (the hands are busy).
+     */
+    static net.pglol.kata.Fighting.Move adapt(net.pglol.kata.Fighting.Move m) {
+        if (m == null || mode == Mode.NONE) return m;
+        if (mode == Mode.CLIMB || mode == Mode.MOUNT) return null;
+        if (mode == Mode.HANG) {
+            net.pglol.kata.Fighting.Move best = null;
+            for (var x : net.pglol.kata.Fighting.MOVES) {
+                if (x.path() == net.pglol.kata.Fighting.Path.DROPKICK && (best == null || (x.heavy() == m.heavy() && best.heavy() != m.heavy()))) best = x;
+            }
+            if (best == null) for (var x : net.pglol.kata.Fighting.MOVES) if (x.path() == net.pglol.kata.Fighting.Path.FRONT_KICK) { best = x; break; }
+            return best;
+        }
+        boolean leaves = net.pglol.kata.Fighting.hop(m) > 0 || net.pglol.kata.Fighting.flip(m) != 0 || m.from() == net.pglol.kata.Fighting.From.AIR || m.turns();
+        if (!leaves) return m;
+        for (var x : net.pglol.kata.Fighting.MOVES)
+            if (x.heavy() == m.heavy() && x.leg() == m.leg() && x.from() != net.pglol.kata.Fighting.From.AIR && net.pglol.kata.Fighting.hop(x) <= 0 && net.pglol.kata.Fighting.flip(x) == 0 && !x.turns())
+                return x;
+        return null;
+    }
+
     private static final Map<Integer, Pose> ENTER_FROM = new HashMap<>();
     private static final Map<Integer, Long> ENTER_N = new HashMap<>();
     private static final Map<Integer, Mode> ENTER_MODE = new HashMap<>();
@@ -1117,6 +1162,7 @@ public final class Rigging {
                 out.set(Bone.RIGHT_ARM, -160, 0, 8).set(Bone.LEFT_ARM, -160, 0, -8).set(Bone.RIGHT_FOREARM, 30, 0, 0).set(Bone.LEFT_FOREARM, 30, 0, 0);
                 handTo(out, true, Animator.toModel(rh, pos, bodyYaw), new Vector3f(-1, 0.5f, 0.5f));
                 handTo(out, false, Animator.toModel(lh, pos, bodyYaw), new Vector3f(1, 0.5f, 0.5f));
+                PINS.put(p.getId(), new Vec3d[] {rh, lh});
                 // The feet pressed to it, the knees out to the sides.
                 out.set(Bone.RIGHT_LEG, -40, 0, 8).set(Bone.LEFT_LEG, -40, 0, -8).set(Bone.RIGHT_SHIN, 60, 0, 0).set(Bone.LEFT_SHIN, 60, 0, 0);
                 org.joml.Matrix4f invRoot = Ragdoll.rootFrame(out).invert();
@@ -1213,6 +1259,7 @@ public final class Rigging {
                 out.set(Bone.ROOT, Pose.ROLL, out.get(Bone.ROOT, Pose.ROLL) + (float) (sR * 5 * mw));
                 handTo(out, true, Animator.toModel(rh, pos, bodyYaw), new Vector3f(-1, 0, 0.3f));
                 handTo(out, false, Animator.toModel(lh, pos, bodyYaw), new Vector3f(1, 0, 0.3f));
+                PINS.put(p.getId(), new Vec3d[] {one > 0.5f ? null : rh, one > 0.5f ? null : lh});
                 if (one > 0) {
                     // The free arm hangs loose at the side.
                     out.set(Bone.LEFT_ARM, MathHelper.lerp(one, out.get(Bone.LEFT_ARM, Pose.PITCH), 6 + idle), MathHelper.lerp(one, out.get(Bone.LEFT_ARM, Pose.YAW), 0), MathHelper.lerp(one, out.get(Bone.LEFT_ARM, Pose.ROLL), -12));
