@@ -32,7 +32,7 @@ public final class AotOptionsScreen {
             .link("Sound", "Volume for music, titans, players and everything else", () -> sound(p))
             .link("HUD & effects", "Markers, compass, hints, screen shake and impact frames", () -> new SettingsScreen(p))
             .section("Minecraft")
-            .link("Video settings", "Graphics, render distance, shaders, GUI scale", () -> new VideoOptionsScreen(p, mc, o))
+            .link("Video settings", "Graphics, render distance, shaders, GUI scale", () -> video(p))
             .link("Chat", "Chat size, colours and filters", () -> new ChatOptionsScreen(p, o))
             .link("Accessibility", "Narrator, subtitles, contrast, motion", () -> new AccessibilityOptionsScreen(p, o))
             .link("Language", "Game language", () -> new LanguageOptionsScreen(p, o, mc.getLanguageManager()))
@@ -41,6 +41,19 @@ public final class AotOptionsScreen {
                 vanilla = true;
                 return new OptionsScreen(p, o);
             }));
+    }
+
+    /** Sodium's video settings when Sodium's in (the same page Minecraft's own options open), else Minecraft's. */
+    static Screen video(Screen parent) {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        for (String cls : new String[] {"net.caffeinemc.mods.sodium.client.gui.SodiumOptionsGUI", "me.jellysquid.mods.sodium.client.gui.SodiumOptionsGUI"}) {
+            try {
+                Object s = Class.forName(cls).getMethod("createScreen", Screen.class).invoke(null, parent);
+                if (s instanceof Screen sc) return sc;
+            } catch (Throwable ignored) {
+            }
+        }
+        return new VideoOptionsScreen(parent, mc, mc.options);
     }
 
     private static String pct(double v) {
