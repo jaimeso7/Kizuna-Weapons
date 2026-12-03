@@ -251,6 +251,11 @@ public final class Rigging {
             double off = coord(pos, a == Direction.Axis.X ? Direction.Axis.Z : Direction.Axis.X) - coord(Vec3d.ofCenter(best), a == Direction.Axis.X ? Direction.Axis.Z : Direction.Axis.X);
             double above = pos.y - top(w, best);
             if (above < 0.25 + Math.max(0, -v.y) && Math.abs(off) < 0.45) {
+                Vec3d onTop = new Vec3d(pos.x, top(w, best), pos.z);
+                if (!clear(w, p, onTop)) {
+                    cooldown = 4;
+                    return;
+                }
                 start(p, Mode.ROPE, best, a);
                 lineY = top(w, best);
                 along = coord(pos, a);
@@ -267,8 +272,20 @@ public final class Rigging {
         }
         if (bestMode == Mode.HANG) {
             Direction.Axis a = axisOf(w.getBlockState(best));
+            double ly0 = best.getY() + 0.5;
+            Vec3d piv0 = new Vec3d(best.getX() + 0.5, ly0, best.getZ() + 0.5);
+            piv0 = piv0.add(unit(a).multiply(coord(pos, a) - coord(piv0, a)));
+            Vec3d d0 = pos.subtract(piv0), n0 = perp(a);
+            double th0 = MathHelper.clamp(Math.atan2(d0.dotProduct(n0), Math.max(0.3, -d0.y)), -0.45, 0.45);
+            // Only if there's room to hang there (a post under the end of it, a wall beside it: no catch,
+            // never shoved into it).
+            Vec3d hangFeet = piv0.add(n0.multiply(Math.sin(th0) * HANG_R)).add(0, -Math.cos(th0) * HANG_R, 0);
+            if (!clear(w, p, hangFeet) || !clear(w, p, piv0.add(0, -HANG_R, 0))) {
+                cooldown = 4;
+                return;
+            }
             start(p, Mode.HANG, best, a);
-            lineY = best.getY() + 0.5;
+            lineY = ly0;
             Vec3d piv = new Vec3d(best.getX() + 0.5, lineY, best.getZ() + 0.5);
             Vec3d d = pos.subtract(piv), n = perp(a);
             // Caught: drawn in under it (however far out the hands found it), the speed going into a swing
@@ -761,9 +778,14 @@ public final class Rigging {
         Vec3d at_ = mountHips(u).subtract(0, HIPS, 0);
         if (!clear(w, p, at_)) {
             // Something in the way: back to hanging.
+            Vec3d under = new Vec3d(pivot().x, lineY - HANG_R, pivot().z);
+            if (!clear(w, p, under)) {
+                leave(p, Vec3d.ZERO); // no room under it either: let go where you are
+                return false;
+            }
             mode = Mode.HANG;
             theta = omega = 0;
-            p.setPosition(pivot().x, lineY - HANG_R, pivot().z);
+            p.setPosition(under);
             return true;
         }
         p.setPosition(at_);

@@ -75,6 +75,10 @@ public final class SkillsClient {
         }
     }
 
+    public static int points() {
+        return points;
+    }
+
     public static int rank(String id) {
         return RANKS.getOrDefault(id, 0);
     }

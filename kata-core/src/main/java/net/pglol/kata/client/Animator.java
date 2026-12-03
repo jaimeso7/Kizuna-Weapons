@@ -264,8 +264,8 @@ public final class Animator {
                 float runYaw = (float) Math.toDegrees(Math.atan2(-rdx, rdz));
                 if (Float.isNaN(s.runFace) || Fight.engagedOf(p)) s.runFace = face;
                 // Running: eased round to the way it's going; otherwise back onto the look quickly.
-                float want = MathHelper.lerpAngleDegrees(runK, face, runYaw);
-                s.runFace += MathHelper.wrapDegrees(want - s.runFace) * Math.min(1, dt * (runK > 0.01f ? 9 : 20));
+                float wantFace = MathHelper.lerpAngleDegrees(runK, face, runYaw);
+                s.runFace += MathHelper.wrapDegrees(wantFace - s.runFace) * Math.min(1, dt * (runK > 0.01f ? 9 : 20));
                 s.stillFace = s.runFace;
                 s.movedAt = nowN;
             } else {

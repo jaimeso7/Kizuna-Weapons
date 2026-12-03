@@ -61,6 +61,16 @@ public final class KataClientApi {
         Physique.shove(entity, x, y, z);
     }
 
+    /** Your own rank in an ability (0: not learned), as the server last said. */
+    public static int myRank(String abilityId) {
+        return net.pglol.kata.client.SkillsClient.rank(abilityId);
+    }
+
+    /** Your skill points and level, as the server last said. */
+    public static int myPoints() {
+        return net.pglol.kata.client.SkillsClient.points();
+    }
+
     /** The strike a body is throwing now, or null. */
     public static net.pglol.kata.Fighting.Move strikeOf(LivingEntity e) {
         return Fight.strikeOf(e);

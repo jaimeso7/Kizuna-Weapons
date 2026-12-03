@@ -1,0 +1,21 @@
+{
+  "name": "Lightning",
+  "category": "power",
+  "color": "#7FB8FF",
+  "seal": "雷",
+  "description": "The storm's strength, through the hands.",
+  "abilities": [
+    {"id": "thunder_palm", "name": "Thunder palm", "kind": "active", "max_rank": 3, "cost": 1, "cooldown": 5, "seal": "掌",
+     "anim": "raijin:thunder_palm", "col": 1, "row": 0,
+     "description": "A palm strike that throws a bolt straight ahead, through everyone in its line. Each rank hits harder and reaches further."},
+    {"id": "static_skin", "name": "Static skin", "kind": "passive", "max_rank": 3, "cost": 1, "seal": "静",
+     "requires": ["thunder_palm"], "col": 0, "row": 1,
+     "description": "Your strikes carry a charge: a chance on each one that lands to jolt them for more. More often each rank."},
+    {"id": "chain_spark", "name": "Chain spark", "kind": "active", "max_rank": 2, "cost": 2, "cooldown": 9, "seal": "鎖",
+     "requires": ["thunder_palm@2"], "col": 2, "row": 1,
+     "description": "A spark that leaps from the nearest foe to the next, and the next."},
+    {"id": "storm_drum", "name": "Storm drum", "kind": "active", "learn": "granted", "level": 5, "cooldown": 60, "seal": "鼓",
+     "requires": ["static_skin@2", "chain_spark"], "col": 1, "row": 2, "anim": "raijin:drum",
+     "description": "Lightning calls down all round you. Only taught by the shrine keeper, to those who have proved themselves."}
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "name": "Storm step",
+  "category": "movement",
+  "color": "#B9A7FF",
+  "seal": "歩",
+  "description": "Moving like the flash before the thunder.",
+  "abilities": [
+    {"id": "flash_step", "name": "Flash step", "kind": "active", "max_rank": 3, "cost": 1, "cooldown": 4, "seal": "閃", "col": 0, "row": 0,
+     "description": "A burst forward in a flicker of light. Further each rank."},
+    {"id": "light_feet", "name": "Light feet", "kind": "passive", "max_rank": 2, "cost": 1, "seal": "軽", "requires": ["flash_step"], "col": 0, "row": 1,
+     "description": "Falls hurt less: the storm carries you down."}
+  ]
+}

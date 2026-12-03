@@ -1,0 +1,12 @@
+{
+  "length": 0.5,
+  "blend_in": 0.05,
+  "blend_out": 0.15,
+  "keys": [
+    {"t": 0.0,  "right_arm": [20, 0, 25],  "right_forearm": [100, 0, 0], "chest": [5, 25, 0]},
+    {"t": 0.14, "right_arm": [35, 0, 30],  "right_forearm": [115, 0, 0], "chest": [8, 35, 0], "offset": [0, 0.6, 0.5]},
+    {"t": 0.22, "right_arm": [-92, 0, 0],  "right_forearm": [0, 0, 0],   "chest": [4, -20, 0], "offset": [0, 0, -1.2]},
+    {"t": 0.36, "right_arm": [-88, 0, 2],  "right_forearm": [4, 0, 0],   "chest": [4, -16, 0]},
+    {"t": 0.5,  "right_arm": [-30, 0, 10], "right_forearm": [40, 0, 0],  "chest": [2, 0, 0]}
+  ]
+}

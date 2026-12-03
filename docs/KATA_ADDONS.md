@@ -5,7 +5,9 @@ more fighting styles, or a whole anime fighting game can sit on top of it and us
 with the body (the bending rig, the strikes and their contact, blocks, dodges, the body's weight and
 the smoothing that keeps every animation joined up).
 
-A starter you can copy is in `templates/kata-addon/`. Put `kata-core.jar` from `dist/` in its `libs/`
+Two starters to copy: `templates/kata-power-example/` (Raijin: a complete power mod with skill trees,
+actives, passives, progression and a taught ability) and `templates/kata-addon/` (a smaller one with a
+fighting style too). Put `kata-core.jar` from `dist/` in its `libs/`
 folder, rename the mod id and the package, and build with `gradle build`.
 
 ## What an addon can add

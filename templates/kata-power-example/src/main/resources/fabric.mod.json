@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "raijin",
+  "version": "${version}",
+  "name": "Raijin",
+  "description": "An example power mod on Kata Core: lightning, from a spark in the palm to the drum of the storm.",
+  "authors": ["you"],
+  "environment": "*",
+  "entrypoints": {
+    "kata": ["com.example.raijin.Raijin"],
+    "kata_client": ["com.example.raijin.client.RaijinClient"]
+  },
+  "depends": {
+    "fabricloader": ">=0.16.0",
+    "minecraft": "~1.21.1",
+    "java": ">=21",
+    "fabric-api": "*",
+    "kata_core": "*"
+  }
+}
