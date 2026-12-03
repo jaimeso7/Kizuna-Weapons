@@ -55,7 +55,7 @@ metafile = true
 
 [[files]]
 file = "mods/aot-rpg.pw.toml"
-hash = "842fb261a2d59adba307b0065d45137ee262faf4ba6a644bf410db4cdfe4027f"
+hash = "5a6c6302622295a8976d8706adc80c226af0f9cea6ef0095d1da9a768b4898ba"
 metafile = true
 
 [[files]]
@@ -115,7 +115,7 @@ metafile = true
 
 [[files]]
 file = "mods/kizuna-brand.pw.toml"
-hash = "05691a8782d3bda9d00d11cc01d9d56641a87c229ef0633ba16691b4fa89ee61"
+hash = "69fa05c01d7f3f74f69880c0851bd7e5f1f9865208e14c54f2a0c564711fb897"
 metafile = true
 
 [[files]]
