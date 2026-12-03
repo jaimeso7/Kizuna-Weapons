@@ -1,2 +1,4 @@
 # Kata (public): not open yet. The team build is packs/kata-dev.
 modrinth fabric-api both
+# Recording: Replay Mod, for the team and for content creators (client only)
+modrinth replaymod client

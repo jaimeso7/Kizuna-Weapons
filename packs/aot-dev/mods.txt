@@ -42,3 +42,5 @@ exact d975d25c9686de5f10e8b86c8518613cdf3f040a shaderpacks client photon
 exact bb3e9a75c77171ca97698b02d7b497468a7b512e shaderpacks client fantasy-shaders-reimagined
 exact dcf1d699eee388c08dedc5eaef039d58a8e0849d shaderpacks client fastpbr
 exact 3ed816e8bca19e6216ec1fcbcf7aa145628a9874 shaderpacks client voyager
+# Recording: Replay Mod, for the team and for content creators (client only)
+modrinth replaymod client

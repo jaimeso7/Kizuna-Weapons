@@ -18,3 +18,5 @@ exact d18b0829416ec6948102524b6e913e5bc73ae402 mods client distanthorizons https
 # Shaders
 exact 6481f2b12ec0d4040424b5f78d4b56faaf862ad5 mods client iris https://github.com/pglol/minecraft/releases/download/mod-files/iris-fabric-1.8.0-beta.4%2Bmc1.21.1.jar
 exact b560f646a124d5204b1fb7321fec373b9c346fa5 shaderpacks client complementary-reimagined
+# Recording: Replay Mod, for the team and for content creators (client only)
+modrinth replaymod client

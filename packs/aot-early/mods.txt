@@ -15,3 +15,5 @@ modrinth iris client
 file dist/kizuna-brand.jar client
 # This channel's own AoT RPG build: by default the same jar as Public. Point it at another jar to ship a separate build.
 file dist/aot-rpg.jar both
+# Recording: Replay Mod, for the team and for content creators (client only)
+modrinth replaymod client

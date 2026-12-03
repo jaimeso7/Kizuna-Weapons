@@ -13,3 +13,5 @@ modrinth iris client
 # or, if you have permission to host the jar yourself:
 #   file dist/mods/dannys-aot.jar both
 file dist/kizuna-brand.jar client
+# Recording: Replay Mod, for the team and for content creators (client only)
+modrinth replaymod client
