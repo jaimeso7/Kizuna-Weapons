@@ -155,7 +155,12 @@ public final class Rigging {
         }
         if (mode == Mode.NONE) {
             carry(p);
-            if (cooldown == 0) catchOne(p, jumpEdge);
+            // Let go of something: nothing takes you back on its own until you're down (or you choose to,
+            // pressing jump at it in the air: a few ticks to reach it).
+            if (p.isOnGround()) needChoice = false;
+            if (needChoice && jumpEdge) choiceT = 8;
+            if (choiceT > 0) choiceT--;
+            if (cooldown == 0 && (!needChoice || choiceT > 0)) catchOne(p, jumpEdge);
             if (mode == Mode.NONE) return false;
         }
         ticks++;
@@ -307,8 +312,18 @@ public final class Rigging {
         if (out.lengthSquared() < 1e-4) out = Vec3d.fromPolar(0, p.getYaw()).multiply(-1);
         out = out.normalize();
         if (lattice) {
-            // Bars and fences: flat on to the face of it.
-            Direction d = Direction.getFacing(out.x, 0, out.z);
+            // Bars and fences: flat on to the face of the wall they make, whichever way you came at it
+            // (the way it runs is told by its neighbours: along it is side to side).
+            boolean runX = false, runZ = false;
+            for (int dy = -1; dy <= 1; dy++) {
+                BlockPos b = best.up(dy);
+                runX |= grip(w.getBlockState(b.east())) || grip(w.getBlockState(b.west()));
+                runZ |= grip(w.getBlockState(b.north())) || grip(w.getBlockState(b.south()));
+            }
+            Direction d;
+            if (runX && !runZ) d = out.z >= 0 ? Direction.SOUTH : Direction.NORTH;
+            else if (runZ && !runX) d = out.x >= 0 ? Direction.EAST : Direction.WEST;
+            else d = Direction.getFacing(out.x, 0, out.z);
             out = new Vec3d(d.getOffsetX(), 0, d.getOffsetZ());
         }
         side = out;
@@ -341,9 +356,15 @@ public final class Rigging {
         p.getWorld().playSound(p.getX(), p.getY() + 1.6, p.getZ(), net.minecraft.sound.SoundEvents.BLOCK_CHAIN_STEP, net.minecraft.sound.SoundCategory.PLAYERS, 0.7f, 0.9f, false);
     }
 
+    /** Let go of something, not yet back on the ground: catching again only when chosen (jump). */
+    private static boolean needChoice;
+    private static int choiceT;
+
     private static void leave(ClientPlayerEntity p, Vec3d v) {
         lastLine = mode == Mode.HANG || mode == Mode.CLIMB ? at : null;
         mode = Mode.NONE;
+        needChoice = !p.isOnGround();
+        choiceT = 0;
         cooldown = 8;
         p.setVelocity(v);
         double hs = Math.hypot(v.x, v.z);
@@ -560,9 +581,10 @@ public final class Rigging {
                 BlockPos next = at.offset(Direction.getFacing(-right.x * step, 0, -right.z * step));
                 Vec3d mine = new Vec3d(p.getX() - (at.getX() + 0.5), 0, p.getZ() - (at.getZ() + 0.5));
                 double lateral = mine.dotProduct(right.multiply(-step));
-                if (lateral > 0.45 && (column(w, next.withY(MathHelper.floor(feet + 1.4))) || column(w, next.withY(MathHelper.floor(feet + 0.6)))))
-                    at = next.withY(at.getY());
-                else if (lateral < 0.45) p.move(MovementType.SELF, right.multiply(-step * 0.08));
+                // Across the face: moving freely over it, on to the next post or bar as you pass it.
+                boolean more = column(w, next.withY(MathHelper.floor(feet + 1.4))) || column(w, next.withY(MathHelper.floor(feet + 0.6)));
+                if (lateral > 0.5 && more) at = next.withY(at.getY());
+                if (lateral < 0.45 || more) p.move(MovementType.SELF, right.multiply(-step * (quickHop ? 0.16 : 0.11)));
             } else {
                 // Round it to the side you press (your right is right), only if there's room for you there;
                 // the view goes round with you, so you keep facing it (no neck twisted off behind you).
@@ -1135,6 +1157,9 @@ public final class Rigging {
                 Vec3d right = new Vec3d(out_.z, 0, -out_.x); // your right, facing it
                 BlockState cs = w.getBlockState(col);
                 boolean lat = !(cs.getBlock() instanceof ChainBlock) && !(cs.getBlock() instanceof RodBlock);
+                // Across a wall of bars or fence: the hands and feet go where the body is along it (not
+                // back on the post it last passed).
+                if (lat) c = c.add(right.multiply((pos.x - c.x) * right.x + (pos.z - c.z) * right.z));
                 double spread = lat ? 0.24 : 0.05, hx = lat ? 0.06 : 0.09, fx = lat ? 0.08 : 0.13, fs = lat ? 0.18 : 0.08;
                 // Where the hands hold and the feet press (world heights).
                 double yr, yl, yf;
