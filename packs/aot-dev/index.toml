@@ -134,6 +134,11 @@ hash = "a33ff22ed613dd4e9b386f2224822b13789598627e92277d3f419da405dd0bcb"
 metafile = true
 
 [[files]]
+file = "mods/replaymod.pw.toml"
+hash = "0019c972f9142d1c7d69aa02f6336f798e862114da9b480238269a9bb30d628d"
+metafile = true
+
+[[files]]
 file = "mods/skinlayers3d.pw.toml"
 hash = "d2ab5758a1d2c63010d745ccfe3be875ded53e17a91bd90b8f046fc05483f2cd"
 metafile = true

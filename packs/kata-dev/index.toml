@@ -60,6 +60,11 @@ hash = "a33ff22ed613dd4e9b386f2224822b13789598627e92277d3f419da405dd0bcb"
 metafile = true
 
 [[files]]
+file = "mods/replaymod.pw.toml"
+hash = "0019c972f9142d1c7d69aa02f6336f798e862114da9b480238269a9bb30d628d"
+metafile = true
+
+[[files]]
 file = "mods/sodium-extra.pw.toml"
 hash = "6387f6e9063103e88ac2c0f29f39642267e487e0cf5c94ef2f162958e459e39a"
 metafile = true

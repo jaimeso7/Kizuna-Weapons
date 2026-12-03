@@ -4,3 +4,8 @@ hash-format = "sha256"
 file = "mods/fabric-api.pw.toml"
 hash = "9e884d3ed93f3309077173c94a551b9cce6a0809ca668fc4a0b5aa94c89815c4"
 metafile = true
+
+[[files]]
+file = "mods/replaymod.pw.toml"
+hash = "0019c972f9142d1c7d69aa02f6336f798e862114da9b480238269a9bb30d628d"
+metafile = true
