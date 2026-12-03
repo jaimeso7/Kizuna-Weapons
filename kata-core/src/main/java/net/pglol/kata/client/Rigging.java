@@ -347,7 +347,11 @@ public final class Rigging {
         return a == Direction.Axis.X ? new Vec3d(pos.x, pos.y, b.getZ() + 0.5) : new Vec3d(b.getX() + 0.5, pos.y, pos.z);
     }
 
+    /** Forward let go of since catching on (held on from running in, it isn't "go up"). */
+    private static boolean wFresh;
+
     private static void start(ClientPlayerEntity p, Mode m, BlockPos b, Direction.Axis a) {
+        wFresh = false;
         mode = m;
         at = b;
         axis = a;
@@ -704,7 +708,8 @@ public final class Rigging {
         float fwd = p.input.movementForward, sw = p.input.movementSideways;
         // Forward held, hanging still: up and over onto the top of it (then you walk it).
         Vec3d topAt = new Vec3d(pivot().x, top(w, at), pivot().z);
-        boolean canMount = fwd > 0.1 && Math.abs(theta) < 0.7 && clear(w, p, topAt);
+        if (fwd <= 0.1) wFresh = true; // let go of forward since catching it: a press now means up
+        boolean canMount = fwd > 0.1 && wFresh && Math.abs(theta) < 0.7 && clear(w, p, topAt);
         if (canMount) {
             // Forward: the swing's taken in (the body gathers itself under its hands), then up.
             omega *= 0.6;
@@ -764,7 +769,7 @@ public final class Rigging {
             omega = 0;
         }
         p.setVelocity(Vec3d.ZERO);
-        if (p.isOnGround() && Math.abs(theta) < 0.4 && omega * omega < 0.001) leave(p, Vec3d.ZERO);
+        if (dropT <= 0 && ticks > 2 && p.isOnGround() && Math.abs(theta) < 0.4 && omega * omega < 0.001) leave(p, Vec3d.ZERO);
         if (!line(w, at, axis)) leave(p, swingV);
         return true;
     }
@@ -788,12 +793,13 @@ public final class Rigging {
      */
     private static Vec3d mountHips(double u) {
         Vec3d f = perp(axis).multiply(mountFace);
-        double b = Math.PI * smooth01((float) u);
         double h0 = mountFrom.y + HIPS, h1 = mountTo.y + HIPS;
-        double yc = (h0 + h1) / 2, ry = (h1 - h0) / 2;
-        double k = (1 - Math.cos(b)) / 2;
+        // The pull brings the hips up to the chain early (they're at it by about two fifths of the way,
+        // as the body turns upside down), they go round over it, and the last of it is rising onto the feet.
+        double g = 1 - Math.pow(1 - u, 2.2);
+        double k = smooth01((float) u);
         double x = MathHelper.lerp(k, mountFrom.x, mountTo.x), z = MathHelper.lerp(k, mountFrom.z, mountTo.z);
-        return new Vec3d(x, yc - ry * Math.cos(b), z).add(f.multiply(0.55 * Math.sin(b)));
+        return new Vec3d(x, MathHelper.lerp(g, h0, h1), z).add(f.multiply(0.35 * Math.sin(Math.PI * u)));
     }
 
     /** The hips above the feet (blocks), what the body turns about in a flip. */
@@ -888,6 +894,9 @@ public final class Rigging {
             alongV = back * 0.04;
             dropT = DROP_TICKS;
             boostT = DROP_TICKS + 8;
+            ticks = 0;
+            wFresh = false;
+            p.setOnGround(false);
             w.playSound(p.getX(), lineY, p.getZ(), net.minecraft.sound.SoundEvents.BLOCK_CHAIN_HIT, net.minecraft.sound.SoundCategory.PLAYERS, 0.45f, 1.05f, false);
             return true;
         }

@@ -909,7 +909,7 @@ public class MeditationScreen extends Screen {
         // The categories and their trees.
         java.util.Map<String, java.util.List<net.pglol.kata.api.SkillTree>> cats = new java.util.LinkedHashMap<>();
         for (var t : trees) cats.computeIfAbsent(t.category().toUpperCase(java.util.Locale.ROOT), k -> new java.util.ArrayList<>()).add(t);
-        int lw = 96, ly = y + 22, i = 0;
+        int lw = w < 420 ? 76 : 96, ly = y + 22, i = 0;
         for (var en : cats.entrySet()) {
             Ui.text(c, textRenderer, en.getKey(), x, ly, 0.5f, Ui.alpha(FAINT, a));
             ly += 9;
@@ -932,14 +932,14 @@ public class MeditationScreen extends Screen {
         // The chosen ability (or the tree's first).
         net.pglol.kata.api.Ability sel = net.pglol.kata.api.KataApi.ability(artsSel);
         if (sel == null || !sel.tree().equals(tree.id())) sel = tree.abilities().isEmpty() ? null : tree.abilities().get(0);
-        int pw = w >= 420 ? 150 : 0;
+        int pw = MathHelper.clamp((int) (w * 0.36f), 110, 160); // the chosen one, always beside the tree
         int gx = x + lw + 14, gw = w - lw - 14 - (pw > 0 ? pw + 12 : 0), gy = y + 22;
         int tcol = 0xFF000000 | tree.color();
         Ui.text(c, textRenderer, tree.name().toUpperCase(java.util.Locale.ROOT), gx, gy, 0.7f, Ui.alpha(tcol, a));
         if (!tree.description().isEmpty())
             Ui.text(c, textRenderer, textRenderer.trimToWidth(tree.description(), (int) (gw / 0.55f)), gx, gy + 10, 0.55f, Ui.alpha(SOFT, a));
         // The tree: lines from what each needs, then the nodes over them.
-        int node = 24, cw = 46, rh = 40, ox = gx + 4, oy = gy + 26;
+        int node = 24, cw = Math.max(30, Math.min(46, (gw - 28) / 3)), rh = 40, ox = gx + 4, oy = gy + 26;
         java.util.Map<String, int[]> at = new java.util.HashMap<>();
         for (var ab : tree.abilities()) at.put(ab.id(), new int[] {ox + ab.col() * cw, oy + ab.row() * rh});
         for (var ab : tree.abilities()) {
