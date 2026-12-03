@@ -35,13 +35,13 @@ public abstract class MinecraftClientScreenMixin {
         if (screen != null && screen.getClass() == OptionsScreen.class) {
             if (AotOptionsScreen.vanilla) {
                 AotOptionsScreen.vanilla = false;
-            } else if (!(mc.currentScreen instanceof GameOptionsScreen)) {
+            } else if (opensFromMenu(mc.currentScreen)) {
                 ci.cancel();
                 mc.setScreen(AotOptionsScreen.create(mc.currentScreen));
                 return;
             }
         }
-        if (screen != null && screen.getClass() == ControlsOptionsScreen.class && !(mc.currentScreen instanceof GameOptionsScreen)) {
+        if (screen != null && screen.getClass() == ControlsOptionsScreen.class && opensFromMenu(mc.currentScreen)) {
             ci.cancel();
             mc.setScreen(new ControlsScreen(mc.currentScreen, false));
             return;
@@ -57,5 +57,18 @@ public abstract class MinecraftClientScreenMixin {
             ci.cancel();
             mc.setScreen(new AotDeathScreen());
         }
+    }
+
+    /**
+     * Ours replace Minecraft's options only when they're opened from a menu (the title screen, the pause
+     * menu, or nothing). Coming back to Minecraft's options from any page under it (its video settings,
+     * Sodium's, a mod's) leaves Minecraft's own, so the pages never hand you back and forth.
+     */
+    private static boolean opensFromMenu(Screen from) {
+        if (from == null) return true;
+        if (from instanceof GameOptionsScreen) return false;
+        String n = from.getClass().getName();
+        return from instanceof net.minecraft.client.gui.screen.TitleScreen || from instanceof GameMenuScreen
+            || n.endsWith("AotPauseScreen") || n.endsWith("TitleScreen") || n.endsWith("KataBoot") || n.endsWith("MeditationScreen");
     }
 }

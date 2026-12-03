@@ -26,7 +26,7 @@ public class MinecraftClientMixin {
     private Screen kizuna$title(Screen screen) {
         if (!Brand.active) return screen;
         if (screen instanceof TitleScreen || screen instanceof MultiplayerScreen || screen instanceof SelectWorldScreen
-            || screen instanceof CreateWorldScreen || screen instanceof RealmsMainScreen) return new BrandTitleScreen();
+            || screen instanceof CreateWorldScreen || screen instanceof RealmsMainScreen) return BrandTitleScreen.open();
         return screen;
     }
 

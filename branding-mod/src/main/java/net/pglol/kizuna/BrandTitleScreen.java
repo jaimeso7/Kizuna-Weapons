@@ -31,6 +31,71 @@ public class BrandTitleScreen extends Screen {
     private record Line(String key, String value) { }
     private record Char(int slot, String name, String sub, boolean active) { }
 
+    // ---- the launch: waiting for the game to settle, then the picture, the name, and in ----
+    /** The intro has played (once a run: back here after leaving, just the menu). */
+    private static boolean introSeen;
+    private static BrandTitleScreen pending;
+    private boolean intro;
+    private long startedAt, lastFrame, waitSince;
+    private int steady;
+    private float skip;
+    private boolean connectSent;
+    private static final float LOGO_IN = 0.8f, LOGO_MOVE = 2.6f, MENU = 3.3f, CONNECT = 3.9f, END = 4.4f;
+
+    /** What the title screen becomes: the intro the first time (the same one while the game is still starting), the menu after. */
+    public static BrandTitleScreen open() {
+        if (!introSeen) {
+            if (pending == null) {
+                pending = new BrandTitleScreen();
+                pending.intro = true;
+            }
+            return pending;
+        }
+        return new BrandTitleScreen();
+    }
+
+    /** The intro waits for the game's own start-up work to finish (frames coming steadily), so it plays smoothly. */
+    private void warm() {
+        if (startedAt != 0) return;
+        long now = System.nanoTime();
+        if (client != null && client.getOverlay() != null) {
+            steady = 0;
+            lastFrame = now;
+            return;
+        }
+        if (waitSince == 0) waitSince = now;
+        float dt = lastFrame == 0 ? 1 : (now - lastFrame) / 1e9f;
+        lastFrame = now;
+        steady = dt < 1 / 40f ? steady + 1 : 0;
+        if (steady >= 30 || (now - waitSince) / 1e9f > 8) {
+            startedAt = now;
+            if (intro) {
+                introSeen = true;
+                pending = null;
+            }
+        }
+    }
+
+    private float secs() {
+        if (startedAt == 0) return 0;
+        float t = (System.nanoTime() - startedAt) / 1e9f + skip;
+        return intro ? t : t + END;
+    }
+
+    private static float ease(float x) {
+        x = Math.max(0, Math.min(1, x));
+        return x * x * (3 - 2 * x);
+    }
+
+    @Override
+    public boolean keyPressed(int key, int scan, int mods) {
+        if (intro && secs() < END) {
+            skip += END - secs();
+            return true;
+        }
+        return super.keyPressed(key, scan, mods);
+    }
+
     private final List<Btn> buttons = new ArrayList<>();
     private final List<Line> lines = new ArrayList<>();
     private final List<Char> chars = new ArrayList<>();
@@ -131,6 +196,11 @@ public class BrandTitleScreen extends Screen {
 
     @Override
     public boolean mouseClicked(double mx, double my, int button) {
+        if (startedAt == 0) return true;
+        if (intro && secs() < END) {
+            skip += END - secs(); // straight to the menu
+            return true;
+        }
         if (button == 0) {
             for (Btn b : buttons) {
                 if (mx >= b.x && mx < b.x + b.w && my >= b.y && my < b.y + b.h) {
@@ -149,21 +219,34 @@ public class BrandTitleScreen extends Screen {
 
     @Override
     public void render(DrawContext c, int mouseX, int mouseY, float delta) {
-        float in = Math.min(1f, (Util.getMeasuringTimeMs() - opened) / 400f);
-        // Background: the pack's picture, covering the screen; otherwise its paper colour.
-        c.fill(0, 0, width, height, Brand.background);
+        warm();
+        Identifier logo = Brand.logo();
+        if (startedAt == 0) {
+            // Getting ready: dark, the name breathing in the middle.
+            c.fill(0, 0, width, height, 0xFF000000);
+            float br = 0.25f + 0.2f * (float) Math.sin(System.nanoTime() / 1e9 * 3);
+            String nm = Brand.name.isEmpty() ? "" : Brand.name.toUpperCase();
+            c.drawText(textRenderer, nm, (width - textRenderer.getWidth(nm)) / 2, height / 2 - 4, ((int) (br * 255) << 24) | 0xFFFFFF, false);
+            return;
+        }
+        float t = secs();
+        // The picture: up out of black, drawing slowly in.
+        float bgIn = ease(t / 1.2f);
+        c.fill(0, 0, width, height, 0xFF000000);
         Identifier bg = Brand.title();
         if (bg != null) {
             int[] sz = Brand.size(Brand.titleFile());
-            float s = Math.max(width / (float) sz[0], height / (float) sz[1]);
+            float zoom = 1.12f - 0.12f * ease(t / END);
+            float s = Math.max(width / (float) sz[0], height / (float) sz[1]) * zoom;
             int w = (int) (sz[0] * s), h = (int) (sz[1] * s);
             c.drawTexture(bg, (width - w) / 2, (height - h) / 2, w, h, 0, 0, sz[0], sz[1], sz[0], sz[1]);
-            c.fillGradient(0, 0, width * 2 / 3, height, 0xB0000000, 0x00000000);
-        }
-        // Left column: an ink panel edge, the logo, the buttons.
-        int x = 40;
-        Identifier logo = Brand.logo();
-        int top = 40;
+            float shade = ease((t - LOGO_MOVE) / (MENU - LOGO_MOVE));
+            c.fillGradient(0, 0, width * 2 / 3, height, ((int) (0xB0 * shade) << 24), 0x00000000);
+        } else c.fill(0, 0, width, height, Brand.background);
+        if (bgIn < 1) c.fill(0, 0, width, height, ((int) ((1 - bgIn) * 255) << 24));
+        // The name: up in the middle, then across to its place over the buttons.
+        int x = 40, top = 40;
+        float lin = ease((t - LOGO_IN) / 0.8f), mv = ease((t - LOGO_MOVE) / (MENU - LOGO_MOVE));
         if (logo != null) {
             int[] sz = Brand.size(Brand.logoFile());
             int w = Math.min(320, width / 3), h = (int) (sz[1] * (w / (float) sz[0]));
@@ -171,15 +254,47 @@ public class BrandTitleScreen extends Screen {
                 h = height / 3;
                 w = (int) (sz[0] * (h / (float) sz[1]));
             }
-            c.drawTexture(logo, x, top, w, h, 0, 0, sz[0], sz[1], sz[0], sz[1]);
-        } else {
+            float big = 1.35f - 0.35f * mv, pop = 1.08f - 0.08f * lin;
+            float lw = w * big * pop, lh = h * big * pop;
+            float lx = x + (width / 2f - lw / 2 - x) * (1 - mv), ly = top + (height / 2f - lh / 2 - 20 - top) * (1 - mv);
             var ms = c.getMatrices();
             ms.push();
-            ms.translate(x, top + 20, 0);
-            ms.scale(3f, 3f, 1);
-            c.drawText(textRenderer, title, 0, 0, 0xFFFFFFFF, true);
+            ms.translate(lx, ly, 0);
+            ms.scale(lw / w, lh / h, 1);
+            com.mojang.blaze3d.systems.RenderSystem.enableBlend();
+            c.setShaderColor(1, 1, 1, lin);
+            c.drawTexture(logo, 0, 0, w, h, 0, 0, sz[0], sz[1], sz[0], sz[1]);
+            c.setShaderColor(1, 1, 1, 1);
+            ms.pop();
+        } else if (lin > 0.01f) {
+            var ms = c.getMatrices();
+            ms.push();
+            float sc = 3f + 1.5f * (1 - mv);
+            float tw = textRenderer.getWidth(title) * sc;
+            ms.translate(x + (width / 2f - tw / 2 - x) * (1 - mv), top + 20 + (height / 2f - 40 - top) * (1 - mv), 0);
+            ms.scale(sc, sc, 1);
+            c.drawText(textRenderer, title, 0, 0, ((int) (lin * 255) << 24) | 0xFFFFFF, true);
             ms.pop();
         }
+        // Under it while it plays: signing in, then reaching the server (joined on its own, as your
+        // active character).
+        if (intro && t < END + 0.5f && t > LOGO_IN + 0.4f) {
+            String st = t < CONNECT - 0.2f || !hasServer() ? "SIGNED IN  " + client.getSession().getUsername().toUpperCase()
+                : "REACHING " + (Brand.name.isEmpty() ? "THE SERVER" : Brand.name.toUpperCase());
+            float sa = ease((t - LOGO_IN - 0.4f) / 0.4f) * (1 - ease((t - END) / 0.5f));
+            c.drawText(textRenderer, st, (width - textRenderer.getWidth(st)) / 2, height - 40, ((int) (sa * 200) << 24) | 0xFFFFFF, false);
+        }
+        if (intro && t >= CONNECT && !connectSent && hasServer()) {
+            connectSent = true;
+            play();
+            return;
+        }
+        if (intro && t < END) {
+            String s = "ANY KEY TO SKIP";
+            c.drawText(textRenderer, s, width - textRenderer.getWidth(s) - 12, height - 14, ((int) (0.35f * 255 * ease(t - 1)) << 24) | 0xFFFFFF, false);
+        }
+        float in = ease((t - MENU) / 0.6f);
+        if (in <= 0) return;
         drawAccount(c, mouseX, mouseY);
         for (Btn b : buttons) {
             if (b.label.isEmpty()) continue;
@@ -207,7 +322,12 @@ public class BrandTitleScreen extends Screen {
         }
         String ver = "Minecraft 1.21.1";
         c.drawText(textRenderer, ver, width - textRenderer.getWidth(ver) - 8, height - 14, 0x90FFFFFF, false);
-        if (in < 1) c.fill(0, 0, width, height, ((int) ((1 - in) * 255) << 24) | (Brand.background & 0xFFFFFF));
+        if (in < 1) {
+            // The menu coming up over the picture (the picture itself stays).
+            float mask = 1 - in;
+            c.fill(0, 0, width / 2, height, ((int) (mask * 200) << 24));
+            c.fill(width / 2, 0, width, height, ((int) (mask * 140) << 24));
+        }
     }
 
     /** Right-hand side: your head and name, a few numbers, and your characters to join as. */
