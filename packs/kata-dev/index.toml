@@ -36,7 +36,7 @@ metafile = true
 
 [[files]]
 file = "mods/kata-core.pw.toml"
-hash = "e6c6ca1e2a12905a5dba0f7167724df28c0fbc8824c1f027018be32013fef302"
+hash = "878c562fd9ab455fc5b85de16519c1625e1088f2b473ee3e8009ce4b380a477a"
 metafile = true
 
 [[files]]
@@ -47,6 +47,11 @@ metafile = true
 [[files]]
 file = "mods/modmenu.pw.toml"
 hash = "4df57770819b5d7283735b85d79162c86fdb13d9484a0074c5e11ac6eef39b9a"
+metafile = true
+
+[[files]]
+file = "mods/raijin.pw.toml"
+hash = "1d583bc88357235398e73788ebdb0647c749b9b348cf82073aadb72acacc294a"
 metafile = true
 
 [[files]]

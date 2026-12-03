@@ -1,0 +1,9 @@
+# managed by mods.txt
+name = "raijin.jar"
+filename = "raijin.jar"
+side = "both"
+
+[download]
+url = "https://raw.githubusercontent.com/pglol/Kizuna/claude/minecraft-aot-map-uucuom/dist/raijin.jar"
+hash-format = "sha256"
+hash = "6f7298b7ec5daba703ff266c596f7054b004eff72c3b999a0e46f0fd33e126a9"
