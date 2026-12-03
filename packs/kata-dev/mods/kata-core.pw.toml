@@ -6,4 +6,4 @@ side = "both"
 [download]
 url = "https://raw.githubusercontent.com/pglol/Kizuna/claude/minecraft-aot-map-uucuom/dist/kata-core.jar"
 hash-format = "sha256"
-hash = "a37692248a56ed3a2dedec28240e2e3426f0cdeaff19495df327f5764a2c00b4"
+hash = "349bd573e3e1c3bc909b4e1a84fdcd54a980f08027382d8904e6af7db26ac50e"
