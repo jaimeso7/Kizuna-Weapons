@@ -9,15 +9,25 @@
 </head>
 <body>
   <header>
-    <b id="name">Server</b>
+    <div class="title"><span class="seal" id="seal">K</span><div><b id="name">Server</b><small id="sub">Server console</small></div></div>
     <span class="state" id="state">Stopped</span>
-    <span class="grow"></span>
     <span class="players" id="players"></span>
-    <button id="stop">Stop</button>
-    <button class="go" id="start">Start</button>
+    <span class="grow"></span>
+    <div class="filters" id="filters">
+      <button type="button" data-f="all" class="on">All</button>
+      <button type="button" data-f="warn">Warnings</button>
+      <button type="button" data-f="err">Errors</button>
+      <button type="button" data-f="chat">Chat &amp; joins</button>
+    </div>
+    <button type="button" id="stop">Stop</button>
+    <button type="button" class="go" id="start">Start</button>
   </header>
-  <div id="log"></div>
+  <main>
+    <div id="log"></div>
+    <button type="button" id="latest" hidden>↓ Latest</button>
+  </main>
   <form id="cmd-form">
+    <span class="prompt">&gt;</span>
     <input id="cmd" placeholder="Command, e.g. op Name · whitelist add Name · say Hello · list" autocomplete="off" spellcheck="false">
     <button>Send</button>
   </form>

@@ -111,12 +111,12 @@ function openConsole(id, channel, k, name) {
     return;
   }
   const c = new BrowserWindow({
-    width: 900,
-    height: 560,
-    minWidth: 560,
-    minHeight: 320,
+    width: 1040,
+    height: 640,
+    minWidth: 640,
+    minHeight: 360,
     title: `Server console · ${name}`,
-    backgroundColor: '#15120f',
+    backgroundColor: '#0d0d10',
     icon: path.join(__dirname, '..', 'build', 'icon.png'),
     autoHideMenuBar: true,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false },

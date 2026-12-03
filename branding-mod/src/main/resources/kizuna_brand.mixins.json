@@ -3,6 +3,6 @@
   "minVersion": "0.8",
   "package": "net.pglol.kizuna.mixin",
   "compatibilityLevel": "JAVA_21",
-  "client": ["SplashOverlayMixin", "MinecraftClientMixin", "MusicTrackerMixin"],
+  "client": ["SplashOverlayMixin", "MinecraftClientMixin", "MusicTrackerMixin", "TitleScreenMixin"],
   "injectors": { "defaultRequire": 0 }
 }
