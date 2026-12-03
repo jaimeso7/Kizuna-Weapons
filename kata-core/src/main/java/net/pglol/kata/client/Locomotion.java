@@ -75,6 +75,9 @@ public final class Locomotion {
             // Along: building up (quick from still, slower near a run), or easing down to a slower pace.
             double k = along < want ? (0.32 - 0.16 * runShare) * grip : 0.22 * grip;
             along += (want - along) * k;
+            // Bunny hops: each jump's push doesn't stack on the last landing (a little over a run, and no
+            // more), unless something else gave you that speed (off a chain's swing).
+            if (along > want * 1.12 && !Rigging.carrying()) along = Math.max(want * 1.12, along * 0.8);
             // Across: carved off; slowly at speed (a wide turn), fast at a walk (a step to the side).
             double turnK = (0.5 - 0.3 * runShare) * grip;
             ax *= 1 - turnK;

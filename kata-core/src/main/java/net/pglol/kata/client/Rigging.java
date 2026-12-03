@@ -393,6 +393,10 @@ public final class Rigging {
      * it carries on into the run for as long as you keep running the way you were going, bleeding off
      * to an ordinary sprint (let go of forward, or turn away, and it's gone).
      */
+    static boolean carrying() {
+        return carryT > 0;
+    }
+
     private static void carry(ClientPlayerEntity p) {
         if (carryT <= 0) return;
         carryT--;
@@ -890,8 +894,13 @@ public final class Rigging {
         float fwd = p.input.movementForward;
         Vec3d look = Vec3d.fromPolar(0, p.getYaw());
         double dirAlong = Math.signum(look.dotProduct(u));
-        double speed = p.isSprinting() || Move.sprintHeld(mc) ? 0.33 : 0.2;
-        double target = fwd > 0.1 ? speed * dirAlong : fwd < -0.1 ? -0.06 * dirAlong : 0;
+        boolean running = p.isSprinting() || Move.sprintHeld(mc);
+        double speed = running ? 0.33 : 0.2;
+        // Running it: bounds. Each push off the line is a burst of speed and a little air, eased back down
+        // onto the next foot (cadence you can feel).
+        double strideK = ropeWalk - Math.floor(ropeWalk);
+        double pulse = running && fwd > 0.1 ? 1 + 0.55 * Math.pow(Math.sin(Math.PI * Math.min(1, strideK * 1.6)), 2) - 0.2 : 1;
+        double target = fwd > 0.1 ? speed * pulse * dirAlong : fwd < -0.1 ? -0.06 * dirAlong : 0;
         // Coming on fast (off a run), the pace bleeds off over a moment instead of stopping dead.
         alongV += (target - alongV) * (Math.abs(alongV) > speed + 0.01 ? 0.12 : 0.3);
         double next = along + alongV;
@@ -908,7 +917,9 @@ public final class Rigging {
         // Drawn to the middle of it (eased, from wherever you came on).
         ropeLat *= 0.72;
         if (Math.abs(ropeLat) < 0.005) ropeLat = 0;
-        Vec3d feet = new Vec3d(nb.x, lineY, nb.z).add(perp(axis).multiply(ropeLat));
+        // Up off it between footfalls when moving (more running): real air, landing back on it each step.
+        double air = Math.abs(alongV) > 0.05 ? Math.sin(Math.PI * strideK) * (running ? 0.24 : 0.06) : 0;
+        Vec3d feet = new Vec3d(nb.x, lineY + air, nb.z).add(perp(axis).multiply(ropeLat));
         p.move(MovementType.SELF, feet.subtract(p.getPos()));
         p.setVelocity(Vec3d.ZERO);
         p.setOnGround(true);
@@ -1523,6 +1534,7 @@ public final class Rigging {
                     out.set(Bone.ROOT, Pose.YAW, MathHelper.wrapDegrees(face + turnNow - bodyYaw));
                     ropeDir = Vec3d.fromPolar(0, face);
                 }
+                double lineTopY = grip(us) ? top(w, under) : pos.y;
                 if (ropeDir != null) {
                     // The feet on the line itself, one in front of the other (crossing over it as they
                     // go), each planted while the body passes over it, then lifted and swung through to
@@ -1537,7 +1549,7 @@ public final class Rigging {
                     float run = (float) MathHelper.clamp((sp - 4) / 2.6, 0, 1);
                     double plant = 0.5 - 0.14 * run;
                     float bound = (float) Math.abs(Math.sin(2 * Math.PI * phase));
-                    out.offset[1] = 1.4f + (1.6f - (2.0f + 4.6f * run) * bound) * mw; // low on the landing, up off it between
+                    out.offset[1] = 1.4f + (1.6f - (1.0f + 1.6f * run) * bound) * mw; // low on the landing, up off it between (the body itself hops too)
                     out.set(Bone.CHEST, Pose.PITCH, 6 + 10 * run * mw);
                     for (int f = 0; f < 2; f++) {
                         boolean rightFoot = f == 0;
@@ -1558,7 +1570,7 @@ public final class Rigging {
                         lift *= mw;
                         // Across the line: each foot crosses onto it, just to its own side of the middle.
                         Vec3d side = new Vec3d(-ropeDir.z, 0, ropeDir.x).multiply(rightFoot ? 0.03 : -0.03);
-                        Vec3d foot = pos.add(ropeDir.multiply(rel)).add(side).add(0, lift, 0);
+                        Vec3d foot = new Vec3d(pos.x, lineTopY, pos.z).add(ropeDir.multiply(rel)).add(side).add(0, lift, 0);
                         Bone leg = rightFoot ? Bone.RIGHT_LEG : Bone.LEFT_LEG, shin = rightFoot ? Bone.RIGHT_SHIN : Bone.LEFT_SHIN;
                         out.set(leg, -10, 0, 0).set(shin, 20, 0, 0);
                         Animator.stride(out, leg, shin, new Vector3f(rightFoot ? -1.9f : 1.9f, 12, 0), Animator.toModel(foot, pos, bodyYaw), Ragdoll.rootFrame(out).invert());

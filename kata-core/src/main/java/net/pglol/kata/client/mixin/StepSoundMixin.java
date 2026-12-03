@@ -1,22 +1,19 @@
 package net.pglol.kata.client.mixin;
 
-import net.minecraft.client.MinecraftClient;
+import net.minecraft.block.BlockState;
 import net.minecraft.entity.Entity;
-import net.pglol.kata.client.Move;
+import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.util.math.BlockPos;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Your footstep sounds land with your feet. */
+/** Your own footsteps are played by Kata on your feet (see Footsteps), not by distance walked. */
 @Mixin(Entity.class)
 public abstract class StepSoundMixin {
-    @Shadow public float distanceTraveled;
-
-    @Inject(method = "calculateNextStepSoundDistance", at = @At("HEAD"), cancellable = true, require = 0)
-    private void kata$step(CallbackInfoReturnable<Float> cir) {
-        MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc.player != null && (Object) this == mc.player) cir.setReturnValue(Move.nextStep(mc.player, distanceTraveled));
+    @Inject(method = "playStepSound", at = @At("HEAD"), cancellable = true, require = 0)
+    private void kata$ownSteps(BlockPos pos, BlockState state, CallbackInfo ci) {
+        if ((Object) this instanceof PlayerEntity p && net.pglol.kata.client.Footsteps.own(p)) ci.cancel();
     }
 }

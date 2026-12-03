@@ -85,7 +85,7 @@ public final class Animator {
         int lastHurt;
         boolean ragdolled;
         /** Where the body faces while standing still (the head looks around on its own). */
-        float stillFace = Float.NaN, runFace = Float.NaN;
+        float stillFace = Float.NaN, runFace = Float.NaN, lastSn;
         long movedAt;
         Vec3d carried; // where someone else's limp body was carried to last frame
         long ragdollSince;
@@ -404,6 +404,30 @@ public final class Animator {
         Fluid.toward(out, Bone.HEAD, w, -30 * low, 0, 0);
         Fight.tip(out, new Quaternionf().rotationY((float) Math.toRadians(out.get(Bone.ROOT, Pose.YAW))).transform(new Vector3f(1, 0, 0)), (58 * low + 14 * up * (1 - k)) * w);
         hug(out, w); // hands and feet on the ground, never through it
+        // The hands on the ground (each in turn planted under the shoulder and pushed back past it as the
+        // body goes over, then picked up and put down ahead), letting go as the body comes up, the arms
+        // flung loose into the run.
+        float plant = low * w;
+        if (plant > 0.02f) {
+            Matrix4f inv = armFrame(out).invert();
+            float yaw = out.get(Bone.ROOT, Pose.YAW);
+            Quaternionf yr = new Quaternionf().rotationY((float) Math.toRadians(yaw));
+            for (int side = 0; side < 2; side++) {
+                float ph2 = ph + (side == 0 ? 0 : MathHelper.PI);
+                float fwdZ = -9 - 5 * MathHelper.cos(ph2); // ahead of the shoulders, sliding back while planted
+                float lift = 3.5f * Math.max(0, MathHelper.sin(ph2));
+                Vector3f hand = yr.transform(new Vector3f(side == 0 ? -4.5f : 4.5f, 0, fwdZ)).add(0, Rig.FEET_Y - 0.5f - lift, 0);
+                reach(out, side == 0 ? Bone.RIGHT_ARM : Bone.LEFT_ARM, side == 0 ? Bone.RIGHT_FOREARM : Bone.LEFT_FOREARM,
+                    side == 0 ? new Vector3f(-5, 2, 0) : new Vector3f(5, 2, 0), hand, inv, plant, new Vector3f(side == 0 ? -1 : 1, 0, 0.6f));
+            }
+        }
+        if (up > 0.01f && up < 0.99f) {
+            float fl = MathHelper.sin(up * MathHelper.PI) * w;
+            add(out, Bone.RIGHT_ARM, Pose.PITCH, 35 * fl);
+            add(out, Bone.LEFT_ARM, Pose.PITCH, -25 * fl);
+            add(out, Bone.RIGHT_ARM, Pose.ROLL, 22 * fl);
+            add(out, Bone.LEFT_ARM, Pose.ROLL, -26 * fl);
+        }
     }
 
     /**
@@ -699,6 +723,13 @@ public final class Animator {
         // ---- Gait ----
         float phase = limb * 0.6662f;
         float c = MathHelper.cos(phase), sn = MathHelper.sin(phase);
+        // Your footsteps: each time a foot comes down in the stride as drawn (heel strike, the leg at the
+        // front of its swing), not Minecraft's own count of distance.
+        if (p == MinecraftClient.getInstance().player && ground && !special) {
+            float stepW = s.gaitW * (1 - s.air);
+            if (stepW > 0.25f && s.lastSn != 0 && Math.signum(sn) != Math.signum(s.lastSn)) Footsteps.step(p, stepW, s.run);
+            s.lastSn = sn == 0 ? 1e-4f : sn;
+        }
         // Rough: no two steps quite the same when pushing it (a little more or less on each one).
         float rough = 1 + 0.16f * jitter(MathHelper.floor(phase / MathHelper.PI)) * (fast + run);
         float stride = (30 + 12 * fast + 24 * run) * rough * (1 - 0.92f * Math.abs(sideK)) * (1 - 0.35f * backK);
@@ -739,10 +770,11 @@ public final class Animator {
         float armAmp = (34 + 24 * fast) * rough * (1 - 0.6f * Math.abs(sideK));
         float rSwing = -c * armAmp * w, lSwing = c * armAmp * w;
         float back = 68 * rough;
-        o.set(Bone.RIGHT_ARM, Pose.PITCH, MathHelper.lerp(run, rSwing, w * (back + c * 9)));
-        o.set(Bone.LEFT_ARM, Pose.PITCH, MathHelper.lerp(run, lSwing, w * (back - c * 9)));
-        o.set(Bone.RIGHT_ARM, Pose.ROLL, 5 + w * (2 + 9 * fast + 17 * run));
-        o.set(Bone.LEFT_ARM, Pose.ROLL, -5 - w * (2 + 9 * fast + 17 * run));
+        o.set(Bone.RIGHT_ARM, Pose.PITCH, MathHelper.lerp(run, rSwing, w * (back + c * 20 + Math.abs(sn) * 6)));
+        o.set(Bone.LEFT_ARM, Pose.PITCH, MathHelper.lerp(run, lSwing, w * (back - c * 20 + Math.abs(sn) * 6)));
+        // Running, the swept-back arms flap loose with each stride (out and in, a beat behind it).
+        o.set(Bone.RIGHT_ARM, Pose.ROLL, 5 + w * (2 + 9 * fast + 17 * run + run * 9 * MathHelper.sin(phase + 0.9f)));
+        o.set(Bone.LEFT_ARM, Pose.ROLL, -5 - w * (2 + 9 * fast + 17 * run - run * 9 * MathHelper.sin(phase + 0.9f)));
         // The arms answer the body: flung out of turns, dragged behind a strafe, thrown back harder as
         // you set off. Both swing the same way (same roll as the body's lean, so the hands trail it).
         float swingOut = w * (MathHelper.clamp(s.yawRate * 0.025f, -8, 8) + sideK * 7) * (0.5f + 0.5f * (fast + run));
@@ -756,7 +788,7 @@ public final class Animator {
         o.set(Bone.LEFT_ARM, Pose.YAW, -w * run * 12);
         float rElbow = w * (6 + 12 * fast + Math.max(0, c) * (24 + 6 * fast));
         float lElbow = w * (6 + 12 * fast + Math.max(0, -c) * (24 + 6 * fast));
-        float loose = w * (10 + 6 * Math.abs(sn));
+        float loose = w * (12 + 14 * Math.abs(MathHelper.sin(phase + 0.6f)));
         o.set(Bone.RIGHT_FOREARM, Pose.PITCH, MathHelper.lerp(run, rElbow, loose));
         o.set(Bone.LEFT_FOREARM, Pose.PITCH, MathHelper.lerp(run, lElbow, loose));
 
@@ -765,10 +797,12 @@ public final class Animator {
         float planted = (float) Math.toRadians(Math.abs(c) * stride * w);
         float drop = 12 * (1 - MathHelper.cos(planted)) + w * (0.4f + 0.6f * fast + 0.9f * run) * (1 - Math.abs(sn) * 0.5f);
         o.offset[1] = drop;
-        o.offset[0] = w * sn * (0.3f + 0.35f * fast + 0.15f * run);
-        o.set(Bone.ROOT, Pose.ROLL, -w * sn * (0.8f + 1.8f * fast + 0.7f * run));
-        o.set(Bone.CHEST, Pose.YAW, w * c * (6 + 10 * fast + 11 * run) * rough);
-        o.set(Bone.CHEST, Pose.ROLL, w * sn * (1.2f + 2.8f * fast + 2.4f * run));
+        o.offset[0] = w * sn * (0.3f + 0.35f * fast + 0.7f * run);
+        o.offset[1] += w * run * 1.4f * Math.abs(c); // up off each stride, down onto the next
+        o.set(Bone.ROOT, Pose.ROLL, -w * sn * (0.8f + 1.8f * fast + 2.6f * run));
+        o.set(Bone.CHEST, Pose.YAW, w * c * (6 + 10 * fast + 17 * run) * rough);
+        o.set(Bone.CHEST, Pose.ROLL, w * sn * (1.2f + 2.8f * fast + 4.5f * run));
+        o.set(Bone.HEAD, Pose.ROLL, -w * sn * run * 3);
         // Pushing forward: shoulders hunched over it.
         o.set(Bone.CHEST, Pose.PITCH, w * (5 * fast + 16 * run));
 

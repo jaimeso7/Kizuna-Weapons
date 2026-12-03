@@ -533,6 +533,10 @@ public final class Parkour {
                 dir = p.getHorizontalFacing();
                 Vec3d at = p.getPos();
                 boolean justJumped = jumpEdge && lastGround && !ground && p.getVelocity().y > 0.3;
+                // (Taking off running, whether the jump was a fresh press or held from the last one: a
+                // bunny hop is meant too.)
+                boolean tookOff = lastGround && !ground && p.getVelocity().y > 0.3;
+                if (tookOff && fwd > 0.1 && p.isSprinting() && !justJumped) Fight.launched(1.0f);
                 if (justJumped && fwd > 0.1 && p.isSprinting()) {
                     // A running jump: it's meant (no speed ragdoll on the way to wherever you're going), and
                     // off an edge (nothing under the next stride or two) it's a leap: the run goes into it.
