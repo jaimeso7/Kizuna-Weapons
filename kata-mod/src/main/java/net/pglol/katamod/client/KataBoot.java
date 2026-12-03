@@ -33,7 +33,7 @@ public final class KataBoot extends Screen {
     private final String problem;
     private long openedAt;
     private boolean connectSent;
-    private final float[] hover = new float[3];
+    private final float[] hover = new float[4];
 
     private KataBoot(boolean intro, String problem) {
         super(Text.literal("Kata"));
@@ -152,12 +152,18 @@ public final class KataBoot extends Screen {
         return new String[] {t < CONNECT - 0.2f ? "SIGNED IN  " + name.toUpperCase() : "REACHING THE DOJO"};
     }
 
+    /** The buttons: Replays too when Replay Mod is in (its own button lives on the title screen this replaces). */
+    private static String[] labels() {
+        return net.pglol.kata.client.Replays.present() ? new String[] {"ENTER THE DOJO", "OPTIONS", "REPLAYS", "QUIT GAME"}
+            : new String[] {"ENTER THE DOJO", "OPTIONS", "QUIT GAME"};
+    }
+
     private void menu(DrawContext c, int mx, int my, float t) {
         float a = MathHelper.clamp((intro ? t - CONNECT - 0.4f : t - 0.3f) / 0.5f, 0, 1);
         if (a <= 0) return;
-        String[] labels = {"ENTER THE DOJO", "OPTIONS", "QUIT GAME"};
+        String[] labels = labels();
         int bw = 170, y = (int) (height * 0.66f);
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < labels.length; i++) {
             int bh = i == 0 ? 22 : 16, x = width / 2 - bw / 2;
             boolean over = mx >= x && mx < x + bw && my >= y && my < y + bh;
             hover[i] += ((over ? 1 : 0) - hover[i]) * 0.25f;
@@ -187,14 +193,16 @@ public final class KataBoot extends Screen {
         }
         if (intro && !connectSent) return true;
         int bw = 170, y = (int) (height * 0.66f);
-        for (int i = 0; i < 3; i++) {
+        String[] labels = labels();
+        for (int i = 0; i < labels.length; i++) {
             int bh = i == 0 ? 22 : 16, x = width / 2 - bw / 2;
             if (mx >= x && mx < x + bw && my >= y && my < y + bh) {
                 if (client != null && client.player == null) client.getSoundManager().play(net.minecraft.client.sound.PositionedSoundInstance.master(net.minecraft.sound.SoundEvents.UI_BUTTON_CLICK, 1.2f));
                 if (i == 0) {
                     connectSent = false;
                     connect();
-                } else if (i == 1) client.setScreen(new OptionsScreen(this, client.options));
+                } else if (labels[i].equals("OPTIONS")) client.setScreen(new OptionsScreen(this, client.options));
+                else if (labels[i].equals("REPLAYS")) net.pglol.kata.client.Replays.openViewer();
                 else client.scheduleStop();
                 return true;
             }

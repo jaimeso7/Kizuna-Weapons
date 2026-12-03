@@ -875,6 +875,7 @@ public class MeditationScreen extends Screen {
         yy = sysButton(c, x, yy, bw, "Options", "", () -> child(new net.minecraft.client.gui.screen.option.OptionsScreen(this, mc.options)), a, dt, i++);
         yy = sysButton(c, x, yy, bw, "Controls", "", () -> child(new net.minecraft.client.gui.screen.option.KeybindsScreen(this, mc.options)), a, dt, i++);
         yy = sysButton(c, x, yy, bw, "Camera", "", () -> child(new KataCamScreen(this)), a, dt, i++);
+        if (Replays.present()) yy = sysButton(c, x, yy, bw, "Recording", "", Replays::recordingMenu, a, dt, i++);
         if (mc.getNetworkHandler() != null)
             yy = sysButton(c, x, yy, bw, "Advancements", "", () -> child(new net.minecraft.client.gui.screen.advancement.AdvancementsScreen(mc.getNetworkHandler().getAdvancementHandler(), this)), a, dt, i++);
         if (mc.isIntegratedServerRunning() && mc.getServer() != null && !mc.getServer().isRemote())

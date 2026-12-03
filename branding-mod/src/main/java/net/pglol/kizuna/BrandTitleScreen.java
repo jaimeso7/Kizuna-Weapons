@@ -57,7 +57,13 @@ public class BrandTitleScreen extends Screen {
         int x = 40, w = Math.min(260, width / 3), y = height / 2;
         buttons.add(new Btn(x, y, w, 30, "PLAY", true, this::play));
         buttons.add(new Btn(x, y + 40, w, 22, "Options", false, () -> client.setScreen(new OptionsScreen(this, client.options))));
-        buttons.add(new Btn(x, y + 68, w, 22, "Quit game", false, client::scheduleStop));
+        int below = 68;
+        // Replay Mod's viewer (its own button is on the title screen this one replaces).
+        if (net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("replaymod")) {
+            buttons.add(new Btn(x, y + 68, w, 22, "Replays", false, BrandTitleScreen::replays));
+            below += 28;
+        }
+        buttons.add(new Btn(x, y + below, w, 22, "Quit game", false, client::scheduleStop));
         readProfile();
         // Character cards down the right-hand side.
         int cw = Math.min(220, width / 3), cx = width - cw - 40, cy = height / 2 - 10;
@@ -65,6 +71,17 @@ public class BrandTitleScreen extends Screen {
             if (cy + 34 > height - 30) break;
             buttons.add(new Btn(cx, cy, cw, 30, "", false, () -> playAs(ch.slot)));
             cy += 36;
+        }
+    }
+
+    /** Replay Mod's viewer: saved replays, to watch, edit and render. */
+    private static void replays() {
+        try {
+            Class<?> rr = Class.forName("com.replaymod.replay.ReplayModReplay");
+            Object mod = rr.getField("instance").get(null);
+            Class<?> viewer = Class.forName("com.replaymod.replay.gui.screen.GuiReplayViewer");
+            viewer.getMethod("display").invoke(viewer.getConstructor(rr).newInstance(mod));
+        } catch (Throwable ignored) {
         }
     }
 

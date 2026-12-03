@@ -50,7 +50,11 @@ public class AotPauseScreen extends Screen {
             new Tile("Display", "minecraft:painting", true, () -> client.setScreen(new SettingsScreen(this))),
             new Tile("Server & Ranks", "minecraft:gold_ingot", true, () -> client.setScreen(new StatsScreen(this, 1))),
             new Tile("Options", "minecraft:comparator", true, () -> client.setScreen(new OptionsScreen(this, client.options))),
-            mods ? new Tile("Mods", "minecraft:command_block", true, this::openModMenu) : null};
+            mods ? new Tile("Mods", "minecraft:command_block", true, this::openModMenu) : null,
+            // Replay Mod's recording buttons (start, pause, stop) live on Minecraft's own pause menu, which
+            // this replaces: opened as a subclass so it isn't replaced again.
+            FabricLoader.getInstance().isModLoaded("replaymod")
+                ? new Tile("Recording", "minecraft:jukebox", true, () -> client.setScreen(new net.minecraft.client.gui.screen.GameMenuScreen(true) { })) : null};
         Tile[] progress = {
             new Tile("Journal [J]", "minecraft:book", hasChar, () -> client.setScreen(new JournalScreen())),
             new Tile(ExtractionHud.active() ? "Island Map [M]" : "World Map [M]", "minecraft:filled_map", true,
