@@ -6,4 +6,4 @@ side = "client"
 [download]
 url = "https://raw.githubusercontent.com/pglol/Kizuna/claude/minecraft-aot-map-uucuom/dist/kizuna-brand.jar"
 hash-format = "sha256"
-hash = "94dfeef271f03fc3980d5422233ecb90220ed08a4117f4b597812b4cc10ac563"
+hash = "0d64d0b999dbdef5dca54a568723d98eeb04b0ab8dc93da4a328fa71bc984377"
