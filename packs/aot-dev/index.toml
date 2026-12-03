@@ -55,7 +55,7 @@ metafile = true
 
 [[files]]
 file = "mods/aot-rpg.pw.toml"
-hash = "5a6c6302622295a8976d8706adc80c226af0f9cea6ef0095d1da9a768b4898ba"
+hash = "21de8fe4d0cb73aade78a3555470364865dc67bc443a57702dbd95184a7c31c9"
 metafile = true
 
 [[files]]
