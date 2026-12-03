@@ -657,8 +657,13 @@ public final class Rigging {
         float fwd = p.input.movementForward, sw = p.input.movementSideways;
         // Forward held, hanging still: up and over onto the top of it (then you walk it).
         Vec3d topAt = new Vec3d(pivot().x, top(w, at), pivot().z);
-        if (fwd > 0.1 && Math.abs(omega) < 0.035 && Math.abs(theta) < 0.3 && clear(w, p, topAt)) {
-            if (++holdW >= 5) {
+        boolean canMount = fwd > 0.1 && Math.abs(theta) < 0.7 && clear(w, p, topAt);
+        if (canMount) {
+            // Forward: the swing's taken in (the body gathers itself under its hands), then up.
+            omega *= 0.6;
+            theta *= 0.78;
+            holdW++;
+            if (holdW >= 4 && Math.abs(theta) < 0.15) {
                 mode = Mode.MOUNT;
                 mountT = 0;
                 mountFrom = p.getPos();
@@ -670,7 +675,7 @@ public final class Rigging {
         } else holdW = 0;
         // The pendulum, and the legs pumping it.
         omega += -(G / COM_R) * Math.sin(theta);
-        if (fwd > 0.1) omega += Math.abs(omega) > 0.004 ? 0.0045 * Math.signum(omega) * (Math.cos(theta) > 0.5 ? 1 : 0) : 0.004 * faceSign;
+        if (fwd > 0.1 && !canMount) omega += Math.abs(omega) > 0.004 ? 0.0045 * Math.signum(omega) * (Math.cos(theta) > 0.5 ? 1 : 0) : 0.004 * faceSign;
         if (fwd < -0.1) omega *= 0.93;
         // A swing dies away and the body comes to rest under its hands (kept going by pumping it).
         omega *= fwd > 0.1 ? 0.988 : 0.965;
@@ -1172,13 +1177,12 @@ public final class Rigging {
                 Long lastN = LAST_N.get(id);
                 float dt = lastN == null ? 0 : MathHelper.clamp((nowN - lastN) / 1e9f, 0, 0.1f);
                 LAST_N.put(id, nowN);
-                // Which way they face across it: kept until they clearly look the other way (no flipping).
-                double look = Vec3d.fromPolar(0, MathHelper.lerpAngleDegrees(td, p.prevHeadYaw, p.headYaw)).dotProduct(n);
-                double faceSign = FACE.getOrDefault(id, look >= 0 ? 1.0 : -1.0);
-                if (look * faceSign < -0.55) faceSign = -faceSign;
-                FACE.put(id, faceSign);
-                // Turning round to face the other way: the body turns on its hands, not a snap.
-                float targetFace = (float) Math.toDegrees(Math.atan2(-n.x * faceSign, n.z * faceSign));
+                // Facing wherever they look (across it, or along it, or round the other way): the body turns
+                // on its hands, never a snap.
+                float lookYaw = MathHelper.lerpAngleDegrees(td, p.prevHeadYaw, p.headYaw);
+                double look = Vec3d.fromPolar(0, lookYaw).dotProduct(n);
+                FACE.put(id, look >= 0 ? 1.0 : -1.0);
+                float targetFace = lookYaw;
                 // From the way the body was facing as it came on (never snapped round to it).
                 float face = FACE_YAW.getOrDefault(id, bodyYaw);
                 face += MathHelper.wrapDegrees(targetFace - face) * Math.min(1, dt * 7);
@@ -1214,7 +1218,15 @@ public final class Rigging {
                 float thDeg = (float) Math.toDegrees(th);
                 // One-handed, the body hangs off the side of the hand still on it (tipped towards it, turned
                 // a little), and comes back square as the other hand takes hold again.
+                // The body hangs on the line from its hands: its length from the feet up to the line,
+                // whichever way it faces.
+                Vector3f upM = Animator.toModel(onLine, pos, bodyYaw).sub(Animator.toModel(pos, pos, bodyYaw));
+                if (upM.lengthSquared() < 1e-4f) upM.set(0, -1, 0);
+                org.joml.Quaternionf hangQ = new org.joml.Quaternionf().rotationTo(new Vector3f(0, -1, 0), upM.normalize())
+                    .mul(new org.joml.Quaternionf().rotationY((float) Math.toRadians(MathHelper.wrapDegrees(face - bodyYaw) + 14 * one)))
+                    .mul(new org.joml.Quaternionf().rotationZ((float) Math.toRadians(10 * one)));
                 out.set(Bone.ROOT, -thDeg, MathHelper.wrapDegrees(face - bodyYaw) + 14 * one, 10 * one);
+                Fluid.write(out, Bone.ROOT, hangQ, -thDeg, MathHelper.wrapDegrees(face - bodyYaw) + 14 * one, 10 * one);
                 out.set(Bone.CHEST, 0, 0, 0).set(Bone.HEAD, -14 + 6 * one, 0, 0);
                 // The legs hang together, straight, a beat behind the swing.
                 float trail = (float) MathHelper.clamp(swV * 9, -22, 22);
@@ -1241,8 +1253,10 @@ public final class Rigging {
                 double ph = dist / 0.42 * Math.PI;
                 double sR = Math.sin(ph), sL = Math.sin(ph + Math.PI);
                 double across = rightV.dotProduct(u); // which way along the line your right hand is (passing 0 mid-turn)
-                Vec3d rh = onLine.add(u.multiply(0.33 * across * (1 - 0.15f * one))).add(u.multiply(dirU * 0.17 * sR * mw)).add(0, 0.08 * Math.max(0, Math.cos(ph)) * mw, 0);
-                Vec3d lh = onLine.add(u.multiply(-0.33 * across)).add(u.multiply(dirU * 0.17 * sL * mw)).add(0, 0.08 * Math.max(0, -Math.cos(ph)) * mw, 0);
+                // Facing along it: one hand ahead of the other (the right leading), as on monkey bars.
+                double fa = facing.dotProduct(u);
+                Vec3d rh = onLine.add(u.multiply(0.33 * across * (1 - 0.15f * one) + 0.17 * fa)).add(u.multiply(dirU * 0.17 * sR * mw)).add(0, 0.08 * Math.max(0, Math.cos(ph)) * mw, 0);
+                Vec3d lh = onLine.add(u.multiply(-0.33 * across - 0.17 * fa)).add(u.multiply(dirU * 0.17 * sL * mw)).add(0, 0.08 * Math.max(0, -Math.cos(ph)) * mw, 0);
                 out.set(Bone.ROOT, Pose.ROLL, out.get(Bone.ROOT, Pose.ROLL) + (float) (sR * 5 * mw));
                 handTo(out, true, Animator.toModel(rh, pos, bodyYaw), new Vector3f(-1, 0, 0.3f));
                 handTo(out, false, Animator.toModel(lh, pos, bodyYaw), new Vector3f(1, 0, 0.3f));
@@ -1299,6 +1313,15 @@ public final class Rigging {
                 out.set(Bone.HEAD, 18 * pike, 0, 0);
                 out.set(Bone.RIGHT_LEG, -112 * pike, 0, 4).set(Bone.LEFT_LEG, -100 * pike, 0, -4);
                 out.set(Bone.RIGHT_SHIN, 18 + 62 * pike, 0, 0).set(Bone.LEFT_SHIN, 22 + 70 * pike, 0, 0);
+                // Landing on it: the knees take it, settling into how you stand on a rope.
+                float landK = smooth01((u - 0.78f) / 0.22f);
+                if (landK > 0) {
+                    out.set(Bone.RIGHT_LEG, MathHelper.lerp(landK, out.get(Bone.RIGHT_LEG, Pose.PITCH), -18), 0, 2);
+                    out.set(Bone.LEFT_LEG, MathHelper.lerp(landK, out.get(Bone.LEFT_LEG, Pose.PITCH), -6), 0, -2);
+                    out.set(Bone.RIGHT_SHIN, MathHelper.lerp(landK, out.get(Bone.RIGHT_SHIN, Pose.PITCH), 34), 0, 0);
+                    out.set(Bone.LEFT_SHIN, MathHelper.lerp(landK, out.get(Bone.LEFT_SHIN, Pose.PITCH), 26), 0, 0);
+                    out.offset[1] += 1.4f * landK;
+                }
                 org.joml.Vector3f flipAxis = new org.joml.Quaternionf().rotationY((float) Math.toRadians(yawRel)).transform(new org.joml.Vector3f(1, 0, 0));
                 Fight.tip(out, flipAxis, -360 * e);
                 // Hands where they hold it, a shoulder's width apart (they don't move: the body goes round them).
@@ -1375,7 +1398,7 @@ public final class Rigging {
                     float run = (float) MathHelper.clamp((sp - 4) / 2.6, 0, 1);
                     double plant = 0.5 - 0.14 * run;
                     float bound = (float) Math.abs(Math.sin(2 * Math.PI * phase));
-                    out.offset[1] = 1.4f + (1.6f - (1.2f + 2.2f * run) * bound) * mw; // low on the landing, up between
+                    out.offset[1] = 1.4f + (1.6f - (2.0f + 4.6f * run) * bound) * mw; // low on the landing, up off it between
                     out.set(Bone.CHEST, Pose.PITCH, 6 + 10 * run * mw);
                     for (int f = 0; f < 2; f++) {
                         boolean rightFoot = f == 0;
@@ -1388,7 +1411,7 @@ public final class Rigging {
                         } else {
                             double kk = (k - plant) / (1 - plant);
                             rel = -S / 2 + S * (kk * kk * (3 - 2 * kk));
-                            lift = Math.sin(Math.PI * kk) * (0.14 + 0.16 * run);
+                            lift = Math.sin(Math.PI * kk) * (0.18 + 0.22 * run);
                         }
                         // Standing still: one foot a little in front of the other.
                         double restRel = rightFoot ? 0.1 : -0.1;

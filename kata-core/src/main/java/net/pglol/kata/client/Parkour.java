@@ -54,7 +54,7 @@ public final class Parkour {
     private static int fastAir;
     /** Hitting a wall this fast (blocks a tick, ~11 m/s) knocks you flat; landing this fast across the
      *  ground tumbles you; flung through the air this fast you lose control. */
-    private static final double SLAM_SPEED = 0.55, TUMBLE_SPEED = 0.62, FLUNG_SPEED = 0.9;
+    private static final double SLAM_SPEED = 0.55, TUMBLE_SPEED = 0.7, FLUNG_SPEED = 1.0;
     /** Last on the ground on something slippery (ice): a fast skip off it isn't a fall. */
     private static boolean onIce;
 
@@ -494,7 +494,7 @@ public final class Parkour {
             // Stopping flight at speed: nothing holds you up any more and you're still going.
             boolean dropped = lastFlying && !ground && p.getVelocity().length() > 0.6;
             // Flung through the air with something to catch right there (a chain, bars): you get the chance to.
-            if (fastAir >= 2 && !slam && !tumble && Rigging.reachable(p)) fastAir = 0;
+            if (fastAir >= 2 && !slam && !tumble && (Rigging.reachable(p) || ledge(p, p.getPos(), p.getY(), -1.5, 2.5) != null)) fastAir = 0; // something to get to: the chance to
             if (slam || tumble || dropped || fastAir >= 2) {
                 airVel = slam || tumble ? lastVel : p.getVelocity().multiply(dropped ? 0.8 : 1);
                 landRough = 1;
@@ -522,6 +522,19 @@ public final class Parkour {
                 dir = p.getHorizontalFacing();
                 Vec3d at = p.getPos();
                 boolean justJumped = jumpEdge && lastGround && !ground && p.getVelocity().y > 0.3;
+                if (justJumped && fwd > 0.1 && p.isSprinting()) {
+                    // A running jump: it's meant (no speed ragdoll on the way to wherever you're going), and
+                    // off an edge (nothing under the next stride or two) it's a leap: the run goes into it.
+                    Vec3d a1 = ahead(at, 1.1), a2 = ahead(at, 1.9);
+                    boolean edge = empty(p, column(a1.x, at.y - 1.3, a1.z, 1.2)) && empty(p, column(a2.x, at.y - 1.3, a2.z, 1.2));
+                    Vec3d v = p.getVelocity();
+                    double hs = Math.hypot(v.x, v.z);
+                    if (edge && hs > 0.15) {
+                        double boost = Math.min(0.62, hs * 1.25) / hs;
+                        p.setVelocity(v.x * boost, v.y + 0.04, v.z * boost);
+                    }
+                    Fight.launched(edge ? 2.2f : 1.2f);
+                }
                 if (justJumped && fwd > 0.1) {
                     double feet = groundY;
                     Double low = ledge(p, at, feet, 0.5, 1.6);

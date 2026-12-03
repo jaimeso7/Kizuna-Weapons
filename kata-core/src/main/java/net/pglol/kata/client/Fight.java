@@ -1807,6 +1807,11 @@ public final class Fight {
         return clock() < controlledUntil;
     }
 
+    /** A strike is moving you right now (its lunge, a hop, an air strike's steer): ground movement leaves you to it. */
+    static boolean drivesMovement() {
+        return lungeTicks > 0 || hopping || airPullTicks > 0 || cur != null && cur == Fighting.RUN_THRUST;
+    }
+
     /** A launch you meant from something else (off a chain's swing, say): no speed ragdoll for it for this long. */
     static void launched(float secs) {
         controlledUntil = Math.max(controlledUntil, clock() + (long) (secs * 1e9));

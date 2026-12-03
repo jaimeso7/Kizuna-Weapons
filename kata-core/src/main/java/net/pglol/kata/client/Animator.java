@@ -85,7 +85,7 @@ public final class Animator {
         int lastHurt;
         boolean ragdolled;
         /** Where the body faces while standing still (the head looks around on its own). */
-        float stillFace = Float.NaN;
+        float stillFace = Float.NaN, runFace = Float.NaN;
         long movedAt;
         Vec3d carried; // where someone else's limp body was carried to last frame
         long ragdollSince;
@@ -257,7 +257,16 @@ public final class Animator {
             float mv = (float) Math.sqrt(s.fwd * s.fwd + s.side * s.side);
             long nowN = System.nanoTime();
             if (Float.isNaN(s.stillFace) || mv > 0.4f || Fight.engagedOf(p) || !p.isOnGround()) {
-                s.stillFace = face;
+                // A full run: the body goes the way it's running (the keys, not the camera), turning
+                // through it as the run carves round; the head still looks where you look.
+                double rdx = p.getX() - p.prevX, rdz = p.getZ() - p.prevZ;
+                float runK = s.run * (float) MathHelper.clamp((Math.hypot(rdx, rdz) - 0.18) / 0.1, 0, 1) * (Fight.engagedOf(p) ? 0 : 1);
+                float runYaw = (float) Math.toDegrees(Math.atan2(-rdx, rdz));
+                if (Float.isNaN(s.runFace) || Fight.engagedOf(p)) s.runFace = face;
+                // Running: eased round to the way it's going; otherwise back onto the look quickly.
+                float want = MathHelper.lerpAngleDegrees(runK, face, runYaw);
+                s.runFace += MathHelper.wrapDegrees(want - s.runFace) * Math.min(1, dt * (runK > 0.01f ? 9 : 20));
+                s.stillFace = s.runFace;
                 s.movedAt = nowN;
             } else {
                 // Just stopped: for a second and a half the body still settles round to where you look,
@@ -356,11 +365,12 @@ public final class Animator {
             Fluid.toward(out, Bone.LEFT_FOREARM, w, 20 + 70 * ball, 0, 0);
             Fluid.toward(out, Bone.CHEST, w, 45 * ball, 0, 8 * ball);
             Fluid.toward(out, Bone.HEAD, w, 35 * ball, 0, 0);
-            out.offset[1] -= 8 * ball * w; // carried a little up through it so it turns over the ground, not into it
-            // Over the right shoulder: the turn's axis tipped a little across the body.
-            float turn = 360 * smooth(MathHelper.clamp((k - 0.04f) / 0.86f, 0, 1));
-            Vector3f axis = new Quaternionf().rotationY((float) Math.toRadians(out.get(Bone.ROOT, Pose.YAW))).transform(new Vector3f(1, 0, -0.25f));
-            Fight.tip(out, axis, turn * w);
+            // Over the right shoulder: the turn's axis tipped a little across the body. The whole turn,
+            // always finished (only the shape of the body fades back out at the end, never the turn).
+            float turn = 360 * smooth(MathHelper.clamp((k - 0.04f) / 0.8f, 0, 1));
+            Vector3f axis = new Quaternionf().rotationY((float) Math.toRadians(out.get(Bone.ROOT, Pose.YAW))).transform(new Vector3f(1, 0, -0.25f).normalize());
+            Fight.tip(out, axis, turn);
+            hug(out, w); // rolling on the ground: whatever's lowest is on it
             return;
         }
         // The scramble.
@@ -378,8 +388,22 @@ public final class Animator {
         Fluid.toward(out, Bone.LEFT_SHIN, w, MathHelper.lerp(low, 25, 105 - 15 * s), 0, 0);
         Fluid.toward(out, Bone.CHEST, w, 18 * low + 10 * up * (1 - up), 0, 4 * s);
         Fluid.toward(out, Bone.HEAD, w, -30 * low, 0, 0);
-        out.offset[1] += 9 * low * w;
         Fight.tip(out, new Quaternionf().rotationY((float) Math.toRadians(out.get(Bone.ROOT, Pose.YAW))).transform(new Vector3f(1, 0, 0)), (58 * low + 14 * up * (1 - k)) * w);
+        hug(out, w); // hands and feet on the ground, never through it
+    }
+
+    /**
+     * The body put on the ground: moved up or down so its lowest part (a foot, a knee, a hand, the back,
+     * the head) just touches it. For anything that rolls or crawls on the ground.
+     */
+    private static void hug(Pose out, float w) {
+        Vector3f[] j = Ragdoll.joints(out);
+        float low = -1e9f;
+        for (int i = 0; i < j.length; i++) {
+            float r = i == Ragdoll.HEAD ? 4f : i == Ragdoll.RF || i == Ragdoll.LF ? 0 : 1.2f;
+            low = Math.max(low, j[i].y + r);
+        }
+        out.offset[1] += (Rig.FEET_Y - low) * w;
     }
 
     private static void injured(PlayerEntity p, float td, Pose out) {
@@ -734,6 +758,21 @@ public final class Animator {
         // Pushing forward: shoulders hunched over it.
         o.set(Bone.CHEST, Pose.PITCH, w * (5 * fast + 16 * run));
 
+        // Side-stepping is the whole body: the hips carried over the planted foot and on to the next, the
+        // body dipping as the feet close, leaning into the way it's going (the shoulders kept nearer
+        // level than the hips), the chest turned a little into it, the lead arm out for balance.
+        if (sideAbs > 0.01f) {
+            float sc = MathHelper.sin(cyc * MathHelper.PI * 2);
+            o.offset[0] += dir * sideAbs * (1.1f + 1.3f * sc);
+            o.offset[1] += sideAbs * (1.2f + 1.0f * Math.abs(MathHelper.cos(cyc * MathHelper.PI * 2)));
+            add(o, Bone.ROOT, Pose.ROLL, dir * sideAbs * (3 + 2.5f * sc));
+            add(o, Bone.CHEST, Pose.ROLL, -dir * sideAbs * (2 + 1.5f * sc));
+            add(o, Bone.CHEST, Pose.YAW, -dir * sideAbs * 11);
+            add(o, Bone.CHEST, Pose.PITCH, sideAbs * 6);
+            Bone leadArm = dir > 0 ? Bone.LEFT_ARM : Bone.RIGHT_ARM;
+            add(o, leadArm, Pose.ROLL, dir * sideAbs * 14);
+            add(o, leadArm, Pose.PITCH, -sideAbs * 12);
+        }
         // Momentum: lean with speed and into speeding up, back when stopping or backpedalling; bank into turns.
         float lean = w * (1.5f + 5 * fast + 17 * run) - backK * w * 5 + MathHelper.clamp(s.accFwd * 0.7f, -5, 5);
         o.set(Bone.ROOT, Pose.PITCH, lean);

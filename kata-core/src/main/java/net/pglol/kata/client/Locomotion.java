@@ -1,0 +1,88 @@
+package net.pglol.kata.client;
+
+import net.minecraft.block.Block;
+import net.minecraft.client.network.ClientPlayerEntity;
+import net.minecraft.entity.MovementType;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.MathHelper;
+import net.minecraft.util.math.Vec3d;
+
+/**
+ * Moving on the ground with weight, instead of Minecraft's walking: the same top speeds (whatever the
+ * game gives you: walking, the fast walk, the run, effects, the ground you're on), but a body getting
+ * there.
+ *  - Setting off builds speed over a moment, quicker from a standstill, slower near a full run.
+ *  - Letting go eases off to a stop (a step or two), not a dead halt.
+ *  - Changing direction carves: the speed you have sideways to where you now want to go bleeds off,
+ *    more slowly the faster you're going, so a sprint turns wide and a walk turns on the spot.
+ *  - Ice and the like: less grip for all of it.
+ * The legs are told how far the body really went (so the stride slows as the body does), and the
+ * Physique layer sees the same speeding up, slowing and turning in the body.
+ *
+ * Only on the ground and only when nothing else is moving you (a strike's lunge, a hold, parkour, a chain,
+ * water, ladders, flying, riding); otherwise Minecraft's own (or that system's) as before.
+ */
+public final class Locomotion {
+    private Locomotion() {}
+
+    public static boolean travel(ClientPlayerEntity p) {
+        if (!p.isOnGround() || p.getAbilities().flying || p.isFallFlying() || p.isTouchingWater() || p.isInLava() || p.isClimbing()
+            || p.hasVehicle() || p.isSleeping() || p.isSpectator() || p.isSwimming() || p.isDead()
+            || p.hasStatusEffect(net.minecraft.entity.effect.StatusEffects.LEVITATION)
+            || Parkour.view(p).mode() != Parkour.Mode.NONE || Grip.involved() || Meditate.local || Fight.drivesMovement()) return false;
+        BlockPos under = BlockPos.ofFloored(p.getX(), p.getBoundingBox().minY - 0.5000001, p.getZ());
+        Block ground = p.getWorld().getBlockState(under).getBlock();
+        // Soul sand, honey: Minecraft's own (they slow you their own way).
+        if (ground.getVelocityMultiplier() < 0.999f || p.getWorld().getBlockState(p.getBlockPos()).getBlock().getVelocityMultiplier() < 0.999f) return false;
+        float slip = ground.getSlipperiness();
+        float fr = slip * 0.91f;
+        // The top speed Minecraft would settle at here (per tick), at full input.
+        double top = p.getMovementSpeed() * (0.21600002f / (fr * fr * fr)) / (1 - fr);
+        // How much grip there is to change speed with (ice: little).
+        double grip = MathHelper.clamp((0.6 / slip) * (0.6 / slip), 0.06, 1);
+
+        double f = p.input.movementForward, s = p.input.movementSideways;
+        double len = Math.sqrt(f * f + s * s);
+        Vec3d v = p.getVelocity();
+        double vx = v.x, vz = v.z;
+        double sp = Math.hypot(vx, vz);
+        double runShare = MathHelper.clamp(sp / 0.45, 0, 1);
+        if (len > 1e-3) {
+            double yaw = Math.toRadians(p.getYaw());
+            double sin = Math.sin(yaw), cos = Math.cos(yaw);
+            double wx = s * cos - f * sin, wz = f * cos + s * sin;
+            double wl = Math.hypot(wx, wz);
+            wx /= wl;
+            wz /= wl;
+            double want = top * Math.min(1, len);
+            // Split what you have into along where you want to go and across it.
+            double along = vx * wx + vz * wz;
+            double ax = vx - wx * along, az = vz - wz * along;
+            // Along: building up (quick from still, slower near a run), or easing down to a slower pace.
+            double k = along < want ? (0.32 - 0.16 * runShare) * grip : 0.22 * grip;
+            along += (want - along) * k;
+            // Across: carved off; slowly at speed (a wide turn), fast at a walk (a step to the side).
+            double turnK = (0.5 - 0.3 * runShare) * grip;
+            ax *= 1 - turnK;
+            az *= 1 - turnK;
+            vx = wx * along + ax;
+            vz = wz * along + az;
+        } else {
+            // Nothing held: easing off to a stop over a step or two (faster from a walk).
+            double k = (0.34 - 0.12 * runShare) * grip;
+            vx *= 1 - k;
+            vz *= 1 - k;
+            if (Math.hypot(vx, vz) < 0.003) vx = vz = 0;
+        }
+        double x0 = p.getX(), z0 = p.getZ();
+        Vec3d d = new Vec3d(vx, v.y, vz);
+        p.setVelocity(d);
+        p.move(MovementType.SELF, d);
+        Vec3d a = p.getVelocity(); // (what a wall stopped is gone)
+        p.setVelocity(a.x, (a.y - p.getFinalGravity()) * 0.98, a.z);
+        // The legs: from how far the body really went.
+        float moved = (float) Math.hypot(p.getX() - x0, p.getZ() - z0);
+        p.limbAnimator.updateLimbs(Math.min(moved * 4, 1), 0.4f);
+        return true;
+    }
+}

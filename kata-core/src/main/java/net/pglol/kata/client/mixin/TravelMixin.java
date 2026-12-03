@@ -15,6 +15,6 @@ public abstract class TravelMixin {
     @Inject(method = "travel", at = @At("HEAD"), cancellable = true)
     private void kata$travel(Vec3d input, CallbackInfo ci) {
         MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc.player != null && (Object) this == mc.player && (net.pglol.kata.client.Rigging.travel(mc.player) || Parkour.travel(mc.player))) ci.cancel();
+        if (mc.player != null && (Object) this == mc.player && (net.pglol.kata.client.Rigging.travel(mc.player) || Parkour.travel(mc.player) || net.pglol.kata.client.Locomotion.travel(mc.player))) ci.cancel();
     }
 }
