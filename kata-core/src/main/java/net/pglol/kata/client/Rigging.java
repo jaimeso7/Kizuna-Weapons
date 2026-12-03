@@ -153,7 +153,9 @@ public final class Rigging {
             if (mode != Mode.NONE) leave(p, Vec3d.ZERO);
             return false;
         }
+        boolean caughtNow = false;
         if (mode == Mode.NONE) {
+            caughtNow = true;
             carry(p);
             // Let go of something: nothing takes you back on its own until you're down (or you choose to,
             // pressing jump at it in the air: a few ticks to reach it).
@@ -163,6 +165,8 @@ public final class Rigging {
             if (cooldown == 0 && (!needChoice || choiceT > 0)) catchOne(p, jumpEdge);
             if (mode == Mode.NONE) return false;
         }
+        // The press that caught it (a jump at a chain from beside it) isn't also the jump off it.
+        if (caughtNow) jumpEdge = false;
         ticks++;
         p.fallDistance = 0;
         boolean done = switch (mode) {
@@ -958,7 +962,9 @@ public final class Rigging {
     private static final Map<Integer, Double> DIST = new HashMap<>(), MOVE_DIR = new HashMap<>(), ALONG_V = new HashMap<>(), ROPE_SP = new HashMap<>(), PHASE = new HashMap<>();
     private static final Map<Integer, Vec3d> LAST_P = new HashMap<>();
     private static final Map<Integer, Long> MOUNT_N = new HashMap<>(), CLIMB_N = new HashMap<>();
-    private static final Map<Integer, Float> CLIMB_FACE = new HashMap<>();
+    private static final Map<Integer, Float> CLIMB_FACE = new HashMap<>(), ROPE_TURN = new HashMap<>(), LAT_W = new HashMap<>();
+    private static final Map<Integer, Vec3d> LAT_P = new HashMap<>();
+    private static final Map<Integer, Double> LAT_D = new HashMap<>(), LAT_DIR = new HashMap<>();
     private static final Map<Integer, Long> LAST_N = new HashMap<>();
 
     private static float smooth01(float x) {
@@ -1044,6 +1050,61 @@ public final class Rigging {
             }
             for (int a = 0; a < 3; a++) out.offset[a] = MathHelper.lerp(k, from.offset[a], out.offset[a]);
         }
+    }
+
+    // ---- ladders (Minecraft's own climbing, drawn properly) ----
+
+    /** The ladder a body is on (its block), or null. */
+    static BlockPos ladderAt(PlayerEntity p) {
+        World w = p.getWorld();
+        BlockPos b = p.getBlockPos();
+        for (int dy = 0; dy <= 1; dy++) if (w.getBlockState(b.up(dy)).getBlock() instanceof net.minecraft.block.LadderBlock) return b.up(dy);
+        return null;
+    }
+
+    /**
+     * On a ladder: facing it, hands on the rails and feet on the rungs, each hand and the opposite foot
+     * moving up together, one side then the other. Sliding down it (back held): hands loose round the
+     * rails, feet out on them, dropping fast.
+     */
+    static void ladder(PlayerEntity p, float td, Pose out) {
+        if (of(p) != Mode.NONE || !p.isClimbing() || p.isOnGround()) return;
+        BlockPos lb = ladderAt(p);
+        if (lb == null) return;
+        BlockState st = p.getWorld().getBlockState(lb);
+        Direction fd = st.get(net.minecraft.block.LadderBlock.FACING);
+        Vec3d n = new Vec3d(fd.getOffsetX(), 0, fd.getOffsetZ()); // out from the wall
+        Vec3d pos = p.getLerpedPos(td);
+        float bodyYaw = MathHelper.lerpAngleDegrees(td, p.prevBodyYaw, p.bodyYaw);
+        float face = (float) Math.toDegrees(Math.atan2(n.x, -n.z)); // facing into the wall
+        Vec3d facing = Vec3d.fromPolar(0, face), right = new Vec3d(-facing.z, 0, facing.x);
+        Vec3d c = new Vec3d(lb.getX() + 0.5, 0, lb.getZ() + 0.5).subtract(n.multiply(0.36));
+        double vy = p.getY() - p.prevY;
+        boolean sliding = vy < -0.2;
+        out.set(Bone.ROOT, 2, MathHelper.wrapDegrees(face - bodyYaw), 0);
+        out.set(Bone.CHEST, sliding ? 4 : 10, 0, 0);
+        out.set(Bone.RIGHT_ARM, -150, 0, 10).set(Bone.LEFT_ARM, -150, 0, -10).set(Bone.RIGHT_FOREARM, 40, 0, 0).set(Bone.LEFT_FOREARM, 40, 0, 0);
+        out.set(Bone.RIGHT_LEG, -35, 0, 6).set(Bone.LEFT_LEG, -35, 0, -6).set(Bone.RIGHT_SHIN, 60, 0, 0).set(Bone.LEFT_SHIN, 60, 0, 0);
+        Vec3d rh, lh, rf, lf;
+        if (!sliding) {
+            double ph = pos.y / 0.5 * Math.PI;
+            double sr = Math.sin(ph);
+            rh = c.add(right.multiply(0.26)).add(0, pos.y + 1.72 + 0.13 * sr, 0);
+            lh = c.add(right.multiply(-0.26)).add(0, pos.y + 1.72 - 0.13 * sr, 0);
+            rf = c.add(n.multiply(0.06)).add(right.multiply(0.13)).add(0, pos.y + 0.28 - 0.13 * sr, 0);
+            lf = c.add(n.multiply(0.06)).add(right.multiply(-0.13)).add(0, pos.y + 0.28 + 0.13 * sr, 0);
+        } else {
+            rh = c.add(right.multiply(0.31)).add(0, pos.y + 1.55, 0);
+            lh = c.add(right.multiply(-0.31)).add(0, pos.y + 1.55, 0);
+            rf = c.add(n.multiply(0.1)).add(right.multiply(0.31)).add(0, pos.y + 0.12, 0);
+            lf = c.add(n.multiply(0.1)).add(right.multiply(-0.31)).add(0, pos.y + 0.12, 0);
+        }
+        handTo(out, true, Animator.toModel(rh, pos, bodyYaw), new Vector3f(-1, 0.6f, 0.4f));
+        handTo(out, false, Animator.toModel(lh, pos, bodyYaw), new Vector3f(1, 0.6f, 0.4f));
+        org.joml.Matrix4f invRoot = Ragdoll.rootFrame(out).invert();
+        Animator.stride(out, Bone.RIGHT_LEG, Bone.RIGHT_SHIN, new Vector3f(-1.9f, 12, 0), Animator.toModel(rf, pos, bodyYaw), invRoot);
+        Animator.stride(out, Bone.LEFT_LEG, Bone.LEFT_SHIN, new Vector3f(1.9f, 12, 0), Animator.toModel(lf, pos, bodyYaw), invRoot);
+        out.gait = false;
     }
 
     /** Where the hands hold (world), climbing or hanging, for anything posed after (a kick) to keep them there. */
@@ -1196,8 +1257,30 @@ public final class Rigging {
                     yl = even ? hi - HOP : hi;
                     yf = pos.y + 0.3;
                 }
-                Vec3d rh = c.add(out_.multiply(hx + (bulgeR ? bulge : 0))).add(right.multiply(spread)).add(0, yr, 0);
-                Vec3d lh = c.add(out_.multiply(hx + (bulgeL ? bulge : 0))).add(right.multiply(-spread)).add(0, yl, 0);
+                // Across a wall of bars: hand over hand and foot over foot the way you go, the leading hand
+                // reaching out and over to the next hold as the trailing one comes in after it.
+                double shR = 0, shL = 0, upR = 0, upL = 0;
+                if (lat) {
+                    int idc = p.getId();
+                    Vec3d lp = LAT_P.get(idc);
+                    LAT_P.put(idc, pos);
+                    double movedA = lp == null ? 0 : (pos.x - lp.x) * right.x + (pos.z - lp.z) * right.z;
+                    if (Math.abs(movedA) > 0.5) movedA = 0;
+                    double acrossD = LAT_D.getOrDefault(idc, 0.0) + Math.abs(movedA);
+                    LAT_D.put(idc, acrossD);
+                    float lw = LAT_W.getOrDefault(idc, 0f);
+                    lw += ((Math.abs(movedA) > 0.002 ? 1 : 0) - lw) * Math.min(1, dtC * 8);
+                    LAT_W.put(idc, lw);
+                    if (Math.abs(movedA) > 0.002) LAT_DIR.put(idc, Math.signum(movedA));
+                    double dirA = LAT_DIR.getOrDefault(idc, 1.0);
+                    double phA = acrossD / 0.36 * Math.PI;
+                    shR = dirA * 0.13 * Math.sin(phA) * lw;
+                    shL = dirA * 0.13 * Math.sin(phA + Math.PI) * lw;
+                    upR = 0.09 * Math.max(0, Math.cos(phA)) * lw;
+                    upL = 0.09 * Math.max(0, -Math.cos(phA)) * lw;
+                }
+                Vec3d rh = c.add(out_.multiply(hx + (bulgeR ? bulge : 0))).add(right.multiply(spread + shR)).add(0, yr + upR, 0);
+                Vec3d lh = c.add(out_.multiply(hx + (bulgeL ? bulge : 0))).add(right.multiply(-spread + shL)).add(0, yl + upL, 0);
                 out.set(Bone.RIGHT_ARM, -160, 0, 8).set(Bone.LEFT_ARM, -160, 0, -8).set(Bone.RIGHT_FOREARM, 30, 0, 0).set(Bone.LEFT_FOREARM, 30, 0, 0);
                 handTo(out, true, Animator.toModel(rh, pos, bodyYaw), new Vector3f(-1, 0.5f, 0.5f));
                 handTo(out, false, Animator.toModel(lh, pos, bodyYaw), new Vector3f(1, 0.5f, 0.5f));
@@ -1205,7 +1288,7 @@ public final class Rigging {
                 // The feet pressed to it, the knees out to the sides.
                 out.set(Bone.RIGHT_LEG, -40, 0, 8).set(Bone.LEFT_LEG, -40, 0, -8).set(Bone.RIGHT_SHIN, 60, 0, 0).set(Bone.LEFT_SHIN, 60, 0, 0);
                 org.joml.Matrix4f invRoot = Ragdoll.rootFrame(out).invert();
-                Vec3d rf = c.add(out_.multiply(fx)).add(right.multiply(fs)).add(0, yf, 0), lf = c.add(out_.multiply(fx)).add(right.multiply(-fs)).add(0, yf + (lat ? 0.25 : 0.12), 0);
+                Vec3d rf = c.add(out_.multiply(fx)).add(right.multiply(fs + shL)).add(0, yf + upL, 0), lf = c.add(out_.multiply(fx)).add(right.multiply(-fs + shR)).add(0, yf + (lat ? 0.25 : 0.12) + upR, 0);
                 Animator.stride(out, Bone.RIGHT_LEG, Bone.RIGHT_SHIN, new Vector3f(-1.9f, 12, 0), Animator.toModel(rf, pos, bodyYaw), invRoot);
                 Animator.stride(out, Bone.LEFT_LEG, Bone.LEFT_SHIN, new Vector3f(1.9f, 12, 0), Animator.toModel(lf, pos, bodyYaw), invRoot);
                 out.gait = false;
@@ -1270,7 +1353,9 @@ public final class Rigging {
                 Vector3f upM = Animator.toModel(onLine, pos, bodyYaw).sub(Animator.toModel(pos, pos, bodyYaw));
                 if (upM.lengthSquared() < 1e-4f) upM.set(0, -1, 0);
                 org.joml.Quaternionf hangQ = new org.joml.Quaternionf().rotationTo(new Vector3f(0, -1, 0), upM.normalize())
-                    .mul(new org.joml.Quaternionf().rotationY((float) Math.toRadians(MathHelper.wrapDegrees(face - bodyYaw) + 14 * one)))
+                    // Facing along it: turned a little off it so the leading shoulder is under the leading hand.
+                    .mul(new org.joml.Quaternionf().rotationY((float) Math.toRadians(MathHelper.wrapDegrees(face - bodyYaw) + 14 * one
+                        - 28 * (float) (Vec3d.fromPolar(0, face).dotProduct(u) * Vec3d.fromPolar(0, face).dotProduct(u)))))
                     .mul(new org.joml.Quaternionf().rotationZ((float) Math.toRadians(10 * one)));
                 out.set(Bone.ROOT, -thDeg, MathHelper.wrapDegrees(face - bodyYaw) + 14 * one, 10 * one);
                 Fluid.write(out, Bone.ROOT, hangQ, -thDeg, MathHelper.wrapDegrees(face - bodyYaw) + 14 * one, 10 * one);
@@ -1428,7 +1513,14 @@ public final class Rigging {
                     float face = FACE_YAW.getOrDefault(id, bodyYaw);
                     face += MathHelper.wrapDegrees(target - face) * Math.min(1, dt * 6);
                     FACE_YAW.put(id, face);
-                    out.set(Bone.ROOT, Pose.YAW, MathHelper.wrapDegrees(face - bodyYaw));
+                    // The body turns with where you look (to the side, over a shoulder), up to a little
+                    // short of square across it; the feet stay along the line under it.
+                    float lookYawR = MathHelper.lerpAngleDegrees(td, p.prevHeadYaw, p.headYaw);
+                    float turnWant = MathHelper.clamp(MathHelper.wrapDegrees(lookYawR - face), -80, 80);
+                    float turnWas = ROPE_TURN.getOrDefault(id, 0f);
+                    float turnNow = turnWas + (turnWant - turnWas) * Math.min(1, dt * 7);
+                    ROPE_TURN.put(id, turnNow);
+                    out.set(Bone.ROOT, Pose.YAW, MathHelper.wrapDegrees(face + turnNow - bodyYaw));
                     ropeDir = Vec3d.fromPolar(0, face);
                 }
                 if (ropeDir != null) {

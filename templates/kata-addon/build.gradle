@@ -14,7 +14,7 @@ dependencies {
     modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
     modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
     // Kata Core: put kata-core.jar (from the Kizuna dist folder) in libs/.
-    modImplementation files('libs/kata-core.jar')
+    modCompileOnly files('libs/kata-core.jar')
 }
 
 processResources {

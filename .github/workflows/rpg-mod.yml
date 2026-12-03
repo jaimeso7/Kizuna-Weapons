@@ -11,6 +11,7 @@ on:
       - 'servers/**'
       - 'pack/**'
       - 'packs/**'
+      - 'templates/**'
   workflow_dispatch:
 
 permissions:
@@ -51,6 +52,14 @@ jobs:
           gradle build --no-daemon --stacktrace
           mkdir -p ../dist
           cp $(ls build/libs/kata-*.jar | grep -v sources | head -1) ../dist/kata.jar
+      - name: Build Raijin (the example power mod, on Kata Core, for testing the Arts tab)
+        working-directory: templates/kata-power-example
+        continue-on-error: true
+        run: |
+          mkdir -p libs
+          cp ../../dist/kata-core.jar libs/
+          gradle build --no-daemon --stacktrace
+          cp $(ls build/libs/raijin-*.jar | grep -v sources | head -1) ../../dist/raijin.jar
       - name: Check HUD mixin targets
         continue-on-error: true
         run: |
@@ -107,7 +116,7 @@ jobs:
           python3 servers/resolve_mods.py "https://raw.githubusercontent.com/${{ github.repository }}/${{ github.ref_name }}"
           python3 pack/update.py "https://raw.githubusercontent.com/${{ github.repository }}/${{ github.ref_name }}"
           python3 servers/make_instances.py "https://raw.githubusercontent.com/${{ github.repository }}/${{ github.ref_name }}"
-          git add dist/aot-rpg.jar dist/kizuna-brand.jar dist/kata-core.jar dist/kata.jar dist/instances dist/launcher.json pack/ $(ls -d packs 2>/dev/null)
+          git add dist/aot-rpg.jar dist/kizuna-brand.jar dist/kata-core.jar dist/kata.jar $(ls dist/raijin.jar 2>/dev/null) dist/instances dist/launcher.json pack/ $(ls -d packs 2>/dev/null)
           git diff --cached --quiet && exit 0
           git commit -m "Update dist/aot-rpg.jar [skip ci]"
           # Another build may have pushed first: catch up and try again.
@@ -116,7 +125,7 @@ jobs:
             git pull --rebase -X theirs origin "${{ github.ref_name }}" || true
             python3 pack/update.py "https://raw.githubusercontent.com/${{ github.repository }}/${{ github.ref_name }}"
             python3 servers/make_instances.py "https://raw.githubusercontent.com/${{ github.repository }}/${{ github.ref_name }}"
-            git add dist/aot-rpg.jar dist/kizuna-brand.jar dist/kata-core.jar dist/kata.jar dist/instances dist/launcher.json pack/ $(ls -d packs 2>/dev/null)
+            git add dist/aot-rpg.jar dist/kizuna-brand.jar dist/kata-core.jar dist/kata.jar $(ls dist/raijin.jar 2>/dev/null) dist/instances dist/launcher.json pack/ $(ls -d packs 2>/dev/null)
             git commit --amend --no-edit || true
             sleep $((i * 5))
           done

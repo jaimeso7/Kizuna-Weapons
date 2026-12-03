@@ -186,8 +186,8 @@ public class MeditationScreen extends Screen {
             return true;
         }
         // The number keys jump between the seals.
-        if (key >= 49 && key < 49 + SEALS.length + EXTRA.size()) {
-            tabTo(key - 49);
+        if (key >= 49 && key < 49 + shownTabs().size()) {
+            tabTo(shownTabs().get(key - 49));
             return true;
         }
         return super.keyPressed(key, scan, mods);
@@ -359,12 +359,23 @@ public class MeditationScreen extends Screen {
 
     // ---- the seals ----
 
+    /** The tabs shown, in order: Arts only once some mod has put powers or skills in it. */
+    private List<Integer> shownTabs() {
+        List<Integer> l = new ArrayList<>();
+        boolean arts = !net.pglol.kata.api.KataApi.trees().isEmpty();
+        for (int i = 0; i < SEALS.length + EXTRA.size(); i++) if (i != ARTS || arts) l.add(i);
+        return l;
+    }
+
     private void seals(DrawContext c, MinecraftClient mc, int x, int y, int w, float dt) {
-        int n = SEALS.length + EXTRA.size(), gap = Math.min(70, w / n);
-        float want = x + tab * gap + 13;
+        List<Integer> shown = shownTabs();
+        if (!shown.contains(tab)) tab = EQUIPMENT;
+        int n = shown.size(), gap = Math.min(70, w / n);
+        float want = x + Math.max(0, shown.indexOf(tab)) * gap + 13;
         barX = Float.isNaN(barX) ? want : barX + (want - barX) * Math.min(1, dt * 14);
-        for (int i = 0; i < n; i++) {
-            int sx = x + i * gap;
+        for (int j = 0; j < n; j++) {
+            int i = shown.get(j);
+            int sx = x + j * gap;
             float in = back(stagger(0.15f, i, 0.06f));
             int sy = (int) (y - 14 * (1 - in));
             boolean sel = tab == i, on = over(sx - 2, y - 2, 30, 34);
@@ -887,9 +898,7 @@ public class MeditationScreen extends Screen {
         Ui.text(c, textRenderer, pts, x + w - Ui.width(textRenderer, pts, 0.6f), y + 3, 0.6f, Ui.alpha(GOLD, a));
         var trees = net.pglol.kata.api.KataApi.trees();
         if (trees.isEmpty()) {
-            Ui.text(c, textRenderer, "No powers or skills yet.", x, y + 30, 0.75f, Ui.alpha(SOFT, a));
-            Ui.text(c, textRenderer, "Mods built on Kata Core add their skill trees here.", x, y + 44, 0.55f, Ui.alpha(FAINT, a));
-            return;
+            return; // (the tab isn't shown without any)
         }
         net.pglol.kata.api.SkillTree tree = null;
         for (var t : trees) if (t.id().equals(artsTree)) tree = t;

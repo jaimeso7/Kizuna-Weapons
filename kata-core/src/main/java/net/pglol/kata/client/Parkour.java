@@ -158,6 +158,17 @@ public final class Parkour {
     private static final int HOLD = 5, DOUBLE = 8, INTENT = 16;
     private enum Intent { NONE, GRAB, CLIMB }
     private static Intent intent = Intent.NONE;
+    /** A running jump at something: ticks left to adapt to it, the way it was made, and how far the arms reach for an edge ahead. */
+    private static int approachT;
+    private static Direction approachDir = Direction.NORTH;
+    private static float reachWant, reachShown;
+
+    /** Reaching for an edge ahead in the air (yours: 0..1, eased). */
+    static float reaching(PlayerEntity p, float dt) {
+        if (p != MinecraftClient.getInstance().player) return 0;
+        reachShown += ((mode == Mode.NONE ? reachWant : 0) - reachShown) * Math.min(1, dt * 9);
+        return reachShown;
+    }
     private static int pressAge = 99, intentAge;
 
     /** The marker: where your hands would go (the lip's edge), and whether space grabs it right now. */
@@ -558,6 +569,48 @@ public final class Parkour {
                         set(Mode.RUNUP);
                         break;
                     }
+                }
+                // A jump made running at something (even early, well short of it): the body adapts to what
+                // it meets. Reaching for an edge in reach ahead on the way; on meeting it, onto a low top,
+                // hands on an edge within reach, or up a tall wall if there's still lift in the jump.
+                if (justJumped && fwd > 0.1 && Move.mode != Move.Mode.WALK) {
+                    approachT = 30;
+                    approachDir = dir;
+                }
+                if (ground || Fight.clinging() || Fight.noLedge()) approachT = 0;
+                reachWant = 0;
+                if (approachT > 0 && !ground) {
+                    approachT--;
+                    Direction keepDir = dir;
+                    dir = approachDir;
+                    Vec3d dv = new Vec3d(dir.getOffsetX(), 0, dir.getOffsetZ());
+                    for (double d = 0.4; d <= 2.8; d += 0.4)
+                        if (lip(p, at.add(dv.multiply(d)), at.y, 0.6, 3.0) != null) {
+                            reachWant = (float) MathHelper.clamp(1.4 - d * 0.35, 0.3, 1);
+                            break;
+                        }
+                    boolean met = false;
+                    if (wall(p, at, 0.1, 1.7)) {
+                        Double top = ledge(p, at, at.y, -0.3, 1.4);
+                        if (top != null && startPath(p, Mode.MANTLE, top)) met = true;
+                        else {
+                            Double l = lip(p, at, at.y, 1.2, 2.7);
+                            if (l != null && grab(p, at, l)) met = true;
+                            else if (p.getVelocity().y > -0.3 && wall(p, at, 1.8, 3.2) && (Move.stamina > RUNUP_COST || p.isCreative())) {
+                                if (!p.isCreative()) Move.stamina -= RUNUP_COST;
+                                from = at;
+                                p.setVelocity(Vec3d.ZERO);
+                                set(Mode.RUNUP);
+                                met = true;
+                            }
+                        }
+                        approachT = 0;
+                    }
+                    if (met) {
+                        reachWant = 0;
+                        break;
+                    }
+                    dir = keepDir;
                 }
                 if (flightTicks > 0 && (ground || --flightTicks <= 0)) flightTicks = 0;
                 if (flightTicks > 0 && !Fight.clinging() && !Fight.noLedge()) {

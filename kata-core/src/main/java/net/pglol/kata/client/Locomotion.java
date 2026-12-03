@@ -25,7 +25,21 @@ import net.minecraft.util.math.Vec3d;
 public final class Locomotion {
     private Locomotion() {}
 
+    /** On a ladder, back held (not crouching): a quick slide down it, hands and feet on the rails. */
+    private static boolean slide(ClientPlayerEntity p) {
+        if (!p.isClimbing() || p.isOnGround() || p.isSneaking() || p.input.movementForward > -0.1f || p.getAbilities().flying
+            || Rigging.ladderAt(p) == null) return false;
+        Vec3d v = p.getVelocity();
+        double vy = Math.max(-0.6, Math.min(-0.22, v.y - 0.07));
+        p.setVelocity(0, vy, 0);
+        p.move(MovementType.SELF, new Vec3d(0, vy, 0));
+        p.setVelocity(0, vy, 0);
+        p.fallDistance = 0;
+        return true;
+    }
+
     public static boolean travel(ClientPlayerEntity p) {
+        if (slide(p)) return true;
         if (!p.isOnGround() || p.getAbilities().flying || p.isFallFlying() || p.isTouchingWater() || p.isInLava() || p.isClimbing()
             || p.hasVehicle() || p.isSleeping() || p.isSpectator() || p.isSwimming() || p.isDead()
             || p.hasStatusEffect(net.minecraft.entity.effect.StatusEffects.LEVITATION)

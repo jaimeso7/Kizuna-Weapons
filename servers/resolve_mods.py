@@ -85,6 +85,9 @@ for p in packs:
             elif kind == "file":
                 rel, side = parts[1], (parts[2] if len(parts) > 2 else "both")
                 src = os.path.join(repo, rel)
+                if not os.path.exists(src):
+                    print(f"{p}: {rel} not built (skipped)")
+                    continue
                 fn = os.path.basename(rel)
                 out = os.path.join(mods, re.sub(r"\.jar$", "", fn) + ".pw.toml")
                 wanted.add(out)

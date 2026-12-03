@@ -290,6 +290,20 @@ public final class Animator {
         KitClient.grabPose(p, out);
         Rigging.pose(p, td, out); // on a chain, bars, a rope
         landing(p, out); // a roll or a scramble out of a caught landing
+        Rigging.ladder(p, td, out); // on a ladder: hands on the rails, feet on the rungs
+        // In the air at an edge ahead: arms up and out for it, a knee coming up, the body stretching.
+        float reachK = Parkour.reaching(p, dt);
+        if (reachK > 0.01f) {
+            Fluid.toward(out, Bone.RIGHT_ARM, reachK, -165, 0, 10);
+            Fluid.toward(out, Bone.LEFT_ARM, reachK, -158, 0, -12);
+            Fluid.toward(out, Bone.RIGHT_FOREARM, reachK, 12, 0, 0);
+            Fluid.toward(out, Bone.LEFT_FOREARM, reachK, 16, 0, 0);
+            Fluid.toward(out, Bone.RIGHT_LEG, reachK, -62, 0, 4);
+            Fluid.toward(out, Bone.RIGHT_SHIN, reachK, 75, 0, 0);
+            Fluid.toward(out, Bone.LEFT_LEG, reachK, 12, 0, -4);
+            Fluid.toward(out, Bone.LEFT_SHIN, reachK, 35, 0, 0);
+            Fluid.toward(out, Bone.CHEST, reachK, -10, 0, 0);
+        }
         // A strike lands on top of the springs: the body drives it, the fist travels its path.
         Fight.apply(p, td, out);
         Rigging.repin(p, td, out); // holding on: the hands stay on the chain through a kick
