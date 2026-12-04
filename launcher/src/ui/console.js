@@ -90,6 +90,7 @@
   }
   K.on('host', (d) => {
     if (key && d.key !== key) return;
+    if (d.lines) d.lines.forEach(line);
     if (d.line) line(d.line);
     if (d.state) state(d.state);
   });

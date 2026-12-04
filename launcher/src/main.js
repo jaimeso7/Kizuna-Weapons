@@ -102,6 +102,25 @@ function send(ch, data) {
   }
 }
 
+// A server's log, gathered and sent along every 80 ms as one batch (a busy server writes thousands of
+// lines: one message each was what made the consoles crawl).
+const hostPending = new Map(); // key -> lines waiting
+function hostLine(k, l) {
+  let q = hostPending.get(k);
+  if (!q) {
+    q = [];
+    hostPending.set(k, q);
+    setTimeout(() => flushHostLines(k), 80);
+  }
+  q.push(l);
+}
+function flushHostLines(k) {
+  const q = hostPending.get(k);
+  if (!q) return;
+  hostPending.delete(k);
+  if (q.length) send('host', { key: k, lines: q.length > 2000 ? q.slice(-2000) : q });
+}
+
 /** A server's console in a window of its own: stays up while the launcher hides for the game. */
 function openConsole(id, channel, k, name) {
   const old = consoles.get(k);
@@ -522,8 +541,11 @@ ipcMain.handle('host-start', (_e, id, channel) => {
   const s = store.settings.get();
   if (!fs.existsSync(path.join(t.folder, PROPS))) writeProps(t.folder, defaultProps(t));
   host.start(t.k, { packUrl: t.pack, folder: t.folder, root: path.join(store.dir(), 'minecraft'), ram: (s.hostRam || {})[t.k] || 6, mode: (s.hostMode || {})[t.k] || t.hostMode, mainMod: t.mainMod, eula: !!s.hostEula, hubUrl: config.hubUrl }, {
-    line: (l) => send('host', { key: t.k, line: l }),
-    state: (st) => send('host', { key: t.k, state: st }),
+    line: (l) => hostLine(t.k, l),
+    state: (st) => {
+      flushHostLines(t.k); // (lines before a state change arrive before it)
+      send('host', { key: t.k, state: st });
+    },
   });
   return true;
 });

@@ -222,11 +222,26 @@ public class BrandTitleScreen extends Screen {
         warm();
         Identifier logo = Brand.logo();
         if (startedAt == 0) {
-            // Getting ready: dark, the name breathing in the middle.
+            // Getting ready: dark, the name breathing in the middle over a thin line running under it.
             c.fill(0, 0, width, height, 0xFF000000);
-            float br = 0.25f + 0.2f * (float) Math.sin(System.nanoTime() / 1e9 * 3);
-            String nm = Brand.name.isEmpty() ? "" : Brand.name.toUpperCase();
-            c.drawText(textRenderer, nm, (width - textRenderer.getWidth(nm)) / 2, height / 2 - 4, ((int) (br * 255) << 24) | 0xFFFFFF, false);
+            float secs = System.nanoTime() / 1e9f;
+            float br = 0.35f + 0.2f * (float) Math.sin(secs * 3);
+            if (logo != null) {
+                int[] sz = Brand.size(Brand.logoFile());
+                int w = Math.min(360, width / 3), h = (int) (sz[1] * (w / (float) sz[0]));
+                com.mojang.blaze3d.systems.RenderSystem.enableBlend();
+                c.setShaderColor(1, 1, 1, br);
+                c.drawTexture(logo, (width - w) / 2, height / 2 - h / 2 - 10, w, h, 0, 0, sz[0], sz[1], sz[0], sz[1]);
+                c.setShaderColor(1, 1, 1, 1);
+            } else {
+                String nm = Brand.name.isEmpty() ? "" : Brand.name.toUpperCase();
+                c.drawText(textRenderer, nm, (width - textRenderer.getWidth(nm)) / 2, height / 2 - 4, ((int) (br * 255) << 24) | 0xFFFFFF, false);
+            }
+            int lw = Math.min(220, width / 4), lx = (width - lw) / 2, ly = height / 2 + 40;
+            c.fill(lx, ly, lx + lw, ly + 1, 0x30FFFFFF);
+            float run = (secs * 0.6f) % 1f;
+            int seg = lw / 4, sx = lx + (int) ((lw + seg) * run) - seg;
+            c.fill(Math.max(lx, sx), ly, Math.min(lx + lw, sx + seg), ly + 1, (Brand.accent & 0xFFFFFF) | 0xE0000000);
             return;
         }
         float t = secs();

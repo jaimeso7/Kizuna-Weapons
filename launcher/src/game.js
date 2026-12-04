@@ -80,8 +80,8 @@ async function play(dataDir, server, session, settings, on) {
     overrides: { gameDirectory: gameDir, detached: true, maxSockets: 8 },
     customArgs: ['-XX:+UseG1GC', '-XX:MaxGCPauseMillis=50'],
   };
-  // Offline test profiles can't join an online-mode server, so they stop at the title screen.
-  if (addr && !addr.includes('CHANGE_ME') && !session.offline) opts.quickPlay = { type: 'multiplayer', identifier: addr };
+  // No quick play: each game's own title screen joins its server once its intro has played (joining
+  // straight from the launch skipped the intro, and cancelling joined a second time).
   on.status('Starting the game', 0.95);
   const child = await launcher.launch(opts);
   current = child;

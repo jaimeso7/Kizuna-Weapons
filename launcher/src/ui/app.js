@@ -1000,16 +1000,31 @@
     $('host-btn').textContent = on ? 'Server running' : 'Host server';
     $('host-btn').classList.toggle('live', on);
   }
+  // Lines go in once a frame, all together (never a layout per line).
+  let logQueue = [], logScheduled = false;
   function logLine(l) {
-    const box = $('host-log');
-    const stick = box.scrollTop + box.clientHeight >= box.scrollHeight - 30;
-    const div = document.createElement('div');
-    div.textContent = l;
-    if (/\bWARN\b/.test(l)) div.className = 'warn';
-    if (/\bERROR\b|Exception|Error:/.test(l)) div.className = 'err';
-    box.append(div);
-    while (box.childNodes.length > 1500) box.firstChild.remove();
-    if (stick) box.scrollTop = box.scrollHeight;
+    logQueue.push(l);
+    if (logScheduled) return;
+    logScheduled = true;
+    requestAnimationFrame(() => {
+      logScheduled = false;
+      const box = $('host-log');
+      const stick = box.scrollTop + box.clientHeight >= box.scrollHeight - 30;
+      const lines = logQueue.length > 1500 ? logQueue.slice(-1500) : logQueue;
+      logQueue = [];
+      const frag = document.createDocumentFragment();
+      for (const t of lines) {
+        const div = document.createElement('div');
+        div.textContent = t;
+        if (/\bERROR\b|Exception|Error:/.test(t)) div.className = 'err';
+        else if (/\bWARN\b/.test(t)) div.className = 'warn';
+        frag.append(div);
+      }
+      box.append(frag);
+      let extra = box.childElementCount - 1500;
+      while (extra-- > 0) box.firstElementChild.remove();
+      if (stick) box.scrollTop = box.scrollHeight;
+    });
   }
   async function openHost() {
     const s = current();
@@ -1042,6 +1057,7 @@
       hostButton();
     }
     if (!hostView || d.key !== hostView.key) return;
+    if (d.lines) d.lines.forEach(logLine);
     if (d.line) logLine(d.line);
     if (d.state) setHostState(d.state);
   });

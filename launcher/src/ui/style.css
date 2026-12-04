@@ -291,6 +291,8 @@ pre { max-height: 300px; overflow: auto; font-size: 11px; background: #0e0e11; c
 .htab:hover { color: #fff; }
 .htab.on { background: #fff; color: #111; border-color: #fff; }
 #host-log { height: clamp(140px, calc(100vh - 380px), 360px); margin: 0 0 8px; padding: 10px; overflow: auto; background: #0b0b0d; color: #e9e1cf; font: 11.5px/1.45 Consolas, 'Courier New', monospace; border: 1px solid var(--line); border-radius: 10px; white-space: pre-wrap; word-break: break-word; user-select: text; }
+#host-log > div { content-visibility: auto; contain-intrinsic-size: auto 17px; }
+#host-log { contain: strict; }
 #host-log .warn { color: #f2c14e; }
 #host-log .err { color: #ff7a6a; }
 .hfolder .fine { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 520px; margin: 0; }
