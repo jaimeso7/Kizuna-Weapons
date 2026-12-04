@@ -1209,7 +1209,7 @@ public final class Rigging {
         Pose prev = SHOWN.get(id);
         // (Just out of the flip: its last frames are written as a turned-over body, which eased angle by
         // angle would swing round the long way; the getting-on blend below takes it instead.)
-        boolean fromFlip = ENTER_FROM_FLIP.getOrDefault(id, false) && (nowE - ENTER_N.getOrDefault(id, 0L)) / 1e9f < 0.35f;
+        boolean fromFlip = ENTER_FROM_FLIP.getOrDefault(id, false) && (nowE - ENTER_N.getOrDefault(id, 0L)) / 1e9f < 0.55f;
         if (prev != null && lastN != null && m0 != Mode.MOUNT && !fromFlip) {
             float dt = MathHelper.clamp((now - lastN) / 1e9f, 0, 0.1f);
             float f = 1 - (float) Math.exp(-dt * 16);
@@ -1228,8 +1228,10 @@ public final class Rigging {
         // Getting on (or from hanging to standing on it): from the body as it came, over a moment.
         float age = (nowE - ENTER_N.getOrDefault(id, 0L)) / 1e9f;
         Pose from = ENTER_FROM.get(id);
-        if (from != null && age < 0.3f) {
-            float k = smooth01(age / 0.3f);
+        // (Up off the climb onto it: a slower settle into the rope's stance, the arms going out for balance.)
+        float enterFor = ENTER_FROM_FLIP.getOrDefault(id, false) ? 0.5f : 0.3f;
+        if (from != null && age < enterFor) {
+            float k = smooth01(age / enterFor);
             // Each bone as one rotation (a body coming in out of a flip or a twist blends round the short
             // way, not angle by angle through some other pose).
             for (Bone b : Bone.values()) {
@@ -1764,21 +1766,26 @@ public final class Rigging {
                 out.set(Bone.HEAD, head, 0, 0);
                 out.set(Bone.RIGHT_LEG, rl, 0, 4).set(Bone.LEFT_LEG, ll, 0, -4);
                 out.set(Bone.RIGHT_SHIN, rs, 0, 0).set(Bone.LEFT_SHIN, ls, 0, 0);
-                // Stood up on it, into how you stand on a rope.
+                // Rising onto that foot: the other leg comes up and plants beside it, both knees still bent,
+                // the body coming upright over them. (Not the rope stance yet: that's the rope's own, once
+                // the climb is over.)
                 if (standK > 0) {
-                    out.set(Bone.ROOT, Pose.PITCH, MathHelper.lerp(standK, rootP, 0));
-                    out.set(Bone.RIGHT_LEG, MathHelper.lerp(standK, rl, -18), 0, 2);
-                    out.set(Bone.LEFT_LEG, MathHelper.lerp(standK, ll, -6), 0, -2);
-                    out.set(Bone.RIGHT_SHIN, MathHelper.lerp(standK, rs, 34), 0, 0);
-                    out.set(Bone.LEFT_SHIN, MathHelper.lerp(standK, ls, 26), 0, 0);
-                    out.set(Bone.CHEST, Pose.PITCH, MathHelper.lerp(standK, chest, 6));
-                    out.offset[1] += 1.4f * standK;
+                    float lk = smooth01(standK / 0.6f); // the second foot first, then the rise
+                    out.set(Bone.ROOT, Pose.PITCH, MathHelper.lerp(standK, rootP, 6));
+                    out.set(Bone.RIGHT_LEG, MathHelper.lerp(standK, rl, -32), 0, 3);
+                    out.set(Bone.RIGHT_SHIN, MathHelper.lerp(standK, rs, 52), 0, 0);
+                    out.set(Bone.LEFT_LEG, MathHelper.lerp(lk, ll, -30), 0, -3);
+                    out.set(Bone.LEFT_SHIN, MathHelper.lerp(lk, ls, 50), 0, 0);
+                    out.set(Bone.CHEST, Pose.PITCH, MathHelper.lerp(standK, chest, 16));
+                    out.set(Bone.HEAD, Pose.PITCH, MathHelper.lerp(standK, head, 4));
+                    out.offset[1] += 2.2f * standK; // still low on bent knees
                 }
                 // The hands never leave it until the feet are under you on it: they stay exactly where they
                 // hold, and the whole body goes round them.
                 double across = rightV.dotProduct(uu);
                 Vec3d rh = onLine.add(uu.multiply(0.3 * across)), lh = onLine.add(uu.multiply(-0.3 * across));
-                float grip = 1 - smooth01((u - (SQUAT_END + 0.02f)) / 0.1f);
+                // (Let go only once both feet are on it and the body's coming up: the last of the rise.)
+                float grip = 1 - smooth01((u - 0.9f) / 0.08f);
                 // (Elbows out behind on the pull, turning round over the top of the hands for the support:
                 // eased round, never flipped.)
                 float pk = pb;
@@ -1790,13 +1797,14 @@ public final class Rigging {
                 }
                 PINS.put(id, grip > 0.5f ? new Vec3d[] {rh, lh} : new Vec3d[] {null, null});
                 PIN_POLES.put(id, new Vector3f[] {poleR, poleL});
-                // Let go once stood: the arms come out for balance as you rise.
+                // Let go as you come up: the hands come off it in close to the body (the arms go out for
+                // balance only once you're standing on it, in the rope's own pose).
                 float off = 1 - grip;
                 if (off > 0) {
-                    Fluid.toward(out, Bone.RIGHT_ARM, off, -12, 0, 70);
-                    Fluid.toward(out, Bone.LEFT_ARM, off, -12, 0, -70);
-                    Fluid.toward(out, Bone.RIGHT_FOREARM, off, 14, 0, 0);
-                    Fluid.toward(out, Bone.LEFT_FOREARM, off, 14, 0, 0);
+                    Fluid.toward(out, Bone.RIGHT_ARM, off, -24, 0, 16);
+                    Fluid.toward(out, Bone.LEFT_ARM, off, -24, 0, -16);
+                    Fluid.toward(out, Bone.RIGHT_FOREARM, off, 30, 0, 0);
+                    Fluid.toward(out, Bone.LEFT_FOREARM, off, 30, 0, 0);
                 }
                 out.gait = false;
             }
