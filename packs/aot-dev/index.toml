@@ -38,11 +38,15 @@ hash = "5677d5261dba834047ed55cadb55afe51ec562bec5d51575fdca84a9d67acae5"
 
 [[files]]
 file = "config/kizuna/brand.json"
-hash = "20b1fd6b635b2b4c9181081e740b4d5b4cab4f400a06821ad9d1345e47be178a"
+hash = "6b3cfde7e1415d69fe3db4f45d6c20d7e89b389dbe0116a2e665005553f9c9f9"
 
 [[files]]
 file = "config/kizuna/logo.png"
-hash = "c109e7462994c27881fa9ce4fcf664e22fbdbcb71642696b642cd8da1135ebaa"
+hash = "273ba8988b29e049bdaa0a5efb11dfcc584bc5c9661bc0ebf56191435edea486"
+
+[[files]]
+file = "config/kizuna/title.png"
+hash = "37d0ca34902361534c1532c40a5ca4043ec0807b1109a3881beee28d3d467621"
 
 [[files]]
 file = "defaults/options.txt"
@@ -115,7 +119,7 @@ metafile = true
 
 [[files]]
 file = "mods/kizuna-brand.pw.toml"
-hash = "397fc1aa8986fd867b0f81d702a48cba0f13b650674033a14a4e896cd663b1e7"
+hash = "2bdd100a386cd28191fcd0de9b8b516d47c52a689fb99b02f7d3059efdfa2a0d"
 metafile = true
 
 [[files]]
