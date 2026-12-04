@@ -769,8 +769,11 @@ public final class Rigging {
         Vec3d feet = pivot().add(n.multiply(Math.sin(theta) * HANG_R)).add(0, -Math.cos(theta) * HANG_R, 0);
         if (dropT > 0) {
             // Dropping down onto it from standing on it: falling the last of the way into the hang.
-            float k = 1 - dropT / (float) DROP_TICKS;
-            feet = dropFrom.lerp(feet, k * k);
+            // Stepped off to the side of it (not down through it), the hands taking it as the body goes, and
+            // swung in under it.
+            float k = 1 - (dropT - 1) / (float) DROP_TICKS;
+            double e = smooth01(k);
+            feet = dropFrom.lerp(feet, e).add(n.multiply(dropSide * 0.5 * Math.sin(Math.PI * e)));
             dropT--;
         }
         // Swung into something (a wall, not the chain you hold): it stops you there and you swing back.
@@ -797,7 +800,9 @@ public final class Rigging {
     private static Vec3d mountBar = Vec3d.ZERO;
     static final int MOUNT_TICKS = 32;
     /** Dropping from standing on it to hanging under it (ticks), and the jump's window after (ticks). */
-    private static final int DROP_TICKS = 6;
+    private static final int DROP_TICKS = 10;
+    /** Which side of it the body steps off to when dropping under it (across it, the way you face). */
+    private static double dropSide = 1;
     private static int dropT, boostT;
     private static Vec3d dropFrom = Vec3d.ZERO;
 
@@ -938,6 +943,8 @@ public final class Rigging {
             omega = 0;
             alongV = back * 0.04;
             dropT = DROP_TICKS;
+            dropSide = Math.signum(look.dotProduct(perp(axis)));
+            if (dropSide == 0) dropSide = 1;
             boostT = DROP_TICKS + 8;
             ticks = 0;
             wFresh = false;
@@ -1427,6 +1434,11 @@ public final class Rigging {
                 // whichever way it faces.
                 Vector3f upM = Animator.toModel(onLine, pos, bodyYaw).sub(Animator.toModel(pos, pos, bodyYaw));
                 if (upM.lengthSquared() < 1e-4f) upM.set(0, -1, 0);
+                // Never hung upside down: with the chain at or below the shoulders (coming down onto it from
+                // standing on it, its hands going for it at the feet) the body stays the right way up.
+                upM.normalize();
+                float upright = MathHelper.clamp((upM.y + 0.35f) / 0.65f, 0, 1);
+                if (upright > 0) upM.lerp(new Vector3f(0, -1, 0), upright);
                 org.joml.Quaternionf hangQ = new org.joml.Quaternionf().rotationTo(new Vector3f(0, -1, 0), upM.normalize())
                     // Facing along it: turned a little off it so the leading shoulder is under the leading hand.
                     .mul(new org.joml.Quaternionf().rotationY((float) Math.toRadians(MathHelper.wrapDegrees(face - bodyYaw) + 14 * one

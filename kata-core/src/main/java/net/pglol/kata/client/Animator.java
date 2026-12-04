@@ -1230,7 +1230,7 @@ public final class Animator {
                 // the body sags onto the arms before they take it.
                 s.dp = s.dr = 0;
                 s.vp = -1.1f;
-                s.vr = Parkour.view(p).side() * 2.2f;
+                s.vr = Parkour.view(p).side() * (p == MinecraftClient.getInstance().player ? Parkour.catchSwing : 2.2f);
                 s.lp = s.lr = s.lvp = s.lvr = 0;
                 s.sagV = 34;
             }

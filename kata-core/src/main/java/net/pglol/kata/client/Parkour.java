@@ -559,6 +559,9 @@ public final class Parkour {
                 // bunny hop is meant too.)
                 boolean tookOff = lastGround && !ground && p.getVelocity().y > 0.3;
                 if (tookOff && fwd > 0.1 && p.isSprinting() && !justJumped) Fight.launched(1.0f);
+                // Jumping for a ledge at your side (pressing that way, or looking right at it): the jump
+                // itself goes for it, from the floor, on the arc that gets the hands there.
+                if (tookOff && !Fight.clinging() && sideLeap(p, at)) break;
                 if (justJumped && fwd > 0.1 && p.isSprinting()) {
                     // A running jump: it's meant (no speed ragdoll on the way to wherever you're going), and
                     // off an edge (nothing under the next stride or two) it's a leap: the run goes into it.
@@ -745,6 +748,8 @@ public final class Parkour {
                 // Knocked flying by a fight into a wall: stuck there stunned (it can be hit, or grabbed off it).
                 // (The limp body flies on its own: it's the body that's watched, stopping dead with a wall
                 // right there the way it was going.)
+                // Stuck to a wall: a blow keeps it pinned there a beat longer.
+                if (r != null && r.stuck > 0 && p.hurtTime == p.maxHurtTime && p.hurtTime > 0) r.stuck = Math.max(r.stuck, 0.6f);
                 if (combatFlight > 0) {
                     combatFlight--;
                     if (r != null) {
@@ -942,6 +947,24 @@ public final class Parkour {
         return true;
     }
 
+    private static boolean sideLeap(ClientPlayerEntity p, Vec3d at) {
+        Direction face = p.getHorizontalFacing();
+        Vec3d look = Vec3d.fromPolar(0, p.getYaw());
+        Vec3d wish = look.multiply(p.input.movementForward).add(new Vec3d(look.z, 0, -look.x).multiply(p.input.movementSideways));
+        Direction keep = dir;
+        for (Direction d : new Direction[] {face.rotateYClockwise(), face.rotateYCounterclockwise()}) {
+            Vec3d dv = new Vec3d(d.getOffsetX(), 0, d.getOffsetZ());
+            if (look.dotProduct(dv) < 0.45 && wish.dotProduct(dv) < 0.3) continue;
+            dir = d;
+            if (airCatch(p, at, d, p.getVelocity(), look)) return true;
+        }
+        dir = keep;
+        return false;
+    }
+
+    /** How hard the body swings on under a catch made coming in fast along the wall (for the animator). */
+    static float catchSwing = 2.2f;
+
     /** Lunging through the air for a lip at your side: it lands one-handed, a beat before the other hand. */
     private static boolean airCatching;
 
@@ -958,8 +981,10 @@ public final class Parkour {
             if (!empty(p, column(hang.x, hang.y, hang.z, 1.8))) return false;
             Vec3d r = new Vec3d(-d.getOffsetZ(), 0, d.getOffsetX());
             double along = vel.dotProduct(r);
-            // The hand that gets there first: the way you're going along it (or, still, the way you look).
-            int s = Math.abs(along) > 0.05 ? (along > 0 ? 1 : -1) : look.dotProduct(r) >= 0 ? 1 : -1;
+            // Coming in fast along the wall, the leading hand gets there first and the body swings on under
+            // it (harder the faster); coming in square, slowly, both hands take it at once.
+            int s = Math.abs(along) > 0.15 ? (along > 0 ? 1 : -1) : 0;
+            catchSwing = (float) MathHelper.clamp(Math.abs(along) * 7, 0.8, 3.2);
             hopHands = null;
             hopTurn = null;
             from = at;
@@ -1312,10 +1337,10 @@ public final class Parkour {
     private static void splat(ClientPlayerEntity p, Vec3d v) {
         splatDir = Direction.getFacing(v.x, 0, v.z);
         combatFlight = 0;
-        Ragdoll.stop(p);
-        set(Mode.SPLAT);
-        side = splatDir.getHorizontal(); // (sent: everyone sees which wall)
-        splatEnd = SPLAT_TICKS;
+        // The limp body stays stuck to the wall exactly as it hit it (the force of it in how it landed),
+        // sliding slowly down it, then drops off it and gets up as from any knockdown.
+        Ragdoll r = Ragdoll.of(p);
+        if (r != null) r.stick(SPLAT_TICKS / 20f);
         p.setVelocity(Vec3d.ZERO);
         p.fallDistance = 0;
         Afterimages.stun(p.getId());
@@ -1810,6 +1835,7 @@ public final class Parkour {
                         boolean lunged = airCatching;
                         airCatching = false;
                         if (lunged) catchSide = s;
+                        else catchSwing = 2.2f;
                         if (s != 0) {
                             // The leading hand has it; the other comes up to the lip a beat later.
                             plant = handPoints(p.getWorld(), to, dir, ledgeY);

@@ -171,14 +171,12 @@ public class Dummy extends PathAwareEntity {
      */
     void splat(net.minecraft.util.math.Direction wall, double speed) {
         if (down() <= 0 || splatted() > 0 || age - knockedAt > 60) return;
-        dataTracker.set(DOWN, 0);
+        // Still down (its body stays limp, stuck there as it hit; then it drops off and gets up).
+        dataTracker.set(DOWN, Math.max(down(), 120));
         dataTracker.set(SPLAT, 30);
         dataTracker.set(SPLAT_DIR, wall.getHorizontal());
         splatAt = age;
-        float face = wall.asRotation() + 180;
-        setYaw(face);
-        setBodyYaw(face);
-        setHeadYaw(face);
+        setNoGravity(true);
         setVelocity(Vec3d.ZERO);
         velocityModified = true;
         getNavigation().stop();
@@ -402,6 +400,7 @@ public class Dummy extends PathAwareEntity {
 
     void knockdown(Vec3d v) {
         knockedAt = age;
+        if (splatted() > 0) setNoGravity(false);
         dataTracker.set(SPLAT, 0); // off the wall it was stuck to, flying again
         setVelocity(v);
         velocityModified = true;
@@ -448,11 +447,9 @@ public class Dummy extends PathAwareEntity {
             if (hurtTime == maxHurtTime && hurtTime > 0 && age - splatAt < 60) left = Math.max(left, 12);
             if (Grapple.busy(this)) left = 0; // grabbed off it
             dataTracker.set(SPLAT, left);
-            var wall = splatWall();
-            if (left > 0) {
-                setVelocity(wall.getOffsetX() * 0.02, isOnGround() ? 0 : -0.035, wall.getOffsetZ() * 0.02);
-                fallDistance = 0;
-            } else setVelocity(-wall.getOffsetX() * 0.12, 0.05, -wall.getOffsetZ() * 0.12); // pushes off it onto its feet
+            setVelocity(Vec3d.ZERO);
+            fallDistance = 0;
+            if (left <= 0) setNoGravity(false); // off it: down it goes
             velocityModified = true;
         }
         boolean busy = down() > 0 || splatted() > 0 || staggered() > 0 || Fighting.juggled(this);

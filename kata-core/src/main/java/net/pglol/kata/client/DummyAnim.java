@@ -36,7 +36,7 @@ public final class DummyAnim {
         // Flying: where its body was, how fast it was going (blocks a second), and that the wall it met was told.
         Vec3d lastPel, pelV = Vec3d.ZERO;
         long ragSince;
-        int splatSent = -1;
+        long splatSent = -1;
         // Stuck to a wall: since when, and how far it's slumped down it.
         long splatSince;
         float sit;
@@ -91,15 +91,14 @@ public final class DummyAnim {
         if (s.shown != null && !s.ragdoll && s.prev != null && Fight.frozen(d)) return s.shown; // the hit-stop
         float by = MathHelper.lerpAngleDegrees(td, d.prevBodyYaw, d.bodyYaw);
 
-        // Stuck against a wall it was knocked into: off the limp body, onto the wall.
+        // Stuck against a wall it was knocked into: the limp body stays stuck there as it hit, sliding
+        // slowly down it, until it comes off (then down, and up again as from any knockdown).
         if (d.splatted() > 0) {
-            if (s.ragdoll) {
-                Ragdoll.stop(d);
-                s.ragdoll = false;
-            }
             if (s.splatSince == 0) {
                 s.splatSince = now;
                 s.sit = 0;
+                Ragdoll r0 = Ragdoll.of(d);
+                if (s.ragdoll && r0 != null) r0.stick(d.splatted() / 20f);
             }
         } else s.splatSince = 0;
         // Knocked down: limp, then up again.
@@ -126,11 +125,12 @@ public final class DummyAnim {
                 if (s.lastPel != null && dt > 0) {
                     Vec3d v = pel.subtract(s.lastPel).multiply(1 / dt);
                     double was = Math.hypot(s.pelV.x, s.pelV.z), is = Math.hypot(v.x, v.z);
-                    if (s.splatSent != d.knocks() && now - s.ragSince < 2_000_000_000L && was > 2.8 && is < was * 0.5) {
+                    if (s.splatSent != s.ragSince && now - s.ragSince < 2_000_000_000L && was > 2.8 && is < was * 0.5) {
                         Vec3d way = new Vec3d(s.pelV.x, 0, s.pelV.z).normalize();
                         Vec3d probe = pel.add(way.multiply(0.45));
                         if (!d.getWorld().isSpaceEmpty(new net.minecraft.util.math.Box(probe.x - 0.1, pel.y - 0.1, probe.z - 0.1, probe.x + 0.1, pel.y + 0.5, probe.z + 0.1))) {
-                            s.splatSent = d.knocks();
+                            s.splatSent = s.ragSince;
+                            r.stick(1.5f); // stuck there now, as it hit (the server's word follows)
                             int dir = net.minecraft.util.math.Direction.getFacing(way.x, 0, way.z).getHorizontal();
                             int speed = MathHelper.clamp((int) Math.round(was / 20 * 20), 0, 255);
                             if (net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.canSend(net.pglol.kata.KataNet.Fight.ID))
@@ -216,7 +216,7 @@ public final class DummyAnim {
     private static Pose target(Dummy d, float td) {
         MinecraftClient mc = MinecraftClient.getInstance();
         State st = STATES.get(d.getId());
-        if (d.splatted() > 0 && st != null && st.splatSince != 0) {
+        if (d.splatted() > 0 && st != null && st.splatSince != 0 && !st.ragdoll) {
             st.sit += ((d.isOnGround() ? 1 : 0) - st.sit) * 0.05f;
             return Animator.splatShape((System.nanoTime() - st.splatSince) / 1e9f, st.sit * st.sit * (3 - 2 * st.sit));
         }

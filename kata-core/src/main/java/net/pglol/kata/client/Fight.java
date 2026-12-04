@@ -555,7 +555,10 @@ public final class Fight {
             // Jumping off mid-run: the needle, the way you look (never back into the wall).
             Vec3d look = p.getRotationVec(1), wn = runNormal;
             double into = look.dotProduct(wn);
-            Vec3d d = (into < 0 ? look.subtract(wn.multiply(into)) : look).add(wn.multiply(0.25)).normalize();
+            // Off the wall only as much as the look says: looking up, it's straight up along the wall (no
+            // drift out from it); looking out level, a push clear of it.
+            double out = 0.25 * (1 - MathHelper.clamp(look.y / 0.6, 0, 1));
+            Vec3d d = (into < 0 ? look.subtract(wn.multiply(into)) : look).add(wn.multiply(out)).normalize();
             thrust(p, d, Math.max(0.95, runSpeed));
             return;
         }

@@ -226,6 +226,14 @@ public final class Ragdoll {
     }
 
     /** At rest and ready to get up (or out of time). */
+    /** Seconds left stuck against a wall it slammed into (see step). */
+    float stuck;
+
+    /** Stuck where it is, as it is, for this long (a wall it was thrown into). */
+    void stick(float secs) {
+        stuck = secs;
+    }
+
     boolean resting() {
         return getUp >= 0;
     }
@@ -236,6 +244,25 @@ public final class Ragdoll {
         age += dt;
         if (getUp >= 0) {
             getUp = Math.min(1, getUp + dt / (quickUp ? 0.38f : combat ? 0.6f : GET_UP));
+            return;
+        }
+        if (stuck > 0) {
+            // Slammed into a wall and stuck there, the way it hit: held still, sliding slowly down it (its
+            // own weight dragging it), until it comes off (or the floor stops it).
+            stuck -= dt;
+            double slide = 0.3 * dt;
+            boolean floor = false;
+            for (int i = 0; i < N; i++) {
+                net.minecraft.util.math.BlockPos b = net.minecraft.util.math.BlockPos.ofFloored(x[i], y[i] - slide - RADIUS, z[i]);
+                if (!w.getBlockState(b).getCollisionShape(w, b).isEmpty()) floor = true;
+            }
+            for (int i = 0; i < N; i++) {
+                if (!floor) y[i] -= slide;
+                px[i] = x[i];
+                py[i] = y[i];
+                pz[i] = z[i];
+            }
+            if (stuck <= 0) stuck = 0;
             return;
         }
         // Fixed steps (Verlet keeps speed as distance per step, so the step can't change size).
@@ -430,6 +457,7 @@ public final class Ragdoll {
      * more into the upper body) and it's sent flying again; any getting up starts over.
      */
     public void impulse(Vec3d v) {
+        if (v.length() > 0.3) stuck = 0; // a real knock tears it off the wall it was stuck to
         double k = 20 / 240.0; // blocks a tick to distance a physics step
         for (int i = 0; i < N; i++) {
             double s = i == HEAD || i == NECK || i == RS || i == LS ? 1.15 : i == RF || i == LF ? 0.8 : 1;
