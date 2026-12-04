@@ -74,6 +74,8 @@ public final class Animator {
         Pose out = new Pose();
         long last = System.nanoTime();
         boolean wasGround = true, first = true;
+        /** The way the body faces a wall it's on, eased round from however it came at it (NaN: not on one). */
+        float wallFace = Float.NaN;
         double fallSpeed;
         float land, run, fast, crouch, air, gaitW;
         // Hanging: the body as a pendulum under the hands (radians, radians per second).
@@ -316,13 +318,22 @@ public final class Animator {
         }
         // Vaulting: the hand goes down on top of it and stays there as the body passes over, then lifts off.
         Vec3d[] vh = Parkour.vaultHands(p);
-        if (vh != null && vh[0] != null) {
-            float vk = Parkour.view(p).progress();
-            float plant = MathHelper.clamp(vk / 0.12f, 0, 1) * (1 - MathHelper.clamp((vk - 0.5f) / 0.15f, 0, 1));
+        if (vh != null && vh[0] != null && vh[1] != null) {
+            Parkour.View vv = Parkour.view(p);
+            float vk = vv.progress();
+            int kind = vv.side();
+            // A dive lands both hands a beat in; one hand goes down at once; stepping up, a quick touch.
+            float in = kind == Parkour.VAULT_KONG ? MathHelper.clamp((vk - 0.18f) / 0.12f, 0, 1) : MathHelper.clamp(vk / 0.12f, 0, 1);
+            float outK = kind == Parkour.VAULT_STEP ? MathHelper.clamp((vk - 0.32f) / 0.12f, 0, 1) : MathHelper.clamp((vk - (kind == Parkour.VAULT_KONG ? 0.55f : 0.5f)) / 0.15f, 0, 1);
+            float plant = in * (1 - outK);
             if (plant > 0.01f) {
                 Vec3d at = p.getLerpedPos(td);
                 float by = MathHelper.lerpAngleDegrees(td, p.prevBodyYaw, p.bodyYaw);
-                reach(out, Bone.RIGHT_ARM, Bone.RIGHT_FOREARM, new Vector3f(-5, 2, 0), toModel(vh[0], at, by), armFrame(out).invert(), plant);
+                Matrix4f vf = armFrame(out).invert();
+                if (kind != Parkour.VAULT_LEFT)
+                    reach(out, Bone.RIGHT_ARM, Bone.RIGHT_FOREARM, new Vector3f(-5, 2, 0), toModel(vh[0], at, by), vf, plant);
+                if (kind == Parkour.VAULT_LEFT || kind == Parkour.VAULT_KONG)
+                    reach(out, Bone.LEFT_ARM, Bone.LEFT_FOREARM, new Vector3f(5, 2, 0), toModel(vh[1], at, by), vf, plant);
             }
         }
         // A strike lands on top of the springs: the body drives it, the fist travels its path.
@@ -964,27 +975,56 @@ public final class Animator {
             float weight = 1;
             switch (pv.mode()) {
                 case VAULT -> {
-                    // In three beats: the hand goes down on it, the legs swing through over it, open to land.
-                    Pose swing = Presets.VAULT.copy();
-                    swing.set(Bone.RIGHT_LEG, Pose.PITCH, -72);
-                    swing.set(Bone.LEFT_LEG, Pose.PITCH, -58);
-                    swing.set(Bone.RIGHT_SHIN, Pose.PITCH, 28);
-                    swing.set(Bone.LEFT_SHIN, Pose.PITCH, 40);
-                    swing.set(Bone.ROOT, Pose.PITCH, -8);
-                    swing.set(Bone.CHEST, Pose.PITCH, 6);
-                    Pose open = new Pose();
-                    open.set(Bone.RIGHT_LEG, Pose.PITCH, -24);
-                    open.set(Bone.LEFT_LEG, Pose.PITCH, -12);
-                    open.set(Bone.RIGHT_SHIN, Pose.PITCH, 30);
-                    open.set(Bone.LEFT_SHIN, Pose.PITCH, 22);
-                    open.set(Bone.RIGHT_ARM, Pose.PITCH, -35);
-                    open.set(Bone.LEFT_ARM, Pose.PITCH, -20);
-                    open.set(Bone.CHEST, Pose.PITCH, 10);
-                    if (k < 0.3f) want = Pose.lerp(new Pose(), Presets.VAULT, ease(k / 0.3f));
-                    else if (k < 0.68f) want = Pose.lerp(Presets.VAULT, swing, ease((k - 0.3f) / 0.38f));
-                    else want = Pose.lerp(swing, open, ease(Math.min(1, (k - 0.68f) / 0.32f)));
+                    int vk = pv.side();
+                    if (vk == Parkour.VAULT_KONG) {
+                        // A dive over on both hands: arms out ahead, hands down on the top, knees tucked
+                        // through between them, then opened out to land running.
+                        Pose dive = new Pose();
+                        dive.set(Bone.ROOT, 18, 0, 0).set(Bone.CHEST, 22, 0, 0).set(Bone.HEAD, -18, 0, 0);
+                        dive.set(Bone.RIGHT_ARM, -150, 0, 8).set(Bone.LEFT_ARM, -150, 0, -8);
+                        dive.set(Bone.RIGHT_FOREARM, 8, 0, 0).set(Bone.LEFT_FOREARM, 8, 0, 0);
+                        dive.set(Bone.RIGHT_LEG, 24, 0, 4).set(Bone.LEFT_LEG, 30, 0, -4);
+                        dive.set(Bone.RIGHT_SHIN, 30, 0, 0).set(Bone.LEFT_SHIN, 40, 0, 0);
+                        Pose tuck = new Pose();
+                        tuck.set(Bone.ROOT, 24, 0, 0).set(Bone.CHEST, 30, 0, 0).set(Bone.HEAD, -12, 0, 0);
+                        tuck.set(Bone.RIGHT_ARM, -70, 0, 10).set(Bone.LEFT_ARM, -70, 0, -10);
+                        tuck.set(Bone.RIGHT_LEG, -110, 0, 6).set(Bone.LEFT_LEG, -104, 0, -6);
+                        tuck.set(Bone.RIGHT_SHIN, 120, 0, 0).set(Bone.LEFT_SHIN, 126, 0, 0);
+                        want = k < 0.28f ? Pose.lerp(new Pose(), dive, ease(k / 0.28f))
+                            : k < 0.6f ? Pose.lerp(dive, tuck, ease((k - 0.28f) / 0.32f))
+                            : Pose.lerp(tuck, vaultOpen(), ease(Math.min(1, (k - 0.6f) / 0.32f)));
+                    } else if (vk == Parkour.VAULT_STEP) {
+                        // Up onto it running: a hand down on the edge, the lead foot up onto the top and
+                        // driving off it, the other coming through into the next stride.
+                        Pose step = new Pose();
+                        step.set(Bone.CHEST, 24, 0, 0).set(Bone.HEAD, -8, 0, 0);
+                        step.set(Bone.RIGHT_ARM, -55, 0, 12).set(Bone.LEFT_ARM, 30, 0, -14);
+                        step.set(Bone.LEFT_LEG, -92, 0, -4).set(Bone.LEFT_SHIN, 104, 0, 0);
+                        step.set(Bone.RIGHT_LEG, 22, 0, 4).set(Bone.RIGHT_SHIN, 46, 0, 0);
+                        Pose drive = new Pose();
+                        drive.set(Bone.CHEST, 14, 0, 0);
+                        drive.set(Bone.RIGHT_ARM, -40, 0, 8).set(Bone.LEFT_ARM, 25, 0, -8);
+                        drive.set(Bone.LEFT_LEG, 18, 0, -3).set(Bone.LEFT_SHIN, 16, 0, 0);
+                        drive.set(Bone.RIGHT_LEG, -70, 0, 3).set(Bone.RIGHT_SHIN, 80, 0, 0);
+                        want = k < 0.35f ? Pose.lerp(new Pose(), step, ease(k / 0.35f))
+                            : Pose.lerp(step, drive, ease(Math.min(1, (k - 0.35f) / 0.45f)));
+                    } else {
+                        // Over on one hand: the hand goes down on it, the legs swing through over it to
+                        // the side, open to land. (Right or left hand, turn about.)
+                        Pose swing = Presets.VAULT.copy();
+                        swing.set(Bone.RIGHT_LEG, Pose.PITCH, -72);
+                        swing.set(Bone.LEFT_LEG, Pose.PITCH, -58);
+                        swing.set(Bone.RIGHT_SHIN, Pose.PITCH, 28);
+                        swing.set(Bone.LEFT_SHIN, Pose.PITCH, 40);
+                        swing.set(Bone.ROOT, Pose.PITCH, -8);
+                        swing.set(Bone.CHEST, Pose.PITCH, 6);
+                        if (k < 0.3f) want = Pose.lerp(new Pose(), Presets.VAULT, ease(k / 0.3f));
+                        else if (k < 0.68f) want = Pose.lerp(Presets.VAULT, swing, ease((k - 0.3f) / 0.38f));
+                        else want = Pose.lerp(swing, vaultOpen(), ease(Math.min(1, (k - 0.68f) / 0.32f)));
+                        if (vk == Parkour.VAULT_LEFT) want = mirror(want);
+                    }
                     weight = k > 0.88f ? MathHelper.clamp((1.05f - k) / 0.17f, 0, 1) : 1;
-                    want.offset[1] += 2.2f * MathHelper.sin(MathHelper.PI * Math.min(1, k / 0.9f)); // carried a little lower over it
+                    want.offset[1] += (vk == Parkour.VAULT_STEP ? 1.0f : 2.2f) * MathHelper.sin(MathHelper.PI * Math.min(1, k / 0.9f)); // carried a little lower over it
                 }
                 case HANG, CORNER -> want = Presets.HANG;
                 case RUNUP -> want = Presets.runUp(pv.phase());
@@ -1017,9 +1057,7 @@ public final class Animator {
                     } else if (k < 0.8f) want = Pose.lerp(Presets.SPLAT, Presets.KNEEL, ease((k - 0.55f) / 0.25f));
                     else want = Pose.lerp(Presets.KNEEL, new Pose(), ease((k - 0.8f) / 0.2f));
                 }
-                case PULL -> want = k < 0.45f ? Pose.lerp(Presets.HANG, Presets.PULL, k / 0.45f)
-                    : k < 0.8f ? Pose.lerp(Presets.PULL, Presets.KNEE, (k - 0.45f) / 0.35f)
-                    : Pose.lerp(Presets.KNEE, stand, (k - 0.8f) / 0.2f);
+                case PULL -> want = pullUp(pv.side(), k, stand);
                 default -> want = k < 0.5f ? Pose.lerp(Presets.PULL, Presets.KNEE, k / 0.5f) : Pose.lerp(Presets.KNEE, stand, (k - 0.5f) / 0.5f);
             }
             Pose mixed = Pose.lerp(o, want, MathHelper.clamp(weight, 0, 1));
@@ -1027,6 +1065,88 @@ public final class Animator {
             return mixed;
         }
         return o;
+    }
+
+    /** Landing out of a vault: legs opening to take it, arms out. */
+    private static Pose vaultOpen() {
+        Pose open = new Pose();
+        open.set(Bone.RIGHT_LEG, Pose.PITCH, -24);
+        open.set(Bone.LEFT_LEG, Pose.PITCH, -12);
+        open.set(Bone.RIGHT_SHIN, Pose.PITCH, 30);
+        open.set(Bone.LEFT_SHIN, Pose.PITCH, 22);
+        open.set(Bone.RIGHT_ARM, Pose.PITCH, -35);
+        open.set(Bone.LEFT_ARM, Pose.PITCH, -20);
+        open.set(Bone.CHEST, Pose.PITCH, 10);
+        return open;
+    }
+
+    /** The same shape the other way round (left for right). */
+    static Pose mirror(Pose p) {
+        Pose m = new Pose();
+        for (Bone b : Bone.values()) {
+            Bone o = switch (b) {
+                case RIGHT_ARM -> Bone.LEFT_ARM;
+                case LEFT_ARM -> Bone.RIGHT_ARM;
+                case RIGHT_FOREARM -> Bone.LEFT_FOREARM;
+                case LEFT_FOREARM -> Bone.RIGHT_FOREARM;
+                case RIGHT_LEG -> Bone.LEFT_LEG;
+                case LEFT_LEG -> Bone.RIGHT_LEG;
+                case RIGHT_SHIN -> Bone.LEFT_SHIN;
+                case LEFT_SHIN -> Bone.RIGHT_SHIN;
+                default -> b;
+            };
+            m.set(o, p.get(b, Pose.PITCH), -p.get(b, Pose.YAW), -p.get(b, Pose.ROLL));
+        }
+        m.offset[0] = -p.offset[0];
+        m.offset[1] = p.offset[1];
+        m.offset[2] = p.offset[2];
+        m.gait = p.gait;
+        return m;
+    }
+
+    /**
+     * Up onto a ledge from hanging, the way the catch left you:
+     *  - 0: the pull. Chest to the lip, a knee up onto it, stood up.
+     *  - 1 / -1 (caught on one hand, still swinging that way): the swing carried on up, the leg on that
+     *    side swung up and hooked over the top, the body rolled up over it after the heel.
+     *  - 2 (straight up off a fresh catch): a pop. The legs kick and tuck, the hips come up over the
+     *    hands in one go and it lands crouched on top.
+     */
+    private static Pose pullUp(int how, float k, Pose stand) {
+        if (how == 1 || how == -1) {
+            // Built for the right side; the left is its mirror.
+            Pose swing = new Pose();
+            swing.set(Bone.ROOT, 0, 0, -16).set(Bone.CHEST, 14, 0, 0);
+            swing.set(Bone.RIGHT_LEG, -55, 0, 50).set(Bone.RIGHT_SHIN, 40, 0, 0);
+            swing.set(Bone.LEFT_LEG, -18, 0, 22).set(Bone.LEFT_SHIN, 24, 0, 0);
+            Pose hook = new Pose();
+            hook.set(Bone.ROOT, 14, 0, -26).set(Bone.CHEST, 34, 0, 0).set(Bone.HEAD, 12, 0, 0);
+            hook.set(Bone.RIGHT_LEG, -118, 0, 44).set(Bone.RIGHT_SHIN, 122, 0, 0);
+            hook.set(Bone.LEFT_LEG, 12, 0, 6).set(Bone.LEFT_SHIN, 18, 0, 0);
+            Pose knee = Presets.KNEE.copy();
+            Pose w = k < 0.3f ? Pose.lerp(Presets.HANG, swing, ease(k / 0.3f))
+                : k < 0.58f ? Pose.lerp(swing, hook, ease((k - 0.3f) / 0.28f))
+                : k < 0.82f ? Pose.lerp(hook, knee, ease((k - 0.58f) / 0.24f))
+                : Pose.lerp(knee, stand, ease((k - 0.82f) / 0.18f));
+            return how < 0 ? mirror(w) : w;
+        }
+        if (how == 2) {
+            Pose kick = new Pose();
+            kick.set(Bone.CHEST, 18, 0, 0).set(Bone.HEAD, -6, 0, 0);
+            kick.set(Bone.RIGHT_LEG, 20, 0, 3).set(Bone.LEFT_LEG, 26, 0, -3);
+            kick.set(Bone.RIGHT_SHIN, 70, 0, 0).set(Bone.LEFT_SHIN, 64, 0, 0);
+            Pose over = new Pose();
+            over.set(Bone.ROOT, 10, 0, 0).set(Bone.CHEST, 50, 0, 0).set(Bone.HEAD, 10, 0, 0);
+            over.set(Bone.RIGHT_LEG, -104, 0, 8).set(Bone.LEFT_LEG, -98, 0, -8);
+            over.set(Bone.RIGHT_SHIN, 124, 0, 0).set(Bone.LEFT_SHIN, 120, 0, 0);
+            over.set(Bone.RIGHT_ARM, -20, 0, 18).set(Bone.LEFT_ARM, -20, 0, -18);
+            return k < 0.25f ? Pose.lerp(Presets.HANG, kick, ease(k / 0.25f))
+                : k < 0.62f ? Pose.lerp(kick, over, ease((k - 0.25f) / 0.37f))
+                : Pose.lerp(over, stand, ease((k - 0.62f) / 0.38f));
+        }
+        return k < 0.45f ? Pose.lerp(Presets.HANG, Presets.PULL, k / 0.45f)
+            : k < 0.8f ? Pose.lerp(Presets.PULL, Presets.KNEE, (k - 0.45f) / 0.35f)
+            : Pose.lerp(Presets.KNEE, stand, (k - 0.8f) / 0.2f);
     }
 
     // ---- Hanging: a real dangle, hands planted ----
@@ -1047,9 +1167,12 @@ public final class Animator {
         boolean hanging = mode == Parkour.Mode.HANG || mode == Parkour.Mode.CORNER;
         float body = MathHelper.lerpAngleDegrees(td, p.prevBodyYaw, p.bodyYaw);
         if (Parkour.onWall(p)) {
-            // Face the wall, not the camera (turning smoothly round corners).
-            out.set(Bone.ROOT, Pose.YAW, s.shown.get(Bone.ROOT, Pose.YAW) + MathHelper.wrapDegrees(Parkour.hangYaw(p) - body));
-        }
+            // Face the wall, not the camera: turned round to it from however the body came at it (caught
+            // from the side, the body comes round as it swings in), and smoothly round corners.
+            if (Float.isNaN(s.wallFace)) s.wallFace = body + s.shown.get(Bone.ROOT, Pose.YAW);
+            s.wallFace += MathHelper.wrapDegrees(Parkour.hangYaw(p) - s.wallFace) * Math.min(1, dt * 8);
+            out.set(Bone.ROOT, Pose.YAW, s.shown.get(Bone.ROOT, Pose.YAW) + MathHelper.wrapDegrees(s.wallFace - body));
+        } else s.wallFace = Float.NaN;
         if (hanging) {
             double yaw = Math.toRadians(Parkour.hangYaw(p));
             double rx = -Math.cos(yaw), rz = -Math.sin(yaw); // the wall's right, as you face it

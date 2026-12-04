@@ -166,7 +166,8 @@ public final class Parkour {
     /** Reaching for an edge ahead in the air (yours: 0..1, eased). */
     static float reaching(PlayerEntity p, float dt) {
         if (p != MinecraftClient.getInstance().player) return 0;
-        reachShown += ((mode == Mode.NONE ? reachWant : 0) - reachShown) * Math.min(1, dt * 9);
+        float want = mode == Mode.NONE ? reachWant : 0;
+        reachShown += (want - reachShown) * Math.min(1, dt * (want > reachShown ? 14 : 6));
         return reachShown;
     }
     private static int pressAge = 99, intentAge;
@@ -557,22 +558,16 @@ public final class Parkour {
                     }
                     Fight.launched(edge ? 2.2f : 1.2f);
                 }
+                // Running into something waist high: straight over it (or up onto it if it's deep), no
+                // jump needed, however close it is.
+                if (ground && fwd > 0.1 && Move.mode == Move.Mode.RUN && Math.max(lastVel.horizontalLength(), p.getVelocity().horizontalLength()) > 0.12 && wall(p, at, 0.1, 0.9)) {
+                    Double low = ledge(p, at, at.y, 0.45, 1.3);
+                    if (low != null && vault(p, at, at.y, low)) break;
+                }
                 if (justJumped && fwd > 0.1) {
                     double feet = groundY;
                     Double low = ledge(p, at, feet, 0.5, 1.6);
-                    if (low != null && Move.mode != Move.Mode.WALK) {
-                        double h = low - feet;
-                        boolean thin = empty(p, column(ahead(at, 1.9).x, feet, ahead(at, 1.9).z, 1.8))
-                            && empty(p, column(ahead(at, 1.05).x, low + 0.05, ahead(at, 1.05).z, 1.8));
-                        if (thin) {
-                            double speed = Math.max(0.4, p.getVelocity().horizontalLength() * 1.05);
-                            vaultSpeed = speed;
-                            vaultHands = handPoints(p.getWorld(), at, dir, low);
-                            p.setVelocity(dir.getOffsetX() * speed, 0.36 + Math.max(0, h - 1.0) * 0.32, dir.getOffsetZ() * speed);
-                            set(Mode.VAULT);
-                            break;
-                        }
-                    }
+                    if (low != null && Move.mode != Move.Mode.WALK && vault(p, at, feet, low)) break;
                     // Full run into a wall with nothing low to get onto: run up it.
                     if (low == null && Move.mode == Move.Mode.RUN && wall(p, at, 0.2, 1.8) && (Move.stamina > RUNUP_COST || p.isCreative())) {
                         if (!p.isCreative()) Move.stamina -= RUNUP_COST;
@@ -585,12 +580,23 @@ public final class Parkour {
                 // A jump made running at something (even early, well short of it): the body adapts to what
                 // it meets. Reaching for an edge in reach ahead on the way; on meeting it, onto a low top,
                 // hands on an edge within reach, or up a tall wall if there's still lift in the jump.
-                if (justJumped && fwd > 0.1 && Move.mode != Move.Mode.WALK) {
+                if ((justJumped || tookOff) && fwd > 0.1 && Move.mode != Move.Mode.WALK) {
                     approachT = 30;
                     approachDir = dir;
                 }
                 if (ground || Fight.clinging() || Fight.noLedge()) approachT = 0;
                 reachWant = 0;
+                // Running at a wall with a lip up there to jump for: the arms are already coming up for it
+                // in the last strides, so the reach carries on through the take-off rather than starting
+                // after it.
+                if (ground && fwd > 0.1 && Move.mode == Move.Mode.RUN && !Fight.clinging()) {
+                    Vec3d dv = new Vec3d(dir.getOffsetX(), 0, dir.getOffsetZ());
+                    for (double d = 0.4; d <= 2.0; d += 0.4)
+                        if (lip(p, at.add(dv.multiply(d)), at.y, 1.4, 3.0) != null) {
+                            reachWant = (float) (0.45 - d * 0.12);
+                            break;
+                        }
+                }
                 if (approachT > 0 && !ground) {
                     approachT--;
                     Direction keepDir = dir;
@@ -639,7 +645,7 @@ public final class Parkour {
                 // On a wall in a cling (a double jump): no climbing out of it; the jump is the wall jump.
                 if (Fight.clinging() || Fight.noLedge()) { }
                 else if (!ground && intent != Intent.NONE && wall(p, at, 0.3, 1.7)) reach(p, at, climbAsk);
-                else if (!ground && mode == Mode.NONE) reflex(p, sneak, false);
+                else if (!ground && mode == Mode.NONE) reflex(p, sneak, false, jump && pressAge >= 3);
             }
             case VAULT -> {
                 ticks++;
@@ -656,10 +662,14 @@ public final class Parkour {
                 if (sneak) drop(p, 0.08);
                 else if (jumpEdge && away) {
                     if (!backJump(p, at)) kickOff(p);
-                } else if ((toward(p) && ticks > 4 && cyc == 0) || (climbAsk && !jumpEdge && ticks > 2)) {
+                } else if ((toward(p) && ticks > 4 && (cyc == 0 || cyc == 3)) || (climbAsk && !jumpEdge && ticks > 2)) {
                     // W (or holding space after the catch): up and over; no room on top: the lip above.
+                    // How you go up comes from how you caught it: still swinging on one hand, the legs swing
+                    // up and hook it; straight off a fresh catch, a pop up over it; otherwise the pull.
                     intent = Intent.NONE;
-                    if (!startPath(p, Mode.PULL, ledgeY)) {
+                    int how = catchSide != 0 && ticks < 30 ? catchSide : ticks < 12 ? 2 : 0;
+                    if (startPath(p, Mode.PULL, ledgeY)) side = how;
+                    else {
                         Double up = lip(p, at, ledgeY, 0.5, 3.1);
                         if (up != null) hop(p, at, up);
                     }
@@ -853,6 +863,55 @@ public final class Parkour {
         }
     }
 
+    /** Vaults: over it with one hand down (right or left), a dive over on both hands, or up onto a deep top. */
+    static final int VAULT_RIGHT = 0, VAULT_LEFT = 1, VAULT_KONG = 2, VAULT_STEP = 3;
+    private static boolean vaultAlt;
+
+    /** Over (or onto) the top at low in front: false if there's no room up there for a body. */
+    private static boolean vault(ClientPlayerEntity p, Vec3d at, double feet, double low) {
+        double h = low - feet;
+        Vec3d over = ahead(at, 1.05);
+        if (!empty(p, column(over.x, low + 0.05, over.z, 1.8))) return false;
+        boolean thin = empty(p, column(ahead(at, 1.9).x, feet, ahead(at, 1.9).z, 1.8));
+        double speed = Math.max(0.4, Math.max(lastVel.horizontalLength(), p.getVelocity().horizontalLength()) * 1.05);
+        int kind;
+        if (!thin) kind = VAULT_STEP;
+        else if (speed > 0.52 && h > 0.8) kind = VAULT_KONG;
+        else kind = (vaultAlt = !vaultAlt) ? VAULT_RIGHT : VAULT_LEFT;
+        vaultSpeed = kind == VAULT_STEP ? Math.max(0.34, speed * 0.92) : speed;
+        vaultHands = handPoints(p.getWorld(), at, dir, low);
+        double vy = (kind == VAULT_STEP ? 0.44 : 0.4) + Math.max(0, h - 1.0) * 0.32;
+        p.setVelocity(dir.getOffsetX() * vaultSpeed, vy, dir.getOffsetZ() * vaultSpeed);
+        p.setOnGround(false);
+        set(Mode.VAULT);
+        side = kind;
+        Fight.launched(1.2f);
+        return true;
+    }
+
+    /** The side a lip was caught from (1 right, -1 left: the body swinging on that way; 0 square on). */
+    private static int catchSide;
+
+    /**
+     * Caught moving along the wall: one hand has it, the body swinging on past under it, and the other
+     * hand comes up onto the lip a beat later.
+     */
+    private static void oneHand(ClientPlayerEntity p, Vec3d vel) {
+        Vec3d r = new Vec3d(-dir.getOffsetZ(), 0, dir.getOffsetX());
+        double along = vel.dotProduct(r);
+        if (Math.abs(along) < 0.08) return;
+        int s = along > 0 ? 1 : -1;
+        side = s;
+        catchSide = s;
+        plant = handPoints(p.getWorld(), p.getPos(), dir, ledgeY);
+        lead = s > 0 ? 0 : 1;
+        handFrom = plant[1 - lead].add(0, -0.6, 0).subtract(r.multiply(0.25 * s));
+        handTo = plant[1 - lead];
+        cyc = 3;
+        cycK = 0;
+        cycRate = 1 / 8f;
+    }
+
     /** Catch the lip whose top is at l: hands on it, body hanging below. */
     private static boolean grab(ClientPlayerEntity p, Vec3d at, double l) {
         Vec3d hold = snap(at, l - 0.03);
@@ -863,6 +922,7 @@ public final class Parkour {
         p.setVelocity(Vec3d.ZERO);
         p.fallDistance = 0;
         set(Mode.HANG);
+        catchSide = 0;
         return true;
     }
 
@@ -1045,14 +1105,25 @@ public final class Parkour {
      * it; holding crouch means letting yourself drop.
      */
     private static boolean reflex(ClientPlayerEntity p, boolean sneak, boolean limp) {
+        return reflex(p, sneak, limp, false);
+    }
+
+    private static boolean reflex(ClientPlayerEntity p, boolean sneak, boolean limp, boolean reaching) {
         double vy = p.getVelocity().y;
         double fallen = peakY - p.getY();
-        if (sneak || (!limp && fallen < 2.5) || vy > -0.35 || vy < -1.1 || cooldown > 0) return false;
+        boolean fall = !sneak && (limp || fallen >= 2.5) && vy <= -0.35 && vy >= -1.1 && cooldown == 0;
+        // Jump held through the air, at the top of it or coming down: the hands go for a lip at your side
+        // too, the one you're looking towards.
+        boolean reach = !limp && reaching && !sneak && cooldown == 0 && vy < 0.12 && vy >= -1.1;
+        if (!fall && !reach) return false;
         Direction keep = dir;
         Direction face = p.getHorizontalFacing();
         Vec3d at = p.getPos();
+        Vec3d vel = p.getVelocity();
+        Vec3d look = Vec3d.fromPolar(0, p.getYaw());
         for (Direction d : new Direction[] {face, face.rotateYClockwise(), face.rotateYCounterclockwise(), face.getOpposite()}) {
             dir = d;
+            if (!fall && (d == face.getOpposite() || look.dotProduct(new Vec3d(d.getOffsetX(), 0, d.getOffsetZ())) < 0.25)) continue;
             if (!wall(p, at, 0.3, 1.7)) continue;
             Double l = lip(p, at, at.y, 1.3, 2.3);
             if (l == null || (!limp && l > peakY + 0.5)) continue; // not one you've just come off
@@ -1068,7 +1139,10 @@ public final class Parkour {
                 limpHang = hang;
                 return true;
             }
-            if (grab(p, at, l)) return true;
+            if (grab(p, at, l)) {
+                oneHand(p, vel);
+                return true;
+            }
         }
         dir = keep;
         return false;
@@ -1347,6 +1421,7 @@ public final class Parkour {
         plant = null;
         ticks = 0;
         side = 0;
+        catchSide = 0;
         started = System.nanoTime();
     }
 
