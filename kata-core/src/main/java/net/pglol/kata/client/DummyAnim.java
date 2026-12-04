@@ -33,6 +33,13 @@ public final class DummyAnim {
         Pose prev;
         int knocks;
         Pose shown = new Pose();
+        // Flying: where its body was, how fast it was going (blocks a second), and that the wall it met was told.
+        Vec3d lastPel, pelV = Vec3d.ZERO;
+        long ragSince;
+        int splatSent = -1;
+        // Stuck to a wall: since when, and how far it's slumped down it.
+        long splatSince;
+        float sit;
     }
 
     private static final Map<Integer, State> STATES = new HashMap<>();
@@ -84,6 +91,17 @@ public final class DummyAnim {
         if (s.shown != null && !s.ragdoll && s.prev != null && Fight.frozen(d)) return s.shown; // the hit-stop
         float by = MathHelper.lerpAngleDegrees(td, d.prevBodyYaw, d.bodyYaw);
 
+        // Stuck against a wall it was knocked into: off the limp body, onto the wall.
+        if (d.splatted() > 0) {
+            if (s.ragdoll) {
+                Ragdoll.stop(d);
+                s.ragdoll = false;
+            }
+            if (s.splatSince == 0) {
+                s.splatSince = now;
+                s.sit = 0;
+            }
+        } else s.splatSince = 0;
         // Knocked down: limp, then up again.
         boolean fresh = d.down() > 0 && (!s.wasDown || d.knocks() != s.knocks);
         s.wasDown = d.down() > 0;
@@ -92,6 +110,8 @@ public final class DummyAnim {
             Ragdoll.nextCombat = true;
             Ragdoll.start(d, s.shown, by, d.knockVelocity().multiply(20)); // the knock's own speed (the velocity can arrive a tick late)
             s.knocks = d.knocks();
+            s.ragSince = now;
+            s.lastPel = null;
             s.reported = false;
         }
         if (s.ragdoll) {
@@ -100,6 +120,26 @@ public final class DummyAnim {
             s.knocks = d.knocks();
             if (r != null && !r.finished()) {
                 r.step(d.getWorld(), dt);
+                // Flung into a wall (in the first couple of seconds of the flight): stopped dead against it,
+                // a wall right there the way it was going. The server's told; it sticks it there.
+                Vec3d pel = r.pelvis();
+                if (s.lastPel != null && dt > 0) {
+                    Vec3d v = pel.subtract(s.lastPel).multiply(1 / dt);
+                    double was = Math.hypot(s.pelV.x, s.pelV.z), is = Math.hypot(v.x, v.z);
+                    if (s.splatSent != d.knocks() && now - s.ragSince < 2_000_000_000L && was > 2.8 && is < was * 0.5) {
+                        Vec3d way = new Vec3d(s.pelV.x, 0, s.pelV.z).normalize();
+                        Vec3d probe = pel.add(way.multiply(0.45));
+                        if (!d.getWorld().isSpaceEmpty(new net.minecraft.util.math.Box(probe.x - 0.1, pel.y - 0.1, probe.z - 0.1, probe.x + 0.1, pel.y + 0.5, probe.z + 0.1))) {
+                            s.splatSent = d.knocks();
+                            int dir = net.minecraft.util.math.Direction.getFacing(way.x, 0, way.z).getHorizontal();
+                            int speed = MathHelper.clamp((int) Math.round(was / 20 * 20), 0, 255);
+                            if (net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.canSend(net.pglol.kata.KataNet.Fight.ID))
+                                net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.send(new net.pglol.kata.KataNet.Fight(net.pglol.kata.KataNet.DUMMY_SPLAT, d.getId(), dir | speed << 2));
+                        }
+                    }
+                    s.pelV = v;
+                }
+                s.lastPel = pel;
                 Pose limp = r.pose(d, d.getLerpedPos(td), by, td);
                 // Tell the server where the body is: as it flies (so the dummy really is there, to be hit
                 // again where it lies), and once more when it comes to rest (then it gets up there).
@@ -175,6 +215,11 @@ public final class DummyAnim {
 
     private static Pose target(Dummy d, float td) {
         MinecraftClient mc = MinecraftClient.getInstance();
+        State st = STATES.get(d.getId());
+        if (d.splatted() > 0 && st != null && st.splatSince != 0) {
+            st.sit += ((d.isOnGround() ? 1 : 0) - st.sit) * 0.05f;
+            return Animator.splatShape((System.nanoTime() - st.splatSince) / 1e9f, st.sit * st.sit * (3 - 2 * st.sit));
+        }
         // Hands up whenever it's in a fight (anyone it's after, seen from any distance), or squaring up to
         // you close by; otherwise at ease.
         boolean near = d.inFight() || mc.player != null && mc.player.squaredDistanceTo(d) < 6 * 6;

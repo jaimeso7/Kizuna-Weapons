@@ -1043,27 +1043,7 @@ public final class Animator {
                     // Slammed flat against it, back to it: arched into it, arms thrown out against it, the
                     // head lolling; then the body slumps down it until it's sat at its foot, dazed.
                     s.splatSit += ((p.isOnGround() ? 1 : 0) - s.splatSit) * Math.min(1, dt * 3);
-                    float slam = 1 - MathHelper.clamp(pv.secs() / 0.25f, 0, 1);
-                    float sit = smooth(s.splatSit);
-                    Pose pin = new Pose();
-                    pin.set(Bone.CHEST, -8 - 10 * slam, 0, 0).set(Bone.HEAD, 24 - 18 * slam, 8, 6);
-                    pin.set(Bone.RIGHT_ARM, 14, 0, 58 + 14 * slam).set(Bone.LEFT_ARM, 10, 0, -62 - 14 * slam);
-                    pin.set(Bone.RIGHT_FOREARM, 24, 0, 0).set(Bone.LEFT_FOREARM, 30, 0, 0);
-                    pin.set(Bone.RIGHT_LEG, 6, 0, 6).set(Bone.LEFT_LEG, -4, 0, -8);
-                    pin.set(Bone.RIGHT_SHIN, 14, 0, 0).set(Bone.LEFT_SHIN, 22, 0, 0);
-                    Pose slump = new Pose();
-                    slump.set(Bone.CHEST, 18, 0, 0).set(Bone.HEAD, 34, 12, 8);
-                    slump.set(Bone.RIGHT_ARM, -8, 0, 26).set(Bone.LEFT_ARM, -12, 0, -22);
-                    slump.set(Bone.RIGHT_FOREARM, 28, 0, 0).set(Bone.LEFT_FOREARM, 34, 0, 0);
-                    slump.set(Bone.RIGHT_LEG, -82, 6, 14).set(Bone.LEFT_LEG, -74, -6, -12);
-                    slump.set(Bone.RIGHT_SHIN, 64, 0, 0).set(Bone.LEFT_SHIN, 82, 0, 0);
-                    slump.offset[1] = 8.5f;
-                    want = Pose.lerp(pin, slump, sit);
-                    want.offset[2] += 1.6f; // pressed back into it
-                    // A dazed sway (it's the head that's gone).
-                    float st = pv.secs();
-                    want.set(Bone.HEAD, Pose.ROLL, want.get(Bone.HEAD, Pose.ROLL) + 6 * MathHelper.sin(st * 3.1f));
-                    want.set(Bone.CHEST, Pose.ROLL, 3 * MathHelper.sin(st * 2.3f + 1));
+                    want = splatShape(pv.secs(), smooth(s.splatSit));
                 }
                 case HANG, CORNER -> want = Presets.HANG;
                 case RUNUP -> want = Presets.runUp(pv.phase());
@@ -1104,6 +1084,33 @@ public final class Animator {
             return mixed;
         }
         return o;
+    }
+
+    /**
+     * Slammed flat against a wall, back to it: arched into it, arms thrown out against it, the head
+     * lolling; slumped (sit 0..1) down it until it's sat at its foot, dazed. (Players and dummies alike.)
+     */
+    static Pose splatShape(float secs, float sit) {
+        float slam = 1 - MathHelper.clamp(secs / 0.25f, 0, 1);
+        Pose pin = new Pose();
+        pin.set(Bone.CHEST, -8 - 10 * slam, 0, 0).set(Bone.HEAD, 24 - 18 * slam, 8, 6);
+        pin.set(Bone.RIGHT_ARM, 14, 0, 58 + 14 * slam).set(Bone.LEFT_ARM, 10, 0, -62 - 14 * slam);
+        pin.set(Bone.RIGHT_FOREARM, 24, 0, 0).set(Bone.LEFT_FOREARM, 30, 0, 0);
+        pin.set(Bone.RIGHT_LEG, 6, 0, 6).set(Bone.LEFT_LEG, -4, 0, -8);
+        pin.set(Bone.RIGHT_SHIN, 14, 0, 0).set(Bone.LEFT_SHIN, 22, 0, 0);
+        Pose slump = new Pose();
+        slump.set(Bone.CHEST, 18, 0, 0).set(Bone.HEAD, 34, 12, 8);
+        slump.set(Bone.RIGHT_ARM, -8, 0, 26).set(Bone.LEFT_ARM, -12, 0, -22);
+        slump.set(Bone.RIGHT_FOREARM, 28, 0, 0).set(Bone.LEFT_FOREARM, 34, 0, 0);
+        slump.set(Bone.RIGHT_LEG, -82, 6, 14).set(Bone.LEFT_LEG, -74, -6, -12);
+        slump.set(Bone.RIGHT_SHIN, 64, 0, 0).set(Bone.LEFT_SHIN, 82, 0, 0);
+        slump.offset[1] = 8.5f;
+        Pose want = Pose.lerp(pin, slump, sit);
+        want.offset[2] += 1.6f; // pressed back into it
+        // A dazed sway (it's the head that's gone).
+        want.set(Bone.HEAD, Pose.ROLL, want.get(Bone.HEAD, Pose.ROLL) + 6 * MathHelper.sin(secs * 3.1f));
+        want.set(Bone.CHEST, Pose.ROLL, 3 * MathHelper.sin(secs * 2.3f + 1));
+        return want;
     }
 
     /** Landing out of a vault: legs opening to take it, arms out. */

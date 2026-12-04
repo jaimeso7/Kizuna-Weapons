@@ -37,6 +37,9 @@ public class Dummy extends PathAwareEntity {
     private static final TrackedData<Integer> MOVE_AT = DataTracker.registerData(Dummy.class, TrackedDataHandlerRegistry.INTEGER);
     /** Knocked down (ticks left), staggered (ticks left), and the last block/parry (age, kind). */
     private static final TrackedData<Integer> DOWN = DataTracker.registerData(Dummy.class, TrackedDataHandlerRegistry.INTEGER);
+    /** Stuck stunned against a wall it was knocked into (ticks left), and which way the wall is. */
+    private static final TrackedData<Integer> SPLAT = DataTracker.registerData(Dummy.class, TrackedDataHandlerRegistry.INTEGER);
+    private static final TrackedData<Integer> SPLAT_DIR = DataTracker.registerData(Dummy.class, TrackedDataHandlerRegistry.INTEGER);
     private static final TrackedData<Integer> STAGGER = DataTracker.registerData(Dummy.class, TrackedDataHandlerRegistry.INTEGER);
     private static final TrackedData<Integer> REACT_AT = DataTracker.registerData(Dummy.class, TrackedDataHandlerRegistry.INTEGER);
     private static final TrackedData<Integer> REACT = DataTracker.registerData(Dummy.class, TrackedDataHandlerRegistry.INTEGER);
@@ -95,6 +98,8 @@ public class Dummy extends PathAwareEntity {
         b.add(MOVE, -1);
         b.add(MOVE_AT, 0);
         b.add(DOWN, 0);
+        b.add(SPLAT, 0);
+        b.add(SPLAT_DIR, 0);
         b.add(STAGGER, 0);
         b.add(REACT_AT, -999);
         b.add(REACT, 0);
@@ -148,6 +153,37 @@ public class Dummy extends PathAwareEntity {
 
     public int down() {
         return dataTracker.get(DOWN);
+    }
+
+    public int splatted() {
+        return dataTracker.get(SPLAT);
+    }
+
+    public net.minecraft.util.math.Direction splatWall() {
+        return net.minecraft.util.math.Direction.fromHorizontal(dataTracker.get(SPLAT_DIR));
+    }
+
+    private int knockedAt = -999, splatAt;
+
+    /**
+     * Its body (flying from a knock or a throw) has met a wall: stuck against it, stunned, back to it. It
+     * can be hit there (lights keep it there a beat longer; a knockdown sends it flying again) or grabbed off.
+     */
+    void splat(net.minecraft.util.math.Direction wall, double speed) {
+        if (down() <= 0 || splatted() > 0 || age - knockedAt > 60) return;
+        dataTracker.set(DOWN, 0);
+        dataTracker.set(SPLAT, 30);
+        dataTracker.set(SPLAT_DIR, wall.getHorizontal());
+        splatAt = age;
+        float face = wall.asRotation() + 180;
+        setYaw(face);
+        setBodyYaw(face);
+        setHeadYaw(face);
+        setVelocity(Vec3d.ZERO);
+        velocityModified = true;
+        getNavigation().stop();
+        Walls.slam(this, Math.max(0.3, speed));
+        if (speed > 0.25) damage(getDamageSources().flyIntoWall(), (float) Math.min(6, speed * 6));
     }
 
     public int staggered() {
@@ -365,6 +401,8 @@ public class Dummy extends PathAwareEntity {
     }
 
     void knockdown(Vec3d v) {
+        knockedAt = age;
+        dataTracker.set(SPLAT, 0); // off the wall it was stuck to, flying again
         setVelocity(v);
         velocityModified = true;
         dataTracker.set(KNOCK_V, Fighting.packVelocity(v));
@@ -404,7 +442,20 @@ public class Dummy extends PathAwareEntity {
         // Never up again while still in the air: the body has to come down first.
         if (down() > 0 && down() < 24 && !grounded() && !isTouchingWater()) dataTracker.set(DOWN, 24);
         if (staggered() > 0) dataTracker.set(STAGGER, staggered() - 1);
-        boolean busy = down() > 0 || staggered() > 0 || Fighting.juggled(this);
+        if (splatted() > 0) {
+            // Stuck to the wall: sliding slowly down it; a blow keeps it there a beat longer.
+            int left = splatted() - 1;
+            if (hurtTime == maxHurtTime && hurtTime > 0 && age - splatAt < 60) left = Math.max(left, 12);
+            if (Grapple.busy(this)) left = 0; // grabbed off it
+            dataTracker.set(SPLAT, left);
+            var wall = splatWall();
+            if (left > 0) {
+                setVelocity(wall.getOffsetX() * 0.02, isOnGround() ? 0 : -0.035, wall.getOffsetZ() * 0.02);
+                fallDistance = 0;
+            } else setVelocity(-wall.getOffsetX() * 0.12, 0.05, -wall.getOffsetZ() * 0.12); // pushes off it onto its feet
+            velocityModified = true;
+        }
+        boolean busy = down() > 0 || splatted() > 0 || staggered() > 0 || Fighting.juggled(this);
         if (Fighting.juggled(this) && guarding()) setGuard(false); // helpless in the air
 
         // The guard: up when it decided to raise it, down again a moment after nothing more comes.

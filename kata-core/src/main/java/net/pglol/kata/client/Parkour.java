@@ -727,7 +727,7 @@ public final class Parkour {
             case SPLAT -> {
                 ticks++;
                 // Grabbed off it: the hold takes the body.
-                if (Grip.involved()) {
+                if (ticks > 4 && Grip.involved()) {
                     set(Mode.NONE);
                     break;
                 }
@@ -752,7 +752,7 @@ public final class Parkour {
                         if (lastPel != null) {
                             Vec3d d = pel.subtract(lastPel);
                             double hs = Math.hypot(d.x, d.z);
-                            if (ticks > 1 && pelSpeed > 0.2 && hs < pelSpeed * 0.35) {
+                            if (ticks > 1 && pelSpeed > 0.14 && hs < pelSpeed * 0.5) {
                                 Vec3d way = new Vec3d(pelDir.x, 0, pelDir.z).normalize();
                                 Vec3d probe = pel.add(way.multiply(0.45));
                                 if (!p.getWorld().isSpaceEmpty(new Box(probe.x - 0.1, pel.y - 0.1, probe.z - 0.1, probe.x + 0.1, pel.y + 0.5, probe.z + 0.1))) {
@@ -940,6 +940,40 @@ public final class Parkour {
         side = kind;
         Fight.launched(1.2f);
         return true;
+    }
+
+    /** Lunging through the air for a lip at your side: it lands one-handed, a beat before the other hand. */
+    private static boolean airCatching;
+
+    private static boolean airCatch(ClientPlayerEntity p, Vec3d at, Direction d, Vec3d vel, Vec3d look) {
+        Vec3d dv = new Vec3d(d.getOffsetX(), 0, d.getOffsetZ());
+        for (double dist = 0; dist <= 1.3 + 1e-6; dist += 0.1) {
+            Vec3d c = at.add(dv.multiply(dist));
+            if (!empty(p, column(c.x, c.y, c.z, 1.8))) return false; // something between: not that way
+            if (!wall(p, c, 0.3, 1.7)) continue;
+            Double l = lip(p, c, c.y, 0.9, HANG_H + 1.1);
+            if (l == null || l > peakY + HANG_H + 1.2) return false;
+            Vec3d hold = snap(c, l - 0.03);
+            Vec3d hang = new Vec3d(hold.x, l - HANG_H, hold.z);
+            if (!empty(p, column(hang.x, hang.y, hang.z, 1.8))) return false;
+            Vec3d r = new Vec3d(-d.getOffsetZ(), 0, d.getOffsetX());
+            double along = vel.dotProduct(r);
+            // The hand that gets there first: the way you're going along it (or, still, the way you look).
+            int s = Math.abs(along) > 0.05 ? (along > 0 ? 1 : -1) : look.dotProduct(r) >= 0 ? 1 : -1;
+            hopHands = null;
+            hopTurn = null;
+            from = at;
+            to = hang;
+            ledgeY = l;
+            hopWind = 0;
+            if (!planArc(p)) return false;
+            set(Mode.HOP);
+            side = s;
+            airCatching = true;
+            p.fallDistance = 0;
+            return true;
+        }
+        return false;
     }
 
     /** The side a lip was caught from (1 right, -1 left: the body swinging on that way; 0 square on). */
@@ -1182,8 +1216,9 @@ public final class Parkour {
             boolean wanted = look.dotProduct(dv) > 0.25 || wish.dotProduct(dv) > 0.3;
             if (!fall && !wanted) continue;
             if (reach && wanted) {
-                // Low enough to get onto: up onto it from the side, turning into it.
-                Double top = wall(p, at, 0.1, 1.2) ? ledge(p, at, at.y, -0.3, 1.4) : null;
+                // Low enough to get onto: up onto it from the side, turning into it. (Beside you, only
+                // a low one: anything higher you catch first, and climb from the hang.)
+                Double top = wall(p, at, 0.1, 1.2) ? ledge(p, at, at.y, -0.3, d == face ? 1.4 : 0.6) : null;
                 if (top != null) {
                     int fromSide = d == face ? 0 : d == face.rotateYClockwise() ? 1 : -1;
                     if (startPath(p, Mode.MANTLE, top)) {
@@ -1191,6 +1226,9 @@ public final class Parkour {
                         return true;
                     }
                 }
+                // A lip at your side, up to a long arm and a lunge away: the body goes for it (a quick arc in
+                // to it), one hand gets it first and the body swings on under it.
+                if (d != face && airCatch(p, at, d, vel, look)) return true;
                 if (vy > 0.12) continue; // a lip: only once the jump has topped out
             }
             if (!wall(p, at, 0.3, 1.7)) continue;
@@ -1241,7 +1279,7 @@ public final class Parkour {
         airVel = v;
         p.setVelocity(v);
         combatDown = true; // a fight's knockdown: up again quickly
-        combatFlight = 25; // and a wall in the way stops you dead against it
+        combatFlight = 40; // and a wall in the way stops you dead against it
         lastPel = null;
         pelSpeed = 0;
         landRough = 1;
@@ -1521,6 +1559,7 @@ public final class Parkour {
 
     private static void set(Mode m) {
         if (m != Mode.HOP) hopTurn = null;
+        if (m != Mode.HOP && m != Mode.HANG) airCatching = false;
         if (m == Mode.RAGDOLL && mode != Mode.RAGDOLL) {
             ragOff = Double.NaN;
             limpHang = null;
@@ -1768,6 +1807,9 @@ public final class Parkour {
                         set(Mode.HANG);
                         side = s; // the animator swings the catch on in the direction of the leap
                         ticks = 0;
+                        boolean lunged = airCatching;
+                        airCatching = false;
+                        if (lunged) catchSide = s;
                         if (s != 0) {
                             // The leading hand has it; the other comes up to the lip a beat later.
                             plant = handPoints(p.getWorld(), to, dir, ledgeY);
@@ -1777,7 +1819,7 @@ public final class Parkour {
                             handTo = plant[1 - lead];
                             cyc = 3;
                             cycK = 0;
-                            cycRate = 1 / 4f;
+                            cycRate = lunged ? 1 / 9f : 1 / 4f;
                         }
                     } else set(Mode.NONE);
                 }

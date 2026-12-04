@@ -109,7 +109,7 @@ public final class KataNet {
         @Override public Id<? extends CustomPayload> getId() { return ID; }
     }
 
-    public static final int GUARD = 0, STRIKE = 1, STANCE = 2, GUARD_HIT = 3, GUARD_BROKEN = 4, WINDUP = 5, STAGGER = 6, PARRY = 7, KNOCKDOWN = 8, DUMMY_REST = 9, DUMMY_AT = 10, HIT = 11, BLOCKED = 12, DODGE = 13, POISE = 14, FLINCH = 15, PARRIED = 16, EVADED = 17, CHARGE = 18, AIR_HIT = 19, CONCUSS = 20, DEBUG = 21, TETHER = 22, WHIFFED = 23, SMASH_LAND = 24, INJURY = 25, AWARE = 26;
+    public static final int GUARD = 0, STRIKE = 1, STANCE = 2, GUARD_HIT = 3, GUARD_BROKEN = 4, WINDUP = 5, STAGGER = 6, PARRY = 7, KNOCKDOWN = 8, DUMMY_REST = 9, DUMMY_AT = 10, HIT = 11, BLOCKED = 12, DODGE = 13, POISE = 14, FLINCH = 15, PARRIED = 16, EVADED = 17, CHARGE = 18, AIR_HIT = 19, CONCUSS = 20, DEBUG = 21, TETHER = 22, WHIFFED = 23, SMASH_LAND = 24, INJURY = 25, AWARE = 26, DUMMY_SPLAT = 27;
     /** The meditation menu (MEDITATE: 0 off, 1 settling, 2 untouchable), F pickups, kit actions (see Kit), a grab shown. */
     public static final int MEDITATE = 40, PICKUP = 41, KIT = 42, GRAB = 43, STYLE = 44;
     /** Grappling (see Grapple): CLINCH asks to grab (and, holding, to drag or let go); CLINCH_HIT a strike to the side or leg,
@@ -162,6 +162,10 @@ public final class KataNet {
                 case WINDUP -> Fighting.windup(p, payload.a(), payload.b());
                 case DUMMY_REST -> Fighting.dummyRest(p, payload.a(), payload.b(), true);
                 case DUMMY_AT -> Fighting.dummyRest(p, payload.a(), payload.b(), false);
+                case DUMMY_SPLAT -> {
+                    if (p.getWorld().getEntityById(payload.a()) instanceof Dummy d && d.squaredDistanceTo(p) < 32 * 32)
+                        d.splat(net.minecraft.util.math.Direction.fromHorizontal(payload.b() & 3), ((payload.b() >> 2) & 0xFF) / 20.0);
+                }
                 case MEDITATE -> Meditation.request(p, payload.a() != 0);
                 case STYLE -> Fighting.styleChosen(p, payload.a());
                 case CLINCH -> Grapple.clinch(p, payload.a());

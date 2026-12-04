@@ -727,6 +727,7 @@ public final class Rigging {
                 mountT = 0;
                 mountFrom = p.getPos();
                 mountTo = topAt;
+                mountBar = new Vec3d(pivot().x, lineY, pivot().z);
                 mountFace = faceSign;
                 mountApex = clear(w, p, topAt.add(0, 0.5, 0)) ? 0.5 : clear(w, p, topAt.add(0, 0.25, 0)) ? 0.25 : 0;
                 w.playSound(p.getX(), lineY, p.getZ(), net.minecraft.sound.SoundEvents.BLOCK_CHAIN_HIT, net.minecraft.sound.SoundCategory.PLAYERS, 0.5f, 1.0f, false);
@@ -793,41 +794,52 @@ public final class Rigging {
     private static int holdW, mountT;
     private static Vec3d mountFrom = Vec3d.ZERO, mountTo = Vec3d.ZERO;
     private static double mountFace = 1, mountApex = 0.5, brachPh;
-    static final int MOUNT_TICKS = 16;
+    private static Vec3d mountBar = Vec3d.ZERO;
+    static final int MOUNT_TICKS = 32;
     /** Dropping from standing on it to hanging under it (ticks), and the jump's window after (ticks). */
     private static final int DROP_TICKS = 6;
     private static int dropT, boostT;
     private static Vec3d dropFrom = Vec3d.ZERO;
 
     /**
-     * Where the hips are part way (u) through getting up onto it: one smooth arc, from hanging under it,
-     * out in front as the legs go up over it (the body turning over backwards), and over the top to
-     * standing on it. The body is drawn turning about the hips (see the pose), so the feet are just
-     * under them.
+     * Up onto it without ever letting go: a pull-over. Pulled up until the chest is at it; the legs kick up
+     * and over and the body goes right round it backwards, the hips wrapping up over it, into a support on
+     * straight arms (hips at the chain); the feet brought up onto it between the hands; then stood up, and
+     * only then do the hands come off it. The phases (fractions of the whole):
      */
-    private static Vec3d mountHips(double u) {
-        Vec3d f = perp(axis).multiply(mountFace);
-        double h0 = mountFrom.y + HIPS, press = mountTo.y + 0.1, h1 = mountTo.y + HIPS;
-        // One upward move: pulled up and pressed over it until the hips are at the chain (still upright,
-        // arms straight under you), then a pop off the hands, up and round over it in a tuck, and down
-        // onto the feet. Nothing ever goes back down under it.
-        double y;
-        if (u < PRESS_U) y = MathHelper.lerp(smooth01((float) (u / PRESS_U)), h0, press);
-        else {
-            double v = (u - PRESS_U) / (1 - PRESS_U);
-            y = MathHelper.lerp(smooth01((float) v), press, h1) + mountApex * Math.sin(Math.PI * v);
-        }
-        double k = smooth01((float) u);
-        double x = MathHelper.lerp(k, mountFrom.x, mountTo.x), z = MathHelper.lerp(k, mountFrom.z, mountTo.z);
-        return new Vec3d(x, y, z).add(f.multiply(0.12 * Math.sin(Math.PI * u)));
+    static final float PULL_END = 0.3f, OVER_END = 0.62f, SQUAT_END = 0.84f;
+
+    /** How far round the body has gone (0 to 1, one whole turn backwards round the chain). */
+    static float mountTurn(float u) {
+        return smooth01((u - PULL_END) / (OVER_END - PULL_END));
     }
 
-    /** How far through getting up the press over it ends and the flip begins (shared with the pose). */
-    static final float PRESS_U = 0.36f;
-
-    /** How far round the flip is part way (u) through getting up (0 to 1, one whole turn). */
-    static float mountTurn(float u) {
-        return smooth01((u - PRESS_U - 0.02f) / 0.54f);
+    /** Where the hips are part way (u) through it (the body is drawn turning about them). */
+    private static Vec3d mountHips(double u) {
+        Vec3d f = perp(axis).multiply(mountFace);
+        Vec3d bar = mountBar;
+        if (u < PULL_END) {
+            // The pull: straight up under it, chest to it.
+            double k = smooth01((float) (u / PULL_END));
+            double x = MathHelper.lerp(k, mountFrom.x, bar.x), z = MathHelper.lerp(k, mountFrom.z, bar.z);
+            return new Vec3d(x, MathHelper.lerp(k, mountFrom.y + HIPS, bar.y - 0.45), z);
+        }
+        if (u < OVER_END) {
+            // Round it: the hips circle up the front of it and over the top, close in to it.
+            double k = mountTurn((float) u);
+            double a = Math.toRadians(-90 + 195 * k), r = MathHelper.lerp(k, 0.45, 0.22);
+            return bar.add(f.multiply(Math.cos(a) * r)).add(0, Math.sin(a) * r, 0);
+        }
+        Vec3d support = bar.add(f.multiply(Math.cos(Math.toRadians(105)) * 0.22)).add(0, Math.sin(Math.toRadians(105)) * 0.22, 0);
+        Vec3d stand = mountTo.add(0, HIPS, 0);
+        if (u < SQUAT_END) {
+            // Feet up onto it: the hips go up and over the feet as they come in under them, a deep squat.
+            double k = smooth01((float) ((u - OVER_END) / (SQUAT_END - OVER_END)));
+            Vec3d squat = new Vec3d(stand.x, mountTo.y + 0.45, stand.z);
+            return support.lerp(squat, k);
+        }
+        double k = smooth01((float) ((u - SQUAT_END) / (1 - SQUAT_END)));
+        return new Vec3d(stand.x, MathHelper.lerp(k, mountTo.y + 0.45, stand.y), stand.z);
     }
 
     /** The hips above the feet (blocks), what the body turns about in a flip. */
@@ -855,7 +867,9 @@ public final class Rigging {
         p.setPosition(at_);
         p.setVelocity(Vec3d.ZERO);
         p.fallDistance = 0;
-        if (mountT == (int) (MOUNT_TICKS * 0.8f))
+        if (mountT == (int) (MOUNT_TICKS * PULL_END) || mountT == (int) (MOUNT_TICKS * OVER_END))
+            w.playSound(p.getX(), p.getY(), p.getZ(), net.minecraft.sound.SoundEvents.BLOCK_CHAIN_HIT, net.minecraft.sound.SoundCategory.PLAYERS, 0.4f, 0.9f, false);
+        if (mountT == (int) (MOUNT_TICKS * SQUAT_END))
             w.playSound(p.getX(), p.getY(), p.getZ(), net.minecraft.sound.SoundEvents.BLOCK_CHAIN_STEP, net.minecraft.sound.SoundCategory.PLAYERS, 0.45f, 1.0f, false);
         if (u >= 1) {
             // Up: standing on it.
@@ -1505,49 +1519,70 @@ public final class Rigging {
                 float face = (float) Math.toDegrees(Math.atan2(-n.x * fs, n.z * fs));
                 FACE_YAW.put(id, face);
                 Vec3d facing = Vec3d.fromPolar(0, face), rightV = new Vec3d(-facing.z, 0, facing.x);
-                // Up and over in one go: pulled up and pressed over it (upright, the hands on it, the
-                // chest leaning in over them), then a pop off the hands into a tucked backflip above it,
-                // opening out to land standing on it, arms out for balance.
-                float pressK = smooth01(u / PRESS_U);
+                // The pull-over, hands on it all the way (see mountHips): the pull, the legs kicked up and
+                // over as the body goes round it, a support on straight arms, the feet up onto it in a
+                // squat between the hands, stood up, and only then let go.
+                float pullK = smooth01(u / PULL_END);
                 float turn = mountTurn(u);
-                float tuck = smooth01((u - PRESS_U) / 0.14f) * (1 - smooth01((u - 0.74f) / 0.16f));
+                float overK = MathHelper.sin(MathHelper.PI * turn); // most piked half way round
+                float squatK = smooth01((u - OVER_END) / (SQUAT_END - OVER_END)) * (1 - smooth01((u - SQUAT_END) / (1 - SQUAT_END) * 1.2f));
+                float standK = smooth01((u - SQUAT_END) / (1 - SQUAT_END));
                 float yawRel = MathHelper.wrapDegrees(face - bodyYaw);
                 out.set(Bone.ROOT, 0, yawRel, 0);
-                // The press: knees drawn a little, chest over the hands; the tuck: knees to the chest.
-                float lean = 18 * MathHelper.sin(MathHelper.PI * pressK) + 20 * tuck;
-                out.set(Bone.CHEST, lean, 0, 0);
-                out.set(Bone.HEAD, 10 * pressK * (1 - tuck) + 22 * tuck, 0, 0);
-                float legP = MathHelper.lerp(tuck, -12 - 18 * pressK, -122), shinP = MathHelper.lerp(tuck, 10 + 26 * pressK, 128);
-                out.set(Bone.RIGHT_LEG, legP - 4, 0, 4).set(Bone.LEFT_LEG, legP + 4, 0, -4);
-                out.set(Bone.RIGHT_SHIN, shinP, 0, 0).set(Bone.LEFT_SHIN, shinP - 6, 0, 0);
-                // Landing on it: the knees take it, settling into how you stand on a rope.
-                float landK = smooth01((u - 0.82f) / 0.18f);
-                if (landK > 0) {
-                    out.set(Bone.RIGHT_LEG, MathHelper.lerp(landK, out.get(Bone.RIGHT_LEG, Pose.PITCH), -18), 0, 2);
-                    out.set(Bone.LEFT_LEG, MathHelper.lerp(landK, out.get(Bone.LEFT_LEG, Pose.PITCH), -6), 0, -2);
-                    out.set(Bone.RIGHT_SHIN, MathHelper.lerp(landK, out.get(Bone.RIGHT_SHIN, Pose.PITCH), 34), 0, 0);
-                    out.set(Bone.LEFT_SHIN, MathHelper.lerp(landK, out.get(Bone.LEFT_SHIN, Pose.PITCH), 26), 0, 0);
-                    out.offset[1] += 1.4f * landK;
+                // The pull: chest in to it, knees drawing up a little, ready to kick.
+                float legP = -12 - 30 * pullK, shinP = 18 + 20 * pullK;
+                float chest = 12 * pullK, head = -10 * pullK;
+                // Round it: the legs piked straight up over it (kicking through), the chest hollowed.
+                legP = MathHelper.lerp(overK, legP, -105);
+                shinP = MathHelper.lerp(overK, shinP, 12);
+                chest = MathHelper.lerp(overK, chest, 22);
+                head = MathHelper.lerp(overK, head, 14);
+                // Out of it, the support: legs hanging straight down, leaning over the hands.
+                float supportK = smooth01((u - (OVER_END - 0.08f)) / 0.1f) * (1 - squatK) * (1 - standK);
+                legP = MathHelper.lerp(supportK, legP, 6);
+                shinP = MathHelper.lerp(supportK, shinP, 6);
+                chest = MathHelper.lerp(supportK, chest, 26);
+                head = MathHelper.lerp(supportK, head, -6);
+                // The squat on it: knees right up, chest over them, looking on along it.
+                legP = MathHelper.lerp(squatK, legP, -118);
+                shinP = MathHelper.lerp(squatK, shinP, 138);
+                chest = MathHelper.lerp(squatK, chest, 42);
+                head = MathHelper.lerp(squatK, head, -14);
+                out.set(Bone.CHEST, chest, 0, 0);
+                out.set(Bone.HEAD, head, 0, 0);
+                out.set(Bone.RIGHT_LEG, legP - 3, 0, 4).set(Bone.LEFT_LEG, legP + 3, 0, -4);
+                out.set(Bone.RIGHT_SHIN, shinP, 0, 0).set(Bone.LEFT_SHIN, shinP - 4, 0, 0);
+                out.offset[1] += 5f * squatK; // down onto the feet on it (the hips sit low in the squat)
+                // Standing up into how you stand on a rope.
+                if (standK > 0) {
+                    out.set(Bone.RIGHT_LEG, MathHelper.lerp(standK, out.get(Bone.RIGHT_LEG, Pose.PITCH), -18), 0, 2);
+                    out.set(Bone.LEFT_LEG, MathHelper.lerp(standK, out.get(Bone.LEFT_LEG, Pose.PITCH), -6), 0, -2);
+                    out.set(Bone.RIGHT_SHIN, MathHelper.lerp(standK, out.get(Bone.RIGHT_SHIN, Pose.PITCH), 34), 0, 0);
+                    out.set(Bone.LEFT_SHIN, MathHelper.lerp(standK, out.get(Bone.LEFT_SHIN, Pose.PITCH), 26), 0, 0);
+                    out.set(Bone.CHEST, Pose.PITCH, MathHelper.lerp(standK, out.get(Bone.CHEST, Pose.PITCH), 6));
+                    out.offset[1] += 1.4f * standK;
                 }
                 org.joml.Vector3f flipAxis = new org.joml.Quaternionf().rotationY((float) Math.toRadians(yawRel)).transform(new org.joml.Vector3f(1, 0, 0));
                 Fight.tip(out, flipAxis, -360 * turn);
-                // Hands on it through the press (they don't move: the body rises past them), let go at the pop.
+                // The hands never leave it until the feet are under you on it: they stay exactly where they
+                // hold, and the whole body goes round them.
                 double across = rightV.dotProduct(uu);
                 Vec3d rh = onLine.add(uu.multiply(0.3 * across)), lh = onLine.add(uu.multiply(-0.3 * across));
-                float grip = 1 - smooth01((u - PRESS_U + 0.02f) / 0.08f);
+                float grip = 1 - smooth01((u - (SQUAT_END + 0.02f)) / 0.1f);
+                // (Elbows out behind on the pull, then over the top of the hands in the support.)
+                Vector3f poleR = turn < 0.5f ? new Vector3f(-1, 0, 0.4f) : new Vector3f(-0.6f, 0, -0.6f);
+                Vector3f poleL = turn < 0.5f ? new Vector3f(1, 0, 0.4f) : new Vector3f(0.6f, 0, -0.6f);
                 if (grip > 0) {
-                    handTo(out, true, Animator.toModel(rh, pos, bodyYaw), new Vector3f(-1, 0, 0.4f));
-                    handTo(out, false, Animator.toModel(lh, pos, bodyYaw), new Vector3f(1, 0, 0.4f));
+                    handTo(out, true, Animator.toModel(rh, pos, bodyYaw), poleR);
+                    handTo(out, false, Animator.toModel(lh, pos, bodyYaw), poleL);
                 }
-                // Off it: the hands to the shins in the tuck, then out wide for the landing.
+                // Let go once stood: the arms come out for balance as you rise.
                 float off = 1 - grip;
                 if (off > 0) {
-                    float wide = smooth01((u - 0.72f) / 0.2f);
-                    float ap = MathHelper.lerp(wide, -58, -12), ar = MathHelper.lerp(wide, 10, 76), fp = MathHelper.lerp(wide, 40, 14);
-                    Fluid.toward(out, Bone.RIGHT_ARM, off, ap, 0, ar);
-                    Fluid.toward(out, Bone.LEFT_ARM, off, ap, 0, -ar);
-                    Fluid.toward(out, Bone.RIGHT_FOREARM, off, fp, 0, 0);
-                    Fluid.toward(out, Bone.LEFT_FOREARM, off, fp, 0, 0);
+                    Fluid.toward(out, Bone.RIGHT_ARM, off, -12, 0, 70);
+                    Fluid.toward(out, Bone.LEFT_ARM, off, -12, 0, -70);
+                    Fluid.toward(out, Bone.RIGHT_FOREARM, off, 14, 0, 0);
+                    Fluid.toward(out, Bone.LEFT_FOREARM, off, 14, 0, 0);
                 }
                 out.gait = false;
             }

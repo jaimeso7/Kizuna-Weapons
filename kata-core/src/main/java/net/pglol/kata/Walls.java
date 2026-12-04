@@ -104,7 +104,7 @@ public final class Walls {
      * A body slammed into a wall at speed (blocks a tick): the blocks it hit at the back and shoulders
      * crack or burst.
      */
-    static void slam(ServerPlayerEntity p, double speed) {
+    static void slam(Entity p, double speed) {
         if (!(p.getWorld() instanceof ServerWorld w)) return;
         float amount = (float) MathHelper.clamp((speed - 0.2) * 2.4, 0.15, 1.4);
         Box b = p.getBoundingBox();
@@ -115,7 +115,7 @@ public final class Walls {
                 BlockPos at = BlockPos.ofFloored(cx, b.minY + y, cz);
                 BlockState s = w.getBlockState(at);
                 if (s.getCollisionShape(w, at).isEmpty()) continue;
-                crack(w, at, y > 1 ? amount : amount * 0.7f, new Vec3d(cx, b.minY + y, cz), p);
+                crack(w, at, y > 1 ? amount : amount * 0.7f, new Vec3d(cx, b.minY + y, cz), p instanceof ServerPlayerEntity ? p : null);
             }
         }
     }
