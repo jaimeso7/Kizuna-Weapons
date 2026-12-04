@@ -298,11 +298,32 @@ public final class Animator {
             Fluid.toward(out, Bone.LEFT_ARM, reachK, -158, 0, -12);
             Fluid.toward(out, Bone.RIGHT_FOREARM, reachK, 12, 0, 0);
             Fluid.toward(out, Bone.LEFT_FOREARM, reachK, 16, 0, 0);
+            // The hands go for the lip itself (where it really is, as the body closes on it), the
+            // leading one a touch ahead.
+            Vec3d[] lip = Parkour.marker != null ? Parkour.markerHands : null;
+            if (lip != null && lip[0] != null && lip[1] != null) {
+                Vec3d at = p.getLerpedPos(td);
+                float by = MathHelper.lerpAngleDegrees(td, p.prevBodyYaw, p.bodyYaw);
+                Matrix4f fr = armFrame(out).invert();
+                reach(out, Bone.RIGHT_ARM, Bone.RIGHT_FOREARM, new Vector3f(-5, 2, 0), toModel(lip[0].add(0, 0.12, 0), at, by), fr, reachK * 0.85f);
+                reach(out, Bone.LEFT_ARM, Bone.LEFT_FOREARM, new Vector3f(5, 2, 0), toModel(lip[1].add(0, 0.05, 0), at, by), fr, reachK * 0.75f);
+            }
             Fluid.toward(out, Bone.RIGHT_LEG, reachK, -62, 0, 4);
             Fluid.toward(out, Bone.RIGHT_SHIN, reachK, 75, 0, 0);
             Fluid.toward(out, Bone.LEFT_LEG, reachK, 12, 0, -4);
             Fluid.toward(out, Bone.LEFT_SHIN, reachK, 35, 0, 0);
             Fluid.toward(out, Bone.CHEST, reachK, -10, 0, 0);
+        }
+        // Vaulting: the hand goes down on top of it and stays there as the body passes over, then lifts off.
+        Vec3d[] vh = Parkour.vaultHands(p);
+        if (vh != null && vh[0] != null) {
+            float vk = Parkour.view(p).progress();
+            float plant = MathHelper.clamp(vk / 0.12f, 0, 1) * (1 - MathHelper.clamp((vk - 0.5f) / 0.15f, 0, 1));
+            if (plant > 0.01f) {
+                Vec3d at = p.getLerpedPos(td);
+                float by = MathHelper.lerpAngleDegrees(td, p.prevBodyYaw, p.bodyYaw);
+                reach(out, Bone.RIGHT_ARM, Bone.RIGHT_FOREARM, new Vector3f(-5, 2, 0), toModel(vh[0], at, by), armFrame(out).invert(), plant);
+            }
         }
         // A strike lands on top of the springs: the body drives it, the fist travels its path.
         Fight.apply(p, td, out);

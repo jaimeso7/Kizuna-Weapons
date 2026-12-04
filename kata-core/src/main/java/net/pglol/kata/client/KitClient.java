@@ -164,12 +164,12 @@ public final class KitClient {
     private static void act(MinecraftClient mc, ClientPlayerEntity p, Target t) {
         if (t.entity instanceof ItemEntity it) {
             Fight.send(KataNet.PICKUP, it.getId(), 0);
-            grabbed(p.getId());
+            grabbed(p.getId(), it.getPos().add(0, 0.12, 0));
         } else if (t.entity != null) {
             mc.interactionManager.interactEntity(p, t.entity, Hand.MAIN_HAND);
         } else if (t.block != null) {
             mc.interactionManager.interactBlock(p, Hand.MAIN_HAND, t.block);
-            grabbed(p.getId());
+            grabbed(p.getId(), t.block.getPos());
         }
     }
 
@@ -256,27 +256,72 @@ public final class KitClient {
         c.drawText(tr, label, x + kw + 6, y + 1, 0xFFE8E2D6, false);
     }
 
-    // ---- the grab: a quick reach down and in with the right hand ----
+    // ---- the grab: the right hand goes to the thing itself ----
 
     private static final Map<Integer, Long> GRABS = new HashMap<>();
+    private static final Map<Integer, Vec3d> GRAB_AT = new HashMap<>();
 
     static void grabbed(int entity) {
-        GRABS.put(entity, System.nanoTime());
-        if (GRABS.size() > 128) GRABS.clear();
+        grabbed(entity, null);
     }
 
+    static void grabbed(int entity, Vec3d at) {
+        GRABS.put(entity, System.nanoTime());
+        if (at != null) GRAB_AT.put(entity, at);
+        else GRAB_AT.remove(entity);
+        if (GRABS.size() > 128) {
+            GRABS.clear();
+            GRAB_AT.clear();
+        }
+    }
+
+    /**
+     * Reaching for what's picked up or used: the hand goes to where it really is, and the body goes
+     * down to it as far as it needs to (a bend at the waist for a lever, down into the knees for
+     * something on the ground), then back up.
+     */
     static void grabPose(PlayerEntity p, Pose out) {
         Long at = GRABS.get(p.getId());
         if (at == null) return;
-        float u = (System.nanoTime() - at) / 1e9f / 0.42f;
+        float u = (System.nanoTime() - at) / 1e9f / 0.5f;
         if (u >= 1) {
             GRABS.remove(p.getId());
+            GRAB_AT.remove(p.getId());
             return;
         }
-        float k = MathHelper.sin(MathHelper.PI * u);
-        out.set(Bone.RIGHT_ARM, MathHelper.lerp(k, out.get(Bone.RIGHT_ARM, Pose.PITCH), -62), MathHelper.lerp(k, out.get(Bone.RIGHT_ARM, Pose.YAW), 8), out.get(Bone.RIGHT_ARM, Pose.ROLL));
-        out.set(Bone.RIGHT_FOREARM, Pose.PITCH, MathHelper.lerp(k, out.get(Bone.RIGHT_FOREARM, Pose.PITCH), 18));
-        out.set(Bone.CHEST, Pose.PITCH, out.get(Bone.CHEST, Pose.PITCH) + 14 * k);
-        out.set(Bone.HEAD, Pose.PITCH, out.get(Bone.HEAD, Pose.PITCH) + 10 * k);
+        Vec3d pos = p.getPos();
+        Vec3d to = GRAB_AT.get(p.getId());
+        if (to == null) {
+            // Someone else's (only that they grabbed is heard): the nearest thing on the ground before
+            // them, or just out in front.
+            double bd = 6.25;
+            for (ItemEntity it : p.getWorld().getEntitiesByClass(ItemEntity.class, p.getBoundingBox().expand(2.5), e -> e.isAlive())) {
+                double d = it.squaredDistanceTo(p);
+                if (d < bd) {
+                    bd = d;
+                    to = it.getPos().add(0, 0.12, 0);
+                }
+            }
+            if (to == null) to = pos.add(Vec3d.fromPolar(0, p.bodyYaw).multiply(0.6)).add(0, 1.0, 0);
+            GRAB_AT.put(p.getId(), to);
+        }
+        // Quick out to it, a beat there, eased back.
+        float k = u < 0.4f ? smooth(u / 0.4f) : u < 0.55f ? 1 : 1 - smooth((u - 0.55f) / 0.45f);
+        float low = (float) MathHelper.clamp((pos.y + 0.9 - to.y) / 0.9, 0, 1); // 0 at the hips, 1 on the ground
+        out.set(Bone.CHEST, Pose.PITCH, out.get(Bone.CHEST, Pose.PITCH) + (14 + 34 * low) * k);
+        out.set(Bone.HEAD, Pose.PITCH, out.get(Bone.HEAD, Pose.PITCH) + (8 + 10 * low) * k);
+        out.set(Bone.RIGHT_LEG, Pose.PITCH, out.get(Bone.RIGHT_LEG, Pose.PITCH) - 42 * low * k);
+        out.set(Bone.LEFT_LEG, Pose.PITCH, out.get(Bone.LEFT_LEG, Pose.PITCH) - 22 * low * k);
+        out.set(Bone.RIGHT_SHIN, Pose.PITCH, out.get(Bone.RIGHT_SHIN, Pose.PITCH) + 70 * low * k);
+        out.set(Bone.LEFT_SHIN, Pose.PITCH, out.get(Bone.LEFT_SHIN, Pose.PITCH) + 52 * low * k);
+        out.offset[1] += 4.2f * low * k;
+        out.offset[2] += 1.2f * low * k; // the hips sit back as the chest goes down
+        Animator.reach(out, Bone.RIGHT_ARM, Bone.RIGHT_FOREARM, new org.joml.Vector3f(-5, 2, 0),
+            Animator.toModel(to, pos, p.bodyYaw), Animator.armFrame(out).invert(), k);
+    }
+
+    private static float smooth(float x) {
+        x = MathHelper.clamp(x, 0, 1);
+        return x * x * (3 - 2 * x);
     }
 }

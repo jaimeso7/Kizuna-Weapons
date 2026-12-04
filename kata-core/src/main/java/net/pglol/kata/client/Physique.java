@@ -309,17 +309,32 @@ public final class Physique {
                 s.move[a] = MathHelper.clamp(s.move[a] + s.moveV[a] * h, -MOVE_LIMIT, MOVE_LIMIT);
             }
         }
-        // Laid over the pose.
+        // Laid over the pose. A hand or foot that's holding on (a chain, a ladder, a ledge) stays where it
+        // holds: the weight shows in the body hanging off it, not in the limb sliding off its hold.
+        float armHold = 0, legHold = 0;
+        if (e instanceof net.minecraft.entity.player.PlayerEntity pl) {
+            Rigging.Mode rm = Rigging.of(pl);
+            if (rm == Rigging.Mode.HANG || rm == Rigging.Mode.CLIMB || rm == Rigging.Mode.MOUNT) armHold = 1;
+            if (rm == Rigging.Mode.CLIMB || rm == Rigging.Mode.ROPE) legHold = 1;
+            if (pl.isClimbing() && Rigging.ladderAt(pl) != null) armHold = legHold = 1;
+            armHold = Math.max(armHold, Parkour.handWeight(pl));
+        }
         for (Bone b : BONES) {
             int i = b.ordinal();
+            float keep = switch (b) {
+                case RIGHT_ARM, LEFT_ARM, RIGHT_FOREARM, LEFT_FOREARM -> 1 - armHold;
+                case RIGHT_LEG, LEFT_LEG, RIGHT_SHIN, LEFT_SHIN -> 1 - legHold;
+                default -> 1;
+            };
+            if (keep <= 0) continue;
             if (Fluid.hinge(b)) {
                 // An elbow or knee gives only the way it bends.
-                float base = out.get(b, Pose.PITCH), give = s.ang[i][Pose.PITCH];
+                float base = out.get(b, Pose.PITCH), give = s.ang[i][Pose.PITCH] * keep;
                 if (Math.abs(give) > 1e-3f) out.set(b, Pose.PITCH, Math.max(Math.min(base, 0), base + give));
                 continue;
             }
             for (int a = 0; a < 3; a++) {
-                float give = s.ang[i][a];
+                float give = s.ang[i][a] * keep;
                 if (Math.abs(give) > 1e-3f) out.set(b, a, out.get(b, a) + give);
             }
         }

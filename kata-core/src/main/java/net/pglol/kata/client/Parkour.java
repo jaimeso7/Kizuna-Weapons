@@ -177,6 +177,13 @@ public final class Parkour {
     public static volatile Direction markerDir = Direction.NORTH;
     /** Where each hand would hold (right, left), for the marker. */
     public static volatile Vec3d[] markerHands;
+    /** Where the hands go down on what's being vaulted (right, left). */
+    private static Vec3d[] vaultHands;
+
+    /** Your vault's planted hand (right, left), or null when not vaulting. */
+    static Vec3d[] vaultHands(PlayerEntity p) {
+        return p == MinecraftClient.getInstance().player && mode == Mode.VAULT ? vaultHands : null;
+    }
     /** How far off the wall the marker's lip is (0 when touching it). */
     private static double markerDist;
 
@@ -560,6 +567,7 @@ public final class Parkour {
                         if (thin) {
                             double speed = Math.max(0.4, p.getVelocity().horizontalLength() * 1.05);
                             vaultSpeed = speed;
+                            vaultHands = handPoints(p.getWorld(), at, dir, low);
                             p.setVelocity(dir.getOffsetX() * speed, 0.36 + Math.max(0, h - 1.0) * 0.32, dir.getOffsetZ() * speed);
                             set(Mode.VAULT);
                             break;
