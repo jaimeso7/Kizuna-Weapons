@@ -706,10 +706,17 @@ public final class Rigging {
             return true;
         }
         float fwd = p.input.movementForward, sw = p.input.movementSideways;
-        // Forward held, hanging still: up and over onto the top of it (then you walk it).
+        // The keys go the way you look: W where you look, S back, A and D to either side of that. Along
+        // the line that's hand over hand; across it, it's the swing.
+        Vec3d lf = Vec3d.fromPolar(0, p.getYaw()), ll = new Vec3d(lf.z, 0, -lf.x);
+        Vec3d wish = lf.multiply(fwd).add(ll.multiply(sw));
+        double wa = wish.dotProduct(u), wc = wish.dotProduct(n);
+        // Up onto it: only looking up at it with W held.
         Vec3d topAt = new Vec3d(pivot().x, top(w, at), pivot().z);
+        boolean lookUp = p.getPitch() < -30;
         if (fwd <= 0.1) wFresh = true; // let go of forward since catching it: a press now means up
-        boolean canMount = fwd > 0.1 && wFresh && Math.abs(theta) < 0.7 && clear(w, p, topAt);
+        boolean canMount = lookUp && fwd > 0.1 && wFresh && Math.abs(theta) < 0.7 && clear(w, p, topAt);
+        if (canMount) wa = wc = 0;
         if (canMount) {
             // Forward: the swing's taken in (the body gathers itself under its hands), then up.
             omega *= 0.6;
@@ -721,28 +728,35 @@ public final class Rigging {
                 mountFrom = p.getPos();
                 mountTo = topAt;
                 mountFace = faceSign;
+                mountApex = clear(w, p, topAt.add(0, 0.5, 0)) ? 0.5 : clear(w, p, topAt.add(0, 0.25, 0)) ? 0.25 : 0;
                 w.playSound(p.getX(), lineY, p.getZ(), net.minecraft.sound.SoundEvents.BLOCK_CHAIN_HIT, net.minecraft.sound.SoundCategory.PLAYERS, 0.5f, 1.0f, false);
                 return true;
             }
         } else holdW = 0;
         // The pendulum, and the legs pumping it.
         omega += -(G / COM_R) * Math.sin(theta);
-        if (fwd > 0.1 && !canMount) omega += Math.abs(omega) > 0.004 ? 0.0045 * Math.signum(omega) * (Math.cos(theta) > 0.5 ? 1 : 0) : 0.004 * faceSign;
-        if (fwd < -0.1) omega *= 0.93;
+        boolean pumping = Math.abs(wc) > 0.3;
+        if (pumping && Math.cos(theta) > 0.5) {
+            // Pumping it: the legs drive it on, harder the way you want to go (from still: that way).
+            double dirC = Math.signum(wc);
+            if (Math.abs(omega) < 0.004) omega += 0.004 * dirC;
+            else omega += Math.signum(omega) == dirC ? 0.0058 * dirC : 0.0022 * Math.signum(omega);
+        }
         // A swing dies away and the body comes to rest under its hands (kept going by pumping it).
-        omega *= fwd > 0.1 ? 0.988 : 0.965;
+        omega *= pumping ? 0.988 : 0.965;
         theta += omega;
         if (Math.abs(theta) > 1.05) {
             theta = Math.signum(theta) * 1.05;
             omega = 0;
         }
-        // Hand over hand along it (sideways is along it, the way you face).
-        Vec3d right = new Vec3d(-Vec3d.fromPolar(0, p.getYaw()).z, 0, Vec3d.fromPolar(0, p.getYaw()).x);
-        double want = sw > 0.1f ? -1 : sw < -0.1f ? 1 : 0;
-        double dirAlong = Math.signum(right.dotProduct(u));
-        if (dirAlong == 0) dirAlong = 1;
-        if (want != 0) alongV += (want * dirAlong * 0.085 - alongV) * 0.25; // right key, to your right
-        alongV *= 0.86;
+        // Hand over hand along it, like monkey bars: each reach a surge of pace that eases as the
+        // next hand takes hold (the cadence the arms are drawn with).
+        if (Math.abs(wa) > 0.3) {
+            double base = Move.sprintHeld(mc) ? 0.12 : 0.085;
+            double surge = 0.45 + 1.1 * Math.pow(Math.sin(brachPh), 2);
+            alongV += (Math.signum(wa) * base * surge - alongV) * 0.3;
+        } else alongV *= 0.8;
+        brachPh += Math.abs(alongV) / 0.5 * Math.PI;
         double next = along + alongV;
         Vec3d nb = new Vec3d(at.getX() + 0.5, lineY, at.getZ() + 0.5).add(u.multiply(next - coord(new Vec3d(at.getX() + 0.5, 0, at.getZ() + 0.5), axis)));
         BlockPos cb = BlockPos.ofFloored(nb.x, lineY, nb.z);
@@ -778,7 +792,7 @@ public final class Rigging {
 
     private static int holdW, mountT;
     private static Vec3d mountFrom = Vec3d.ZERO, mountTo = Vec3d.ZERO;
-    private static double mountFace = 1;
+    private static double mountFace = 1, mountApex = 0.5, brachPh;
     static final int MOUNT_TICKS = 16;
     /** Dropping from standing on it to hanging under it (ticks), and the jump's window after (ticks). */
     private static final int DROP_TICKS = 6;
@@ -793,13 +807,27 @@ public final class Rigging {
      */
     private static Vec3d mountHips(double u) {
         Vec3d f = perp(axis).multiply(mountFace);
-        double h0 = mountFrom.y + HIPS, h1 = mountTo.y + HIPS;
-        // The pull brings the hips up to the chain early (they're at it by about two fifths of the way,
-        // as the body turns upside down), they go round over it, and the last of it is rising onto the feet.
-        double g = 1 - Math.pow(1 - u, 2.2);
+        double h0 = mountFrom.y + HIPS, press = mountTo.y + 0.1, h1 = mountTo.y + HIPS;
+        // One upward move: pulled up and pressed over it until the hips are at the chain (still upright,
+        // arms straight under you), then a pop off the hands, up and round over it in a tuck, and down
+        // onto the feet. Nothing ever goes back down under it.
+        double y;
+        if (u < PRESS_U) y = MathHelper.lerp(smooth01((float) (u / PRESS_U)), h0, press);
+        else {
+            double v = (u - PRESS_U) / (1 - PRESS_U);
+            y = MathHelper.lerp(smooth01((float) v), press, h1) + mountApex * Math.sin(Math.PI * v);
+        }
         double k = smooth01((float) u);
         double x = MathHelper.lerp(k, mountFrom.x, mountTo.x), z = MathHelper.lerp(k, mountFrom.z, mountTo.z);
-        return new Vec3d(x, MathHelper.lerp(g, h0, h1), z).add(f.multiply(0.35 * Math.sin(Math.PI * u)));
+        return new Vec3d(x, y, z).add(f.multiply(0.12 * Math.sin(Math.PI * u)));
+    }
+
+    /** How far through getting up the press over it ends and the flip begins (shared with the pose). */
+    static final float PRESS_U = 0.36f;
+
+    /** How far round the flip is part way (u) through getting up (0 to 1, one whole turn). */
+    static float mountTurn(float u) {
+        return smooth01((u - PRESS_U - 0.02f) / 0.54f);
     }
 
     /** The hips above the feet (blocks), what the body turns about in a flip. */
@@ -870,6 +898,9 @@ public final class Rigging {
             Vec3d look = Vec3d.fromPolar(0, p.getYaw());
             w.playSound(p.getX(), p.getY(), p.getZ(), net.minecraft.sound.SoundEvents.BLOCK_CHAIN_STEP, net.minecraft.sound.SoundCategory.PLAYERS, 0.5f, 0.9f, false);
             leave(p, look.multiply(0.3 + Math.abs(alongV) * 0.9).add(0, 0.47, 0));
+            // Off to the side (or back) it's let go: you don't land back on it unless you choose to
+            // (jump at it again: on top, or under it to hang). Bounding on along it lands back on it.
+            needChoice = Math.abs(look.dotProduct(u)) < 0.8 || look.dotProduct(u) * alongV < 0;
             return true;
         }
 
@@ -1402,14 +1433,24 @@ public final class Rigging {
                 MOVE_W.put(id, mw);
                 if (shuffling) MOVE_DIR.put(id, Math.signum(spd));
                 double dirU = MOVE_DIR.getOrDefault(id, 1.0);
-                double ph = dist / 0.42 * Math.PI;
+                double ph = dist / 0.5 * Math.PI;
                 double sR = Math.sin(ph), sL = Math.sin(ph + Math.PI);
                 double across = rightV.dotProduct(u); // which way along the line your right hand is (passing 0 mid-turn)
                 // Facing along it: one hand ahead of the other (the right leading), as on monkey bars.
                 double fa = facing.dotProduct(u);
-                Vec3d rh = onLine.add(u.multiply(0.33 * across * (1 - 0.15f * one) + 0.17 * fa)).add(u.multiply(dirU * 0.17 * sR * mw)).add(0, 0.08 * Math.max(0, Math.cos(ph)) * mw, 0);
-                Vec3d lh = onLine.add(u.multiply(-0.33 * across - 0.17 * fa)).add(u.multiply(dirU * 0.17 * sL * mw)).add(0, 0.08 * Math.max(0, -Math.cos(ph)) * mw, 0);
-                out.set(Bone.ROOT, Pose.ROLL, out.get(Bone.ROOT, Pose.ROLL) + (float) (sR * 5 * mw));
+                Vec3d rh = onLine.add(u.multiply(0.33 * across * (1 - 0.15f * one) + 0.17 * fa)).add(u.multiply(dirU * 0.28 * sR * mw)).add(0, 0.15 * Math.max(0, Math.cos(ph)) * mw, 0);
+                Vec3d lh = onLine.add(u.multiply(-0.33 * across - 0.17 * fa)).add(u.multiply(dirU * 0.28 * sL * mw)).add(0, 0.15 * Math.max(0, -Math.cos(ph)) * mw, 0);
+                // Swinging from hand to hand: the body rocks under whichever hand holds, twisting into the
+                // reach, and the legs swing along under it a beat behind (out on the reach, back as it lands).
+                out.set(Bone.ROOT, Pose.ROLL, out.get(Bone.ROOT, Pose.ROLL) + (float) (sR * 10 * mw));
+                out.set(Bone.ROOT, Pose.YAW, out.get(Bone.ROOT, Pose.YAW) + (float) (Math.cos(ph) * 9 * mw));
+                out.set(Bone.CHEST, Pose.YAW, (float) (-Math.cos(ph) * 7 * mw));
+                double legSw = Math.sin(ph - 0.9) * mw;
+                float lp = (float) (legSw * 22 * fa * dirU), lr = (float) (legSw * 16 * across * dirU);
+                out.set(Bone.RIGHT_LEG, out.get(Bone.RIGHT_LEG, Pose.PITCH) - lp, 0, out.get(Bone.RIGHT_LEG, Pose.ROLL) + lr);
+                out.set(Bone.LEFT_LEG, out.get(Bone.LEFT_LEG, Pose.PITCH) - lp * 0.85f, 0, out.get(Bone.LEFT_LEG, Pose.ROLL) + lr);
+                out.set(Bone.RIGHT_SHIN, Pose.PITCH, out.get(Bone.RIGHT_SHIN, Pose.PITCH) + (float) (Math.max(0, Math.sin(ph)) * 24 * mw));
+                out.set(Bone.LEFT_SHIN, Pose.PITCH, out.get(Bone.LEFT_SHIN, Pose.PITCH) + (float) (Math.max(0, -Math.sin(ph)) * 24 * mw));
                 handTo(out, true, Animator.toModel(rh, pos, bodyYaw), new Vector3f(-1, 0, 0.3f));
                 handTo(out, false, Animator.toModel(lh, pos, bodyYaw), new Vector3f(1, 0, 0.3f));
                 PINS.put(p.getId(), new Vec3d[] {one > 0.5f ? null : rh, one > 0.5f ? null : lh});
@@ -1454,19 +1495,23 @@ public final class Rigging {
                 float face = (float) Math.toDegrees(Math.atan2(-n.x * fs, n.z * fs));
                 FACE_YAW.put(id, face);
                 Vec3d facing = Vec3d.fromPolar(0, face), rightV = new Vec3d(-facing.z, 0, facing.x);
-                // Over backwards: the legs pike up in front and over it, the body turning right over about
-                // the hips (one whole turn, the same easing as the hips' arc), the hands on it until the
-                // hips are over, then let go and out for balance as the feet come down onto it.
-                float e = smooth01(u);
-                float pike = MathHelper.sin(MathHelper.PI * Math.min(1, e * 1.1f));
+                // Up and over in one go: pulled up and pressed over it (upright, the hands on it, the
+                // chest leaning in over them), then a pop off the hands into a tucked backflip above it,
+                // opening out to land standing on it, arms out for balance.
+                float pressK = smooth01(u / PRESS_U);
+                float turn = mountTurn(u);
+                float tuck = smooth01((u - PRESS_U) / 0.14f) * (1 - smooth01((u - 0.74f) / 0.16f));
                 float yawRel = MathHelper.wrapDegrees(face - bodyYaw);
                 out.set(Bone.ROOT, 0, yawRel, 0);
-                out.set(Bone.CHEST, 22 * pike, 0, 0);
-                out.set(Bone.HEAD, 18 * pike, 0, 0);
-                out.set(Bone.RIGHT_LEG, -112 * pike, 0, 4).set(Bone.LEFT_LEG, -100 * pike, 0, -4);
-                out.set(Bone.RIGHT_SHIN, 18 + 62 * pike, 0, 0).set(Bone.LEFT_SHIN, 22 + 70 * pike, 0, 0);
+                // The press: knees drawn a little, chest over the hands; the tuck: knees to the chest.
+                float lean = 18 * MathHelper.sin(MathHelper.PI * pressK) + 20 * tuck;
+                out.set(Bone.CHEST, lean, 0, 0);
+                out.set(Bone.HEAD, 10 * pressK * (1 - tuck) + 22 * tuck, 0, 0);
+                float legP = MathHelper.lerp(tuck, -12 - 18 * pressK, -122), shinP = MathHelper.lerp(tuck, 10 + 26 * pressK, 128);
+                out.set(Bone.RIGHT_LEG, legP - 4, 0, 4).set(Bone.LEFT_LEG, legP + 4, 0, -4);
+                out.set(Bone.RIGHT_SHIN, shinP, 0, 0).set(Bone.LEFT_SHIN, shinP - 6, 0, 0);
                 // Landing on it: the knees take it, settling into how you stand on a rope.
-                float landK = smooth01((u - 0.78f) / 0.22f);
+                float landK = smooth01((u - 0.82f) / 0.18f);
                 if (landK > 0) {
                     out.set(Bone.RIGHT_LEG, MathHelper.lerp(landK, out.get(Bone.RIGHT_LEG, Pose.PITCH), -18), 0, 2);
                     out.set(Bone.LEFT_LEG, MathHelper.lerp(landK, out.get(Bone.LEFT_LEG, Pose.PITCH), -6), 0, -2);
@@ -1475,18 +1520,24 @@ public final class Rigging {
                     out.offset[1] += 1.4f * landK;
                 }
                 org.joml.Vector3f flipAxis = new org.joml.Quaternionf().rotationY((float) Math.toRadians(yawRel)).transform(new org.joml.Vector3f(1, 0, 0));
-                Fight.tip(out, flipAxis, -360 * e);
-                // Hands where they hold it, a shoulder's width apart (they don't move: the body goes round them).
+                Fight.tip(out, flipAxis, -360 * turn);
+                // Hands on it through the press (they don't move: the body rises past them), let go at the pop.
                 double across = rightV.dotProduct(uu);
                 Vec3d rh = onLine.add(uu.multiply(0.3 * across)), lh = onLine.add(uu.multiply(-0.3 * across));
-                handTo(out, true, Animator.toModel(rh, pos, bodyYaw), new Vector3f(-1, 0, 0.4f));
-                handTo(out, false, Animator.toModel(lh, pos, bodyYaw), new Vector3f(1, 0, 0.4f));
-                float let = smooth01((u - 0.62f) / 0.22f);
-                if (let > 0) {
-                    Fluid.toward(out, Bone.RIGHT_ARM, let, -10, 0, 78);
-                    Fluid.toward(out, Bone.LEFT_ARM, let, -10, 0, -78);
-                    Fluid.toward(out, Bone.RIGHT_FOREARM, let, 12, 0, 0);
-                    Fluid.toward(out, Bone.LEFT_FOREARM, let, 12, 0, 0);
+                float grip = 1 - smooth01((u - PRESS_U + 0.02f) / 0.08f);
+                if (grip > 0) {
+                    handTo(out, true, Animator.toModel(rh, pos, bodyYaw), new Vector3f(-1, 0, 0.4f));
+                    handTo(out, false, Animator.toModel(lh, pos, bodyYaw), new Vector3f(1, 0, 0.4f));
+                }
+                // Off it: the hands to the shins in the tuck, then out wide for the landing.
+                float off = 1 - grip;
+                if (off > 0) {
+                    float wide = smooth01((u - 0.72f) / 0.2f);
+                    float ap = MathHelper.lerp(wide, -58, -12), ar = MathHelper.lerp(wide, 10, 76), fp = MathHelper.lerp(wide, 40, 14);
+                    Fluid.toward(out, Bone.RIGHT_ARM, off, ap, 0, ar);
+                    Fluid.toward(out, Bone.LEFT_ARM, off, ap, 0, -ar);
+                    Fluid.toward(out, Bone.RIGHT_FOREARM, off, fp, 0, 0);
+                    Fluid.toward(out, Bone.LEFT_FOREARM, off, fp, 0, 0);
                 }
                 out.gait = false;
             }

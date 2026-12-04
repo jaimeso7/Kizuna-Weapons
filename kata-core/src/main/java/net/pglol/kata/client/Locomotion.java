@@ -30,7 +30,20 @@ public final class Locomotion {
         if (!p.isClimbing() || p.isOnGround() || p.isSneaking() || p.input.movementForward > -0.1f || p.getAbilities().flying
             || Rigging.ladderAt(p) == null) return false;
         Vec3d v = p.getVelocity();
-        double vy = Math.max(-0.6, Math.min(-0.22, v.y - 0.07));
+        // Builds to a quick (not falling) pace, and the hands squeeze it off over the last couple of
+        // blocks so the feet come down onto the ground rather than into it.
+        double vy = Math.max(-0.4, Math.min(-0.18, v.y - 0.04));
+        double below = 3;
+        net.minecraft.util.math.BlockPos.Mutable m = new net.minecraft.util.math.BlockPos.Mutable();
+        for (int i = 0; i <= 3; i++) {
+            m.set(p.getBlockX(), (int) Math.floor(p.getY() - 0.01) - i, p.getBlockZ());
+            var shape = p.getWorld().getBlockState(m).getCollisionShape(p.getWorld(), m);
+            if (!shape.isEmpty() && !p.getWorld().getBlockState(m).isIn(net.minecraft.registry.tag.BlockTags.CLIMBABLE)) {
+                below = p.getY() - (m.getY() + shape.getMax(net.minecraft.util.math.Direction.Axis.Y));
+                break;
+            }
+        }
+        if (below < 2.2) vy = Math.max(vy, -0.1 - 0.13 * Math.max(0, below) / 2.2);
         p.setVelocity(0, vy, 0);
         p.move(MovementType.SELF, new Vec3d(0, vy, 0));
         p.setVelocity(0, vy, 0);
