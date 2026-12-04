@@ -933,7 +933,9 @@ public final class Rigging {
         Vec3d chestAt = new Vec3d(bar.x, bar.y - 0.7, bar.z); // chest to the chain
         Vec3d over = bar.add(0, -0.35, 0).subtract(f.multiply(0.12)); // leaning over it
         Vec3d support = bar.add(0, -0.05, 0).subtract(f.multiply(0.1)); // straight arms, the chain at the hips
-        Vec3d crouch = new Vec3d(mountTo.x, mountTo.y + 0.45, mountTo.z); // a foot on it
+        // Both feet tucked up onto it behind the hands: the hips only a little above it, so the hands still
+        // reach it.
+        Vec3d crouch = bar.add(0, 0.2, 0).subtract(f.multiply(0.12));
         Vec3d stand = mountTo.add(0, HIPS, 0);
         if (u < PULL_END) {
             double k = smooth01((float) (u / PULL_END));
@@ -1752,15 +1754,16 @@ public final class Rigging {
                 // Each phase from the last: (legs, chest, hips' tilt, head).
                 float rl = MathHelper.lerp(pa, -8, -22), rs = MathHelper.lerp(pa, 10, 32), ll = rl, ls = rs;
                 float chest = MathHelper.lerp(pa, 0, 10), rootP = 0, head = MathHelper.lerp(pa, -10, -16);
-                // Over it: the legs kick back a little (the kip that gets the chest over), leaning in hard.
+                // Over it: the legs kick back a little (the kip that gets the chest over), leaning in over it.
                 rl = MathHelper.lerp(pb, rl, 18); rs = MathHelper.lerp(pb, rs, 30); ll = MathHelper.lerp(pb, ll, 14); ls = MathHelper.lerp(pb, ls, 26);
-                chest = MathHelper.lerp(pb, chest, 38); rootP = MathHelper.lerp(pb, rootP, 14); head = MathHelper.lerp(pb, head, 10);
+                chest = MathHelper.lerp(pb, chest, 26); rootP = MathHelper.lerp(pb, rootP, 8); head = MathHelper.lerp(pb, head, 6);
                 // Pressed up: straight arms, the body upright over the hands, legs hanging.
                 rl = MathHelper.lerp(pc, rl, 4); rs = MathHelper.lerp(pc, rs, 6); ll = MathHelper.lerp(pc, ll, 2); ls = MathHelper.lerp(pc, ls, 8);
                 chest = MathHelper.lerp(pc, chest, 18); rootP = MathHelper.lerp(pc, rootP, 6); head = MathHelper.lerp(pc, head, 0);
-                // A knee up and the foot on it by the hands; the other leg still hanging; leaning over the knee.
-                rl = MathHelper.lerp(pd, rl, -112); rs = MathHelper.lerp(pd, rs, 124); ll = MathHelper.lerp(pd, ll, 14); ls = MathHelper.lerp(pd, ls, 22);
-                chest = MathHelper.lerp(pd, chest, 42); rootP = MathHelper.lerp(pd, rootP, 18); head = MathHelper.lerp(pd, head, -8);
+                // Both knees tucked up together and the feet set on it behind the hands (one move, no
+                // stepping), leaning over them.
+                rl = MathHelper.lerp(pd, rl, -112); rs = MathHelper.lerp(pd, rs, 128); ll = MathHelper.lerp(pd, ll, -106); ls = MathHelper.lerp(pd, ls, 124);
+                chest = MathHelper.lerp(pd, chest, 40); rootP = MathHelper.lerp(pd, rootP, 22); head = MathHelper.lerp(pd, head, -6);
                 out.set(Bone.ROOT, rootP, yawRel, 0);
                 out.set(Bone.CHEST, chest, 0, 0);
                 out.set(Bone.HEAD, head, 0, 0);
@@ -1770,12 +1773,11 @@ public final class Rigging {
                 // the body coming upright over them. (Not the rope stance yet: that's the rope's own, once
                 // the climb is over.)
                 if (standK > 0) {
-                    float lk = smooth01(standK / 0.6f); // the second foot first, then the rise
                     out.set(Bone.ROOT, Pose.PITCH, MathHelper.lerp(standK, rootP, 6));
                     out.set(Bone.RIGHT_LEG, MathHelper.lerp(standK, rl, -32), 0, 3);
                     out.set(Bone.RIGHT_SHIN, MathHelper.lerp(standK, rs, 52), 0, 0);
-                    out.set(Bone.LEFT_LEG, MathHelper.lerp(lk, ll, -30), 0, -3);
-                    out.set(Bone.LEFT_SHIN, MathHelper.lerp(lk, ls, 50), 0, 0);
+                    out.set(Bone.LEFT_LEG, MathHelper.lerp(standK, ll, -30), 0, -3);
+                    out.set(Bone.LEFT_SHIN, MathHelper.lerp(standK, ls, 50), 0, 0);
                     out.set(Bone.CHEST, Pose.PITCH, MathHelper.lerp(standK, chest, 16));
                     out.set(Bone.HEAD, Pose.PITCH, MathHelper.lerp(standK, head, 4));
                     out.offset[1] += 2.2f * standK; // still low on bent knees
@@ -1785,12 +1787,12 @@ public final class Rigging {
                 double across = rightV.dotProduct(uu);
                 Vec3d rh = onLine.add(uu.multiply(0.3 * across)), lh = onLine.add(uu.multiply(-0.3 * across));
                 // (Let go only once both feet are on it and the body's coming up: the last of the rise.)
-                float grip = 1 - smooth01((u - 0.9f) / 0.08f);
+                float grip = 1 - smooth01((u - (SQUAT_END + 0.01f)) / 0.07f);
                 // (Elbows out behind on the pull, turning round over the top of the hands for the support:
                 // eased round, never flipped.)
-                float pk = pb;
-                Vector3f poleR = new Vector3f(-1, 0, 0.4f).lerp(new Vector3f(-0.6f, 0, -0.6f), pk);
-                Vector3f poleL = new Vector3f(1, 0, 0.4f).lerp(new Vector3f(0.6f, 0, -0.6f), pk);
+                // (Elbows out to the sides hanging, down under the hands on the pull, back behind on top of it.)
+                Vector3f poleR = new Vector3f(-1, 0, 0.3f).lerp(new Vector3f(-0.4f, 1, 0.4f), pa).lerp(new Vector3f(-0.25f, 0.3f, 1), pb);
+                Vector3f poleL = new Vector3f(1, 0, 0.3f).lerp(new Vector3f(0.4f, 1, 0.4f), pa).lerp(new Vector3f(0.25f, 0.3f, 1), pb);
                 if (grip > 0) {
                     handTo(out, true, Animator.toModel(rh, pos, bodyYaw), poleR);
                     handTo(out, false, Animator.toModel(lh, pos, bodyYaw), poleL);
