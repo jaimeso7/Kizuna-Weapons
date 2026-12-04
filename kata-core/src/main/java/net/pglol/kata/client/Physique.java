@@ -311,20 +311,24 @@ public final class Physique {
         }
         // Laid over the pose. A hand or foot that's holding on (a chain, a ladder, a ledge) stays where it
         // holds: the weight shows in the body hanging off it, not in the limb sliding off its hold.
-        float armHold = 0, legHold = 0;
+        float armHold = 0, legHold = 0, body = 1;
         if (e instanceof net.minecraft.entity.player.PlayerEntity pl) {
             Rigging.Mode rm = Rigging.of(pl);
             if (rm == Rigging.Mode.HANG || rm == Rigging.Mode.CLIMB || rm == Rigging.Mode.MOUNT) armHold = 1;
             if (rm == Rigging.Mode.CLIMB || rm == Rigging.Mode.ROPE) legHold = 1;
             if (pl.isClimbing() && Rigging.ladderAt(pl) != null) armHold = legHold = 1;
             armHold = Math.max(armHold, Parkour.handWeight(pl));
+            // Flipping up onto a chain: the body's being thrown round on purpose (the climb's own rise and
+            // fall isn't a blow to sway from).
+            if (rm == Rigging.Mode.MOUNT) legHold = 1;
+            body = rm == Rigging.Mode.MOUNT ? 0.2f : 1;
         }
         for (Bone b : BONES) {
             int i = b.ordinal();
             float keep = switch (b) {
                 case RIGHT_ARM, LEFT_ARM, RIGHT_FOREARM, LEFT_FOREARM -> 1 - armHold;
                 case RIGHT_LEG, LEFT_LEG, RIGHT_SHIN, LEFT_SHIN -> 1 - legHold;
-                default -> 1;
+                default -> body;
             };
             if (keep <= 0) continue;
             if (Fluid.hinge(b)) {
@@ -338,7 +342,7 @@ public final class Physique {
                 if (Math.abs(give) > 1e-3f) out.set(b, a, out.get(b, a) + give);
             }
         }
-        for (int a = 0; a < 3; a++) out.offset[a] += s.move[a];
+        for (int a = 0; a < 3; a++) out.offset[a] += s.move[a] * body;
     }
 
     /** The push of the body's own motion on a part (degrees a second squared). */

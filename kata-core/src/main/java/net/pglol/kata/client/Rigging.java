@@ -1039,6 +1039,7 @@ public final class Rigging {
             SHOWN.remove(id);
             SHOWN_N.remove(id);
             ENTER_FROM.remove(id);
+            ENTER_MODE.remove(id);
             poseIn(p, td, out);
             return;
         }
@@ -1046,8 +1047,12 @@ public final class Rigging {
         // underneath carries on (no limbs twitching through from them), eased in from how it came on.
         long nowE = System.nanoTime();
         if (ENTER_MODE.get(id) != m0 || !ENTER_FROM.containsKey(id)) {
-            ENTER_FROM.put(id, out.copy());
+            // From one hold to the next (hanging into the flip up, the flip onto standing on it): from the
+            // body as it was last drawn, not from whatever's underneath.
+            Pose drawn = SHOWN.get(id);
+            ENTER_FROM.put(id, ENTER_MODE.get(id) != null && ENTER_MODE.get(id) != Mode.NONE && drawn != null ? drawn.copy() : out.copy());
             ENTER_N.put(id, nowE);
+            ENTER_FROM_FLIP.put(id, ENTER_MODE.get(id) == Mode.MOUNT);
             ENTER_MODE.put(id, m0);
         }
         for (Bone b : Bone.values()) out.set(b, 0, 0, 0);
@@ -1065,7 +1070,10 @@ public final class Rigging {
         long now = System.nanoTime();
         Long lastN = SHOWN_N.put(id, now);
         Pose prev = SHOWN.get(id);
-        if (prev != null && lastN != null && m0 != Mode.MOUNT) {
+        // (Just out of the flip: its last frames are written as a turned-over body, which eased angle by
+        // angle would swing round the long way; the getting-on blend below takes it instead.)
+        boolean fromFlip = ENTER_FROM_FLIP.getOrDefault(id, false) && (nowE - ENTER_N.getOrDefault(id, 0L)) / 1e9f < 0.35f;
+        if (prev != null && lastN != null && m0 != Mode.MOUNT && !fromFlip) {
             float dt = MathHelper.clamp((now - lastN) / 1e9f, 0, 0.1f);
             float f = 1 - (float) Math.exp(-dt * 16);
             for (Bone b : SMOOTHED) for (int ax = 0; ax < 3; ax++) {
@@ -1088,13 +1096,14 @@ public final class Rigging {
             // Each bone as one rotation (a body coming in out of a flip or a twist blends round the short
             // way, not angle by angle through some other pose).
             for (Bone b : Bone.values()) {
-                if (b == Bone.ROOT) {
+                if (b == Bone.ROOT && !ENTER_FROM_FLIP.getOrDefault(id, false)) {
                     for (int ax = 0; ax < 3; ax++) {
                         float a0 = from.get(b, ax);
                         out.set(b, ax, a0 + MathHelper.wrapDegrees(out.get(b, ax) - a0) * k);
                     }
                     continue;
                 }
+                // (Out of a flip the body's turn can be written either of two ways: as one rotation.)
                 float tp = out.get(b, Pose.PITCH), ty = out.get(b, Pose.YAW), tr = out.get(b, Pose.ROLL);
                 out.set(b, from.get(b, Pose.PITCH), from.get(b, Pose.YAW), from.get(b, Pose.ROLL));
                 Fluid.toward(out, b, k, tp, ty, tr);
@@ -1206,6 +1215,7 @@ public final class Rigging {
     private static final Map<Integer, Pose> ENTER_FROM = new HashMap<>();
     private static final Map<Integer, Long> ENTER_N = new HashMap<>();
     private static final Map<Integer, Mode> ENTER_MODE = new HashMap<>();
+    private static final Map<Integer, Boolean> ENTER_FROM_FLIP = new HashMap<>();
 
     private static final Map<Integer, Pose> SHOWN = new HashMap<>();
     private static final Map<Integer, Long> SHOWN_N = new HashMap<>();
