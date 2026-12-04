@@ -130,6 +130,15 @@ public final class KataNet {
     /** Sliding, as this side sees it (set by the client for bodies in its own world). */
     public static java.util.function.Predicate<net.minecraft.entity.player.PlayerEntity> CLIENT_SLIDING = p -> false;
 
+    /** Holding a chain, bars or a rope, as this side sees it (set by the client for bodies in its own world). */
+    public static java.util.function.Predicate<net.minecraft.entity.player.PlayerEntity> CLIENT_HOLDING = p -> false;
+
+    public static boolean holding(net.minecraft.entity.player.PlayerEntity p) {
+        if (p.getWorld().isClient) return CLIENT_HOLDING.test(p);
+        int[] m = MODES.get(p.getUuid());
+        return m != null && m[0] >= 16 && m[0] <= 20;
+    }
+
     public static boolean sliding(net.minecraft.entity.player.PlayerEntity p) {
         if (p.getWorld().isClient) return CLIENT_SLIDING.test(p);
         int[] m = MODES.get(p.getUuid());

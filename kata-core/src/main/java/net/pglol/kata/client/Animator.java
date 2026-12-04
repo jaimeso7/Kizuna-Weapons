@@ -1131,10 +1131,12 @@ public final class Animator {
      */
     static Pose slidePose(float secs) {
         Pose sl = new Pose();
-        sl.set(Bone.ROOT, -42, 0, -6);
-        sl.set(Bone.CHEST, 26, 0, 4).set(Bone.HEAD, 22, 0, 0);
-        sl.set(Bone.RIGHT_LEG, -48, 2, 4).set(Bone.RIGHT_SHIN, 4, 0, 0);
-        sl.set(Bone.LEFT_LEG, 6, 0, -14).set(Bone.LEFT_SHIN, 112, 0, 0);
+        // (Leant back far enough that the folded leg rides clear of the ground: its knee forward and up,
+        // the foot tucked in under the other thigh, not dug in.)
+        sl.set(Bone.ROOT, -50, 0, -8);
+        sl.set(Bone.CHEST, 30, 0, 4).set(Bone.HEAD, 26, 0, 0);
+        sl.set(Bone.RIGHT_LEG, -40, 2, 4).set(Bone.RIGHT_SHIN, 4, 0, 0);
+        sl.set(Bone.LEFT_LEG, -62, 0, -22).set(Bone.LEFT_SHIN, 96, 0, 0);
         sl.set(Bone.RIGHT_ARM, -68, 0, 26).set(Bone.RIGHT_FOREARM, 26, 0, 0);
         sl.set(Bone.LEFT_ARM, 34, 0, -40).set(Bone.LEFT_FOREARM, 8, 0, 0);
         sl.offset[1] = 4f; // down low
@@ -1259,9 +1261,14 @@ public final class Animator {
             if (!s.wasHang && mode == Parkour.Mode.HANG) {
                 // The catch: the legs carry on in towards the wall (and on sideways after a leap), and
                 // the body sags onto the arms before they take it.
-                s.dp = s.dr = 0;
+                s.dp = 0;
                 s.vp = -1.1f;
-                s.vr = Parkour.view(p).side() * (p == MinecraftClient.getInstance().player ? Parkour.catchSwing : 2.2f);
+                float swing = Parkour.view(p).side() * (p == MinecraftClient.getInstance().player ? Parkour.catchSwing : 2.2f);
+                // Caught on the move: already swinging on past the hand the instant it closes (not a beat later).
+                s.vr = swing;
+                s.dr = swing * 0.06f;
+                s.lr = swing * 0.05f;
+                s.lvr = swing * 0.8f;
                 s.lp = s.lr = s.lvp = s.lvr = 0;
                 s.sagV = 34;
             }

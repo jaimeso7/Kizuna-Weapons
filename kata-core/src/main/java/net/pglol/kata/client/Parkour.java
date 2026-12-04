@@ -693,7 +693,10 @@ public final class Parkour {
             case HANG -> {
                 Vec3d at = p.getPos();
                 ticks++;
-                if (sneak) drop(p, 0.08);
+                // (Crouch held on from a slide that ended on this edge is still the slide's: let go of it
+                // first; a fresh press drops you.)
+                if (!sneak) sneakLatch = false;
+                if (sneak && !sneakLatch) drop(p, 0.08);
                 else if (jumpEdge && away) {
                     if (!backJump(p, at)) kickOff(p);
                 } else if ((toward(p) && ticks > 4 && (cyc == 0 || cyc == 3)) || (climbAsk && !jumpEdge && ticks > 2)) {
@@ -1114,6 +1117,9 @@ public final class Parkour {
             dir = faced; // turning round through the flight (see hangYaw)
             side = 3; // (the animator: still down in the slide as it whips round)
             catchSwing = (float) MathHelper.clamp(slideSpeed * 6, 1.2, 3.2);
+            sneakLatch = true; // still holding crouch from the slide: that's not letting go of the edge
+            // The view swings round with the body to face the wall (eased, a little each frame).
+            Fight.guide(MathHelper.wrapDegrees(back.asRotation() - p.getYaw()));
             p.fallDistance = 0;
             p.getWorld().playSound(p.getX(), p.getY(), p.getZ(), net.minecraft.sound.SoundEvents.ENTITY_PLAYER_ATTACK_SWEEP, net.minecraft.sound.SoundCategory.PLAYERS, 0.5f, 1.4f, false);
             return true;
@@ -1487,6 +1493,7 @@ public final class Parkour {
         embedT = 30;
     }
     // The run slide: which way, how fast (blocks a tick), and ticks off the ground.
+    private static boolean sneakLatch;
     private static Vec3d slideDir = Vec3d.ZERO;
     private static double slideSpeed, slideGroundY;
     private static int slideAir;
@@ -1525,7 +1532,9 @@ public final class Parkour {
 
     /** Where a leap from `from` to `to` is at k (0..1): off fast, easing into the catch, lifted by lift. */
     private static Vec3d arc(float k, double lift) {
-        float u = 1 - (1 - k) * (1 - k);
+        // (A lunge at a ledge beside you arrives at speed, not eased to a stop: the swing on under the hand
+        // is that speed carrying on, from the very moment it closes.)
+        float u = airCatching ? k * (0.6f + 0.4f * k) : 1 - (1 - k) * (1 - k);
         double up = lift * MathHelper.sin(MathHelper.PI * k);
         return new Vec3d(MathHelper.lerp(u, from.x, to.x), MathHelper.lerp(u, from.y, to.y) + up, MathHelper.lerp(u, from.z, to.z));
     }

@@ -21,6 +21,7 @@ public final class KataClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         net.pglol.kata.KataNet.CLIENT_SLIDING = p -> Parkour.view(p).mode() == Parkour.Mode.SLIDE;
+        net.pglol.kata.KataNet.CLIENT_HOLDING = p -> Rigging.of(p) != Rigging.Mode.NONE;
         for (var c : net.fabricmc.loader.api.FabricLoader.getInstance().getEntrypointContainers(net.pglol.kata.api.KataApi.CLIENT_ENTRYPOINT, net.pglol.kata.api.client.KataClientAddon.class)) {
             try {
                 c.getEntrypoint().initClient();
@@ -66,6 +67,7 @@ public final class KataClient implements ClientModInitializer {
             float dt = lastFrame == 0 ? 0 : Math.min(0.1f, (now - lastFrame) / 1e9f);
             lastFrame = now;
             Animator.newFrame();
+            Fight.guideFrame(); // the view turned where it's being guided, smoothly, a little each frame
             Fight.frame(MinecraftClient.getInstance(), ctx.tickCounter().getTickDelta(false), dt);
             Grip.frame(MinecraftClient.getInstance(), ctx.tickCounter().getTickDelta(false));
         });

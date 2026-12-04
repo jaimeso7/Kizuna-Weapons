@@ -19,6 +19,11 @@ public abstract class SlidePoseMixin {
         if (net.pglol.kata.KataNet.sliding(self)) {
             self.setPose(EntityPose.SWIMMING);
             ci.cancel();
+        } else if (net.pglol.kata.KataNet.holding(self)) {
+            // On a chain, bars or a rope: the body's partly in the thing it holds, which Minecraft would take
+            // for no room to stand (and draw as a crawl, face down). It's standing (or hanging): as drawn.
+            self.setPose(EntityPose.STANDING);
+            ci.cancel();
         }
     }
 

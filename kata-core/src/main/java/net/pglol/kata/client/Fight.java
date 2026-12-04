@@ -1003,6 +1003,35 @@ public final class Fight {
         return airborne(p) ? Fighting.AIR : stance;
     }
 
+    // ---- guiding the view: turns asked for (squaring up to someone, a lunge's aim, swinging round onto a
+    // ledge) are eased in a little every frame, never stepped in a tick ----
+
+    private static float guidePending;
+    private static long guideAt;
+
+    /** Turn the view (and body) this many degrees, smoothly over the next few frames. */
+    static void guide(float degrees) {
+        guidePending = MathHelper.clamp(guidePending + degrees, -200, 200);
+    }
+
+    /** Every frame: the next bit of any guided turn. */
+    static void guideFrame() {
+        long now = System.nanoTime();
+        float dt = guideAt == 0 ? 0.016f : MathHelper.clamp((now - guideAt) / 1e9f, 0.001f, 0.1f);
+        guideAt = now;
+        var p = MinecraftClient.getInstance().player;
+        if (p == null || Math.abs(guidePending) < 0.01f) {
+            guidePending = 0;
+            return;
+        }
+        float step = guidePending * (1 - (float) Math.exp(-dt * 12));
+        guidePending -= step;
+        p.setYaw(p.getYaw() + step);
+        p.prevYaw += step;
+        p.setBodyYaw(p.getBodyYaw() + step);
+        p.prevBodyYaw += step;
+    }
+
     /** Left button pressed. True when Kata handles it (bare fists). */
     public static boolean attack() {
         ClientPlayerEntity p = MinecraftClient.getInstance().player;
@@ -1284,9 +1313,7 @@ public final class Fight {
             float wantYaw = (float) Math.toDegrees(Math.atan2(-dir.x, dir.z));
             float diff = MathHelper.wrapDegrees(wantYaw - p.getYaw());
             if (Math.abs(diff) < 100) {
-                float turn = MathHelper.clamp(diff * 0.3f, -14, 14);
-                p.setYaw(p.getYaw() + turn);
-                p.setBodyYaw(p.getYaw());
+                guide(MathHelper.clamp(diff * 0.3f, -14, 14));
             }
         }
     }
@@ -1329,9 +1356,7 @@ public final class Fight {
                     float want = (float) Math.toDegrees(Math.atan2(-to.x, to.z));
                     float diff = MathHelper.wrapDegrees(want - p.getYaw());
                     if (Math.abs(diff) < 75) {
-                        float turn = MathHelper.clamp(diff * 0.55f * lungeTurn, -18 * lungeTurn, 18 * lungeTurn);
-                        p.setYaw(p.getYaw() + turn);
-                        p.setBodyYaw(p.getYaw());
+                        guide(MathHelper.clamp(diff * 0.55f * lungeTurn, -18 * lungeTurn, 18 * lungeTurn));
                     }
                 }
             }
