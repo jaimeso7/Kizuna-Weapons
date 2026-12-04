@@ -56,6 +56,7 @@ public final class KataCore implements ModInitializer {
         if (SLAMMED.size() > 512) SLAMMED.clear();
         float dmg = (float) (Math.min(speed, 4) * 10 - 3);
         if (dmg > 0.5f && !p.isCreative() && !p.isSpectator()) p.damage(p.getDamageSources().flyIntoWall(), dmg);
+        Walls.slam(p, speed); // and the wall takes it too
     }
 
     /** Braced in the last half second: the landing is caught. */
@@ -92,6 +93,17 @@ public final class KataCore implements ModInitializer {
                 c.getSource().sendFeedback(() -> Text.literal("Removed " + count + " dumm" + (count == 1 ? "y." : "ies.")), true);
                 return count;
             })))
+            .then(CommandManager.literal("walls")
+                .then(CommandManager.literal("on").executes(c -> {
+                    Walls.breaking = true;
+                    c.getSource().sendFeedback(() -> Text.literal("Walls break under blows (and grow back)."), true);
+                    return 1;
+                }))
+                .then(CommandManager.literal("off").executes(c -> {
+                    Walls.breaking = false;
+                    c.getSource().sendFeedback(() -> Text.literal("Walls only crack now."), true);
+                    return 1;
+                })))
             .then(CommandManager.literal("testzone").executes(c -> {
                 ServerPlayerEntity p = c.getSource().getPlayerOrThrow();
                 int n = TestZone.build(p);
@@ -103,6 +115,7 @@ public final class KataCore implements ModInitializer {
         Fighting.register();
         Injuries.register();
         Meditation.register();
+        Walls.register();
         Kit.GEAR.identifier(); // the gear attachment is registered with the player's data
         ServerTickEvents.END_SERVER_TICK.register(Meditation::tick);
         ServerTickEvents.END_SERVER_TICK.register(Kit::tick);

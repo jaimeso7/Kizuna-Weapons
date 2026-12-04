@@ -148,7 +148,7 @@ public final class Rigging {
         lastSneak = sneak;
         if (cooldown > 0) cooldown--;
         boolean free = p.getAbilities().flying || p.isSpectator() || p.hasVehicle() || p.isTouchingWater() || p.isFallFlying() || p.isDead()
-            || Parkour.view(p).mode() == Parkour.Mode.RAGDOLL || Grip.involved() || Meditate.local;
+            || Parkour.view(p).mode() == Parkour.Mode.RAGDOLL || Parkour.splatted() || Grip.involved() || Meditate.local;
         if (free) {
             if (mode != Mode.NONE) leave(p, Vec3d.ZERO);
             return false;

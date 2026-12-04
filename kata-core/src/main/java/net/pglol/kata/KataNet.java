@@ -123,6 +123,8 @@ public final class KataNet {
     public static final int BRACE = 31;
     /** Act mode meaning "slammed into a wall"; side carries the speed (twentieths of a block a tick). */
     public static final int IMPACT = 32;
+    /** The parkour mode a body stuck stunned against a wall it was knocked into is in (as its number is sent). */
+    public static final int SPLATTED = 11;
     /** Server -> client (FightOf): an animation on that body (a: its number, see KataApi; -1 stop). */
     public static final int ANIM = 60;
     /** Powers and skills (see net.pglol.kata.api.Skills). Server -> the player: SKILL_RANK (a: ability << 8 | rank),

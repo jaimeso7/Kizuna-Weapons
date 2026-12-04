@@ -70,7 +70,7 @@ public final class Parkour {
     /** While limp: the feet's height against the pelvis (eases to a hip's height). */
     private static double ragOff = Double.NaN;
 
-    public enum Mode { NONE, VAULT, HANG, RUNUP, PULL, MANTLE, HOP, CORNER, LAND, FACEPLANT, RAGDOLL }
+    public enum Mode { NONE, VAULT, HANG, RUNUP, PULL, MANTLE, HOP, CORNER, LAND, FACEPLANT, RAGDOLL, SPLAT }
 
     /** What the animator needs: the move, how far into it (0..1), shuffle side, step phase, seconds in. */
     /** rough: how hard a landing was (0..1). */
@@ -230,7 +230,7 @@ public final class Parkour {
             }
             return dir.asRotation();
         }
-        return p.getHorizontalFacing().asRotation();
+        return wallOf(p, p.getPos()).asRotation();
     }
 
     /** On a wall (hanging, rounding a corner, pulling up, springing up): the body faces it. */
@@ -291,7 +291,21 @@ public final class Parkour {
         }
         Remote r = REMOTE.get(p.getId());
         if (r == null || (r.mode != Mode.HANG && r.mode != Mode.CORNER)) return null;
-        return handPoints(p.getWorld(), at, p.getHorizontalFacing(), at.y + HANG_H);
+        return handPoints(p.getWorld(), at, wallOf(p, at), at.y + HANG_H);
+    }
+
+    /**
+     * The wall someone else is hanging on (they can look anywhere while they hang): the side with a lip at
+     * their hands, nearest the way they face.
+     */
+    static Direction wallOf(PlayerEntity p, Vec3d at) {
+        Direction face = p.getHorizontalFacing();
+        double y = at.y + HANG_H;
+        for (Direction d : new Direction[] {face, face.rotateYClockwise(), face.rotateYCounterclockwise(), face.getOpposite()}) {
+            Vec3d q = new Vec3d(at.x + d.getOffsetX() * 0.5, y - 0.03, at.z + d.getOffsetZ() * 0.5);
+            if (holdable(p.getWorld(), q) || holdable(p.getWorld(), q.add(d.getOffsetX() * 0.1, 0, d.getOffsetZ() * 0.1))) return d;
+        }
+        return face;
     }
 
     // ---- everyone else, from the server ----
@@ -324,7 +338,7 @@ public final class Parkour {
         // Short moves fade on their own; a hang or a ragdoll lasts until their game says otherwise (it
         // keeps saying so every second; if that stops for 4 s, they are let go of).
         boolean lasting = r.mode == Mode.HANG || r.mode == Mode.RAGDOLL;
-        if (lasting ? (System.nanoTime() - r.heard) / 1e9f > 4 : secs > 2) return View.NONE; // lasting: until their heartbeat stops
+        if (lasting ? (System.nanoTime() - r.heard) / 1e9f > 4 : secs > (r.mode == Mode.SPLAT ? 3.2f : 2)) return View.NONE; // lasting: until their heartbeat stops
         float moved = (float) Math.sqrt(p.squaredDistanceTo(p.prevX, p.prevY, p.prevZ));
         float prog = r.mode == Mode.LAND ? Math.min(1, secs / (landTicksOf(r.side, 0.5f) / 20f)) : progress(r.mode, secs);
         return new View(r.mode, prog, r.side, secs * 9 * Math.min(1, moved * 12), secs, 0.5f);
@@ -645,7 +659,7 @@ public final class Parkour {
                 // On a wall in a cling (a double jump): no climbing out of it; the jump is the wall jump.
                 if (Fight.clinging() || Fight.noLedge()) { }
                 else if (!ground && intent != Intent.NONE && wall(p, at, 0.3, 1.7)) reach(p, at, climbAsk);
-                else if (!ground && mode == Mode.NONE) reflex(p, sneak, false, jump && pressAge >= 3);
+                else if (!ground && mode == Mode.NONE) reflex(p, sneak, false, jump || pressAge < 14);
             }
             case VAULT -> {
                 ticks++;
@@ -710,9 +724,48 @@ public final class Parkour {
             case FACEPLANT -> {
                 if (++ticks >= FACEPLANT_TICKS) set(Mode.NONE);
             }
+            case SPLAT -> {
+                ticks++;
+                // Grabbed off it: the hold takes the body.
+                if (Grip.involved()) {
+                    set(Mode.NONE);
+                    break;
+                }
+                // Hit again while stuck there: it keeps you there a little longer (a beat a blow, not forever).
+                if (p.hurtTime == p.maxHurtTime && p.hurtTime > 0) splatEnd = Math.min(SPLAT_MAX, Math.max(splatEnd, ticks + 12));
+                if (ticks >= splatEnd) {
+                    // Coming off it: pushed off the wall onto your feet.
+                    set(Mode.NONE);
+                    p.setVelocity(-splatDir.getOffsetX() * 0.12, 0.05, -splatDir.getOffsetZ() * 0.12);
+                }
+            }
             case RAGDOLL -> {
                 ticks++;
                 Ragdoll r = Ragdoll.of(p);
+                // Knocked flying by a fight into a wall: stuck there stunned (it can be hit, or grabbed off it).
+                // (The limp body flies on its own: it's the body that's watched, stopping dead with a wall
+                // right there the way it was going.)
+                if (combatFlight > 0) {
+                    combatFlight--;
+                    if (r != null) {
+                        Vec3d pel = r.pelvis();
+                        if (lastPel != null) {
+                            Vec3d d = pel.subtract(lastPel);
+                            double hs = Math.hypot(d.x, d.z);
+                            if (ticks > 1 && pelSpeed > 0.2 && hs < pelSpeed * 0.35) {
+                                Vec3d way = new Vec3d(pelDir.x, 0, pelDir.z).normalize();
+                                Vec3d probe = pel.add(way.multiply(0.45));
+                                if (!p.getWorld().isSpaceEmpty(new Box(probe.x - 0.1, pel.y - 0.1, probe.z - 0.1, probe.x + 0.1, pel.y + 0.5, probe.z + 0.1))) {
+                                    splat(p, way.multiply(pelSpeed));
+                                    break;
+                                }
+                            }
+                            pelSpeed = hs;
+                            pelDir = d;
+                        }
+                        lastPel = pel;
+                    }
+                }
                 // Still in the air and not yet hit anything: a hand can still find a lip.
                 // Still in the air: a hand can still find a lip. The limp body catches it (it keeps hanging
                 // limp from its hands, swinging), and takes hold properly if it comes round still there.
@@ -1114,16 +1167,32 @@ public final class Parkour {
         boolean fall = !sneak && (limp || fallen >= 2.5) && vy <= -0.35 && vy >= -1.1 && cooldown == 0;
         // Jump held through the air, at the top of it or coming down: the hands go for a lip at your side
         // too, the one you're looking towards.
-        boolean reach = !limp && reaching && !sneak && cooldown == 0 && vy < 0.12 && vy >= -1.1;
+        boolean reach = !limp && reaching && !sneak && cooldown == 0 && vy >= -1.1;
         if (!fall && !reach) return false;
         Direction keep = dir;
         Direction face = p.getHorizontalFacing();
         Vec3d at = p.getPos();
         Vec3d vel = p.getVelocity();
         Vec3d look = Vec3d.fromPolar(0, p.getYaw());
+        // Where the keys are taking you (pressed up against it counts as going for it).
+        Vec3d wish = look.multiply(p.input.movementForward).add(new Vec3d(look.z, 0, -look.x).multiply(p.input.movementSideways));
         for (Direction d : new Direction[] {face, face.rotateYClockwise(), face.rotateYCounterclockwise(), face.getOpposite()}) {
             dir = d;
-            if (!fall && (d == face.getOpposite() || look.dotProduct(new Vec3d(d.getOffsetX(), 0, d.getOffsetZ())) < 0.25)) continue;
+            Vec3d dv = new Vec3d(d.getOffsetX(), 0, d.getOffsetZ());
+            boolean wanted = look.dotProduct(dv) > 0.25 || wish.dotProduct(dv) > 0.3;
+            if (!fall && !wanted) continue;
+            if (reach && wanted) {
+                // Low enough to get onto: up onto it from the side, turning into it.
+                Double top = wall(p, at, 0.1, 1.2) ? ledge(p, at, at.y, -0.3, 1.4) : null;
+                if (top != null) {
+                    int fromSide = d == face ? 0 : d == face.rotateYClockwise() ? 1 : -1;
+                    if (startPath(p, Mode.MANTLE, top)) {
+                        side = fromSide;
+                        return true;
+                    }
+                }
+                if (vy > 0.12) continue; // a lip: only once the jump has topped out
+            }
             if (!wall(p, at, 0.3, 1.7)) continue;
             Double l = lip(p, at, at.y, 1.3, 2.3);
             if (l == null || (!limp && l > peakY + 0.5)) continue; // not one you've just come off
@@ -1134,6 +1203,7 @@ public final class Parkour {
                 Vec3d hang = new Vec3d(hold.x, l - HANG_H, hold.z);
                 if (r == null || !empty(p, column(hang.x, hang.y, hang.z, 1.8))) continue;
                 Vec3d[] hands = handPoints(p.getWorld(), hang, d, l);
+                if (!holdable(p.getWorld(), hands[0]) || !holdable(p.getWorld(), hands[1]) || hands[0].squaredDistanceTo(hands[1]) < 0.09) continue;
                 r.pin(hands[0], hands[1]);
                 ledgeY = l;
                 limpHang = hang;
@@ -1171,11 +1241,50 @@ public final class Parkour {
         airVel = v;
         p.setVelocity(v);
         combatDown = true; // a fight's knockdown: up again quickly
+        combatFlight = 25; // and a wall in the way stops you dead against it
+        lastPel = null;
+        pelSpeed = 0;
         landRough = 1;
         stoodUp = false;
         stepIn = 0;
         p.setSprinting(false);
         set(Mode.RAGDOLL);
+    }
+
+    // ---- stuck against a wall you were knocked into ----
+
+    private static int combatFlight, splatEnd;
+    private static Vec3d lastPel, pelDir = Vec3d.ZERO;
+    private static double pelSpeed;
+    private static Direction splatDir = Direction.NORTH;
+    private static final int SPLAT_TICKS = 30, SPLAT_MAX = 60;
+
+    /** Stuck stunned against a wall (no strikes, no guard, no moving off it). */
+    public static boolean splatted() {
+        return mode == Mode.SPLAT;
+    }
+
+    /** The way the wall is from someone stuck to it (theirs as they sent it; yours as it is). */
+    static Direction splatWall(PlayerEntity p) {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        if (mc.player != null && p.getId() == mc.player.getId()) return splatDir;
+        return Direction.fromHorizontal(Math.max(0, view(p).side()));
+    }
+
+    private static void splat(ClientPlayerEntity p, Vec3d v) {
+        splatDir = Direction.getFacing(v.x, 0, v.z);
+        combatFlight = 0;
+        Ragdoll.stop(p);
+        set(Mode.SPLAT);
+        side = splatDir.getHorizontal(); // (sent: everyone sees which wall)
+        splatEnd = SPLAT_TICKS;
+        p.setVelocity(Vec3d.ZERO);
+        p.fallDistance = 0;
+        Afterimages.stun(p.getId());
+        ImpactFrames.jolt(0, 6, 0.8f);
+        double hs = v.horizontalLength();
+        if (ClientPlayNetworking.canSend(KataNet.Act.ID))
+            ClientPlayNetworking.send(new KataNet.Act(KataNet.IMPACT, (int) Math.min(127, Math.round(hs * 20))));
     }
 
     /** Where a leap from `from` to `to` is at k (0..1): off fast, easing into the catch, lifted by lift. */
@@ -1542,6 +1651,15 @@ public final class Parkour {
                     return true;
                 }
                 p.move(MovementType.SELF, new Vec3d(0, vy, 0));
+                return true;
+            }
+            case SPLAT -> {
+                // Held against it, sliding slowly down it to the ground.
+                Vec3d v = new Vec3d(splatDir.getOffsetX() * 0.02, p.isOnGround() ? 0 : -0.035, splatDir.getOffsetZ() * 0.02);
+                p.setVelocity(v);
+                p.move(MovementType.SELF, v);
+                p.setVelocity(Vec3d.ZERO);
+                p.fallDistance = 0;
                 return true;
             }
             case FACEPLANT -> {

@@ -76,6 +76,8 @@ public final class Animator {
         boolean wasGround = true, first = true;
         /** The way the body faces a wall it's on, eased round from however it came at it (NaN: not on one). */
         float wallFace = Float.NaN;
+        /** Stuck to a wall: how far slumped down it (0 pinned up on it, 1 sat at its foot), and the way it faces. */
+        float splatSit, splatFace = Float.NaN;
         double fallSpeed;
         float land, run, fast, crouch, air, gaitW;
         // Hanging: the body as a pendulum under the hands (radians, radians per second).
@@ -146,7 +148,7 @@ public final class Animator {
         Ragdoll live = Ragdoll.of(p);
         // Someone else's body: their game has them up already, but here it finishes getting up (never a
         // snap from lying to standing).
-        boolean finishing = !local && s.ragdolled && rv.mode() != Parkour.Mode.RAGDOLL && live != null && !live.finished();
+        boolean finishing = !local && s.ragdolled && rv.mode() != Parkour.Mode.RAGDOLL && rv.mode() != Parkour.Mode.SPLAT && live != null && !live.finished();
         if (finishing) live.comeRound = true;
         if (rv.mode() == Parkour.Mode.RAGDOLL || finishing) {
             float by = MathHelper.lerpAngleDegrees(td, p.prevBodyYaw, p.bodyYaw);
@@ -291,6 +293,17 @@ public final class Animator {
         Meditate.pose(p, dt, out);
         KitClient.grabPose(p, out);
         Rigging.pose(p, td, out); // on a chain, bars, a rope
+        if (Parkour.view(p).mode() == Parkour.Mode.SPLAT) {
+            // Back to the wall it's stuck to (turned round to it from however it flew in).
+            float bodyY = MathHelper.lerpAngleDegrees(td, p.prevBodyYaw, p.bodyYaw);
+            float wallYaw = Parkour.splatWall(p).asRotation() + 180;
+            if (Float.isNaN(s.splatFace)) s.splatFace = bodyY + out.get(Bone.ROOT, Pose.YAW);
+            s.splatFace += MathHelper.wrapDegrees(wallYaw - s.splatFace) * Math.min(1, dt * 14);
+            out.set(Bone.ROOT, Pose.YAW, MathHelper.wrapDegrees(s.splatFace - bodyY));
+        } else {
+            s.splatFace = Float.NaN;
+            s.splatSit = 0;
+        }
         landing(p, out); // a roll or a scramble out of a caught landing
         Rigging.ladder(p, td, out); // on a ladder: hands on the rails, feet on the rungs
         // In the air at an edge ahead: arms up and out for it, a knee coming up, the body stretching.
@@ -1025,6 +1038,32 @@ public final class Animator {
                     }
                     weight = k > 0.88f ? MathHelper.clamp((1.05f - k) / 0.17f, 0, 1) : 1;
                     want.offset[1] += (vk == Parkour.VAULT_STEP ? 1.0f : 2.2f) * MathHelper.sin(MathHelper.PI * Math.min(1, k / 0.9f)); // carried a little lower over it
+                }
+                case SPLAT -> {
+                    // Slammed flat against it, back to it: arched into it, arms thrown out against it, the
+                    // head lolling; then the body slumps down it until it's sat at its foot, dazed.
+                    s.splatSit += ((p.isOnGround() ? 1 : 0) - s.splatSit) * Math.min(1, dt * 3);
+                    float slam = 1 - MathHelper.clamp(pv.secs() / 0.25f, 0, 1);
+                    float sit = smooth(s.splatSit);
+                    Pose pin = new Pose();
+                    pin.set(Bone.CHEST, -8 - 10 * slam, 0, 0).set(Bone.HEAD, 24 - 18 * slam, 8, 6);
+                    pin.set(Bone.RIGHT_ARM, 14, 0, 58 + 14 * slam).set(Bone.LEFT_ARM, 10, 0, -62 - 14 * slam);
+                    pin.set(Bone.RIGHT_FOREARM, 24, 0, 0).set(Bone.LEFT_FOREARM, 30, 0, 0);
+                    pin.set(Bone.RIGHT_LEG, 6, 0, 6).set(Bone.LEFT_LEG, -4, 0, -8);
+                    pin.set(Bone.RIGHT_SHIN, 14, 0, 0).set(Bone.LEFT_SHIN, 22, 0, 0);
+                    Pose slump = new Pose();
+                    slump.set(Bone.CHEST, 18, 0, 0).set(Bone.HEAD, 34, 12, 8);
+                    slump.set(Bone.RIGHT_ARM, -8, 0, 26).set(Bone.LEFT_ARM, -12, 0, -22);
+                    slump.set(Bone.RIGHT_FOREARM, 28, 0, 0).set(Bone.LEFT_FOREARM, 34, 0, 0);
+                    slump.set(Bone.RIGHT_LEG, -82, 6, 14).set(Bone.LEFT_LEG, -74, -6, -12);
+                    slump.set(Bone.RIGHT_SHIN, 64, 0, 0).set(Bone.LEFT_SHIN, 82, 0, 0);
+                    slump.offset[1] = 8.5f;
+                    want = Pose.lerp(pin, slump, sit);
+                    want.offset[2] += 1.6f; // pressed back into it
+                    // A dazed sway (it's the head that's gone).
+                    float st = pv.secs();
+                    want.set(Bone.HEAD, Pose.ROLL, want.get(Bone.HEAD, Pose.ROLL) + 6 * MathHelper.sin(st * 3.1f));
+                    want.set(Bone.CHEST, Pose.ROLL, 3 * MathHelper.sin(st * 2.3f + 1));
                 }
                 case HANG, CORNER -> want = Presets.HANG;
                 case RUNUP -> want = Presets.runUp(pv.phase());

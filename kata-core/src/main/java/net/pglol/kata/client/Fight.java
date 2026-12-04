@@ -241,7 +241,7 @@ public final class Fight {
      * a flip whichever way you're pressing (once a jump), invulnerable while it starts.
      */
     private static void dodge(ClientPlayerEntity p) {
-        if (limp(p) || staggered() || p.getAbilities().flying || juggled()) return;
+        if (limp(p) || staggered() || p.getAbilities().flying || juggled() || Parkour.splatted()) return;
         // Reeling from a hit, a dodge still gets you out (breaking out of their string costs a little
         // more breath); a strike being thrown is given up for it (its startup cancelled), not waited on.
         boolean breakOut = flinching();
@@ -778,7 +778,7 @@ public final class Fight {
         if (dodgeQueued != 0 && secs(dodgeQueued) < 0.4f && cur == null && !charging && !recovering()) dodge(p);
         else if (dodgeQueued != 0 && secs(dodgeQueued) >= 0.4f) dodgeQueued = 0;
         dodgeStep(p);
-        guard = free && !juggled() && !Grip.involved() && !net.pglol.kata.client.Move.winded() && mc.options.useKey.isPressed() && cur == null && !charging && !staggered() && !recovering() && clock() > brokenUntil;
+        guard = free && !juggled() && !Parkour.splatted() && !Grip.involved() && !net.pglol.kata.client.Move.winded() && mc.options.useKey.isPressed() && cur == null && !charging && !staggered() && !recovering() && clock() > brokenUntil;
         if (guard && target < 0) target = pick(p, 8, 50); // raising a guard locks onto whoever's in front
         // The guard covers the side of your stance (a left stance on the diamond guards the left); pressing
         // left or right while guarding turns it to that side instead; raised while pressing one, it's a
@@ -906,6 +906,13 @@ public final class Fight {
                     if (hit >= 0 && limbNow != null && mc.world.getEntityById(hit) instanceof LivingEntity hv)
                         packed |= (Contact.sideOf(hv, limbNow) > 0 ? 2 : 1) << 18;
                     send(KataNet.STRIKE, packed, hit);
+                    if (hit < 0 && wallTouch(p, right)) {
+                        // Into a wall: it stops the limb dead (a shorter hold than a body), and it rebounds.
+                        float stop = stopOf(cur.heavy(), curPower) * 0.5f;
+                        curStart += (long) (stop * 1e9);
+                        freeze(p.getId(), stop);
+                        ImpactFrames.jolt(joltYaw(cur, right, true), joltPitch(cur, true), cur.heavy() ? 0.4f + 0.4f * curPower : 0.25f);
+                    }
                     if (hit >= 0) {
                         lastStruck = hit;
                         lastStruckAt = clock();
@@ -999,7 +1006,7 @@ public final class Fight {
         ClientPlayerEntity p = MinecraftClient.getInstance().player;
         if (p == null) return false;
         if (limp(p)) return true; // a limp body throws nothing (and doesn't swing either)
-        if (juggled()) return true; // knocked up in their string: nothing to throw
+        if (juggled() || Parkour.splatted()) return true; // knocked up in their string (or stuck on a wall): nothing to throw
         if (!fists(p) && !Grip.involved()) return false;
         if (Grip.click(p)) return true; // a grab (guard up and a click), or in a hold the hold's
         // Coming out of a dodge: not lost, it goes the moment you can.
@@ -1490,6 +1497,18 @@ public final class Fight {
      * round trip later, and then nothing's started twice). Their body takes the knock, your limb takes the
      * rebound, the crack and the sparks are where it met.
      */
+    /** A strike that touched nobody: did it meet a wall (the same line the server checks)? It rebounds off it. */
+    private static boolean wallTouch(ClientPlayerEntity p, boolean right) {
+        float pitch = MathHelper.clamp(p.getPitch(), -35, 35);
+        Vec3d look = Vec3d.fromPolar(pitch, p.getYaw());
+        Vec3d from = p.getEyePos().add(0, cur.leg() ? -0.75 : -0.25, 0);
+        var r = p.getWorld().raycast(new net.minecraft.world.RaycastContext(from, from.add(look.multiply(cur.leg() ? 2.2 : 1.9)),
+            net.minecraft.world.RaycastContext.ShapeType.COLLIDER, net.minecraft.world.RaycastContext.FluidHandling.NONE, p));
+        if (r.getType() != net.minecraft.util.hit.HitResult.Type.BLOCK) return false;
+        Physique.landed(p.getId(), right, cur.leg(), cur.heavy(), curPower);
+        return true;
+    }
+
     private static void predictHit(MinecraftClient mc, ClientPlayerEntity p, int hit, int packed, boolean right, float stop) {
         if (mc.world == null || cur == null || !(mc.world.getEntityById(hit) instanceof LivingEntity he)) return;
         lastRight = right;

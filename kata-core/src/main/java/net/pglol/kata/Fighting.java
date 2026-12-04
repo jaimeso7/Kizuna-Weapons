@@ -1036,6 +1036,8 @@ public final class Fighting {
         int id = packed & 0xFF;
         if (id >= MOVES.length || !p.isAlive() || p.isSpectator()) return;
         if (juggled(p)) return; // hanging helpless in someone's air string
+        int[] md = KataNet.MODES.get(p.getUuid());
+        if (md != null && md[0] == KataNet.SPLATTED) return; // stuck stunned against a wall
         Move m = MOVES[id];
         boolean atPlayer = target >= 0 && p.getWorld().getEntityById(target) instanceof ServerPlayerEntity;
         float power = m.heavy() ? MathHelper.clamp(((packed >> 9) & 0x7F) / 100f, 0.3f, 1f) : 1f;
@@ -1088,6 +1090,7 @@ public final class Fighting {
         Meditation.stop(p); // a strike thrown ends any meditation
         if (target < 0 || guarding(p)) {
             dbg(p, target < 0 ? 4 : 5, 0);
+            if (target < 0 && !guarding(p)) Walls.strike(p, m, power); // nobody there: a wall, maybe
             return;
         }
         Entity e = p.getWorld().getEntityById(target);
