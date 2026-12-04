@@ -170,7 +170,7 @@ public class Dummy extends PathAwareEntity {
      * can be hit there (lights keep it there a beat longer; a knockdown sends it flying again) or grabbed off.
      */
     void splat(net.minecraft.util.math.Direction wall, double speed) {
-        if (down() <= 0 || splatted() > 0 || age - knockedAt > 60) return;
+        if (down() <= 0 || splatted() > 0 || age - knockedAt > 60 || Grapple.busy(this)) return;
         // Still down (its body stays limp, stuck there as it hit; then it drops off and gets up).
         dataTracker.set(DOWN, Math.max(down(), 120));
         dataTracker.set(SPLAT, 30);
@@ -335,6 +335,13 @@ public class Dummy extends PathAwareEntity {
     /** Where its knocked-down body came to rest (seen on a player's screen): it gets up there. */
     void settleAt(Vec3d at, boolean resting) {
         if (down() <= 0 || getPos().squaredDistanceTo(at) > 12 * 12) return;
+        // Never through a wall: where its body is said to be, but no further than the first thing in the way.
+        Vec3d from = getPos().add(0, 0.6, 0), to = at.add(0, 0.6, 0);
+        var hit = getWorld().raycast(new net.minecraft.world.RaycastContext(from, to, net.minecraft.world.RaycastContext.ShapeType.COLLIDER, net.minecraft.world.RaycastContext.FluidHandling.NONE, this));
+        if (hit.getType() == net.minecraft.util.hit.HitResult.Type.BLOCK && to.squaredDistanceTo(from) > 1e-4) {
+            Vec3d back = hit.getPos().subtract(to.subtract(from).normalize().multiply(0.35));
+            at = new Vec3d(back.x, at.y, back.z);
+        }
         // Stand where the body lies (lifted out of the floor it's lying on, if need be).
         for (double up = 0; up <= 1.5; up += 0.1) {
             Vec3d spot = at.add(0, up, 0);

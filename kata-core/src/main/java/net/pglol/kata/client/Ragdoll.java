@@ -279,7 +279,7 @@ public final class Ragdoll {
         for (int s = 0; s < steps; s++) {
             for (int i = 0; i < N; i++) {
                 double vx = (x[i] - px[i]) * across, vy = (y[i] - py[i]) * drag, vz = (z[i] - pz[i]) * across;
-                double sp = Math.sqrt(vx * vx + vy * vy + vz * vz), cap = 80 * h;
+                double sp = Math.sqrt(vx * vx + vy * vy + vz * vz), cap = 45 * h; // (never so fast a step goes through a wall)
                 if (sp > cap) {
                     vx *= cap / sp;
                     vy *= cap / sp;

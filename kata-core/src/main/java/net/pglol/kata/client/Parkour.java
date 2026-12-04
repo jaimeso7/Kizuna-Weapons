@@ -757,7 +757,7 @@ public final class Parkour {
                         if (lastPel != null) {
                             Vec3d d = pel.subtract(lastPel);
                             double hs = Math.hypot(d.x, d.z);
-                            if (ticks > 1 && pelSpeed > 0.14 && hs < pelSpeed * 0.5) {
+                            if (ticks > 1 && !Grip.dragged() && pelSpeed > 0.07 && hs < pelSpeed * 0.5) {
                                 Vec3d way = new Vec3d(pelDir.x, 0, pelDir.z).normalize();
                                 Vec3d probe = pel.add(way.multiply(0.45));
                                 if (!p.getWorld().isSpaceEmpty(new Box(probe.x - 0.1, pel.y - 0.1, probe.z - 0.1, probe.x + 0.1, pel.y + 0.5, probe.z + 0.1))) {

@@ -125,7 +125,7 @@ public final class DummyAnim {
                 if (s.lastPel != null && dt > 0) {
                     Vec3d v = pel.subtract(s.lastPel).multiply(1 / dt);
                     double was = Math.hypot(s.pelV.x, s.pelV.z), is = Math.hypot(v.x, v.z);
-                    if (s.splatSent != s.ragSince && now - s.ragSince < 2_000_000_000L && was > 2.8 && is < was * 0.5) {
+                    if (s.splatSent != s.ragSince && !Grip.isDragged(d.getId()) && d.knockVelocity().horizontalLength() > 0.12 && now - s.ragSince < 2_500_000_000L && was > 1.4 && is < was * 0.5) {
                         Vec3d way = new Vec3d(s.pelV.x, 0, s.pelV.z).normalize();
                         Vec3d probe = pel.add(way.multiply(0.45));
                         if (!d.getWorld().isSpaceEmpty(new net.minecraft.util.math.Box(probe.x - 0.1, pel.y - 0.1, probe.z - 0.1, probe.x + 0.1, pel.y + 0.5, probe.z + 0.1))) {

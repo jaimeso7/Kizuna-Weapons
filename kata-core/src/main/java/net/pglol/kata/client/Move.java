@@ -41,7 +41,7 @@ public final class Move {
 
     /** Crouched by a tap of sneak (stays down until tapped again, or you run or jump into the air). */
     public static boolean crouchOn;
-    /** Sneak held down while moving: the crouch run (quicker, costs breath). */
+    /** Sneak and sprint both held while moving: the crouch run (quicker, costs breath). Sneak alone is the crouch walk. */
     public static boolean crouchRun;
     private static long sneakDownAt;
     private static boolean sneakWas, sneakMoved;
@@ -70,7 +70,7 @@ public final class Move {
         if (sprintHeld || p.getAbilities().flying || p.isTouchingWater() || p.hasVehicle() || down(p)) crouchOn = false;
         boolean holding = key && now - sneakDownAt >= 250_000_000L;
         boolean moving = Math.abs(p.input.movementForward) + Math.abs(p.input.movementSideways) > 0.1f;
-        crouchRun = holding && moving && p.isOnGround() && !winded && (Fight.myInjuries() & 3) == 0;
+        crouchRun = holding && sprintHeld && moving && p.isOnGround() && !winded && (Fight.myInjuries() & 3) == 0;
     }
 
     static void tick(MinecraftClient mc) {
