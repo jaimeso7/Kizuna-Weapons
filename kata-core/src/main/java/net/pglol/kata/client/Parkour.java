@@ -70,7 +70,7 @@ public final class Parkour {
     /** While limp: the feet's height against the pelvis (eases to a hip's height). */
     private static double ragOff = Double.NaN;
 
-    public enum Mode { NONE, VAULT, HANG, RUNUP, PULL, MANTLE, HOP, CORNER, LAND, FACEPLANT, RAGDOLL, SPLAT }
+    public enum Mode { NONE, VAULT, HANG, RUNUP, PULL, MANTLE, HOP, CORNER, LAND, FACEPLANT, RAGDOLL, SPLAT, SLIDE }
 
     /** What the animator needs: the move, how far into it (0..1), shuffle side, step phase, seconds in. */
     /** rough: how hard a landing was (0..1). */
@@ -102,6 +102,8 @@ public final class Parkour {
     private static final int CATCH_WINDOW = 6, FACEPLANT_TICKS = 28;
     private static final double LAND_MIN = 3.5, FACEPLANT_UNCAUGHT = 7, FACEPLANT_ALWAYS = 13;
     private static Vec3d airVel = Vec3d.ZERO;
+    /** The knock (or throw) that sent you flying: which way, how hard (blocks a tick). */
+    private static Vec3d knockVel = Vec3d.ZERO;
     private static boolean stoodUp;
     private static Vec3d[] hopHands;
     /** A ledge jump that turns you round (to the wall behind), or null. */
@@ -559,6 +561,21 @@ public final class Parkour {
                 // bunny hop is meant too.)
                 boolean tookOff = lastGround && !ground && p.getVelocity().y > 0.3;
                 if (tookOff && fwd > 0.1 && p.isSprinting() && !justJumped) Fight.launched(1.0f);
+                // Crouch at a run: a slide. Down low on the hip, carried on by the run's own speed (more for a
+                // moment, then it bleeds away), under anything a crawl fits under.
+                if (ground && sneakAge == 0 && (p.isSprinting() || Move.mode == Move.Mode.RUN) && Math.max(lastVel.horizontalLength(), p.getVelocity().horizontalLength()) > 0.18 && Fight.strikeOf(p) == null) {
+                    Vec3d v = lastVel.horizontalLength() > p.getVelocity().horizontalLength() ? lastVel : p.getVelocity();
+                    double hs = Math.hypot(v.x, v.z);
+                    slideDir = new Vec3d(v.x / hs, 0, v.z / hs);
+                    slideSpeed = MathHelper.clamp(hs * 1.3, 0.42, 0.85);
+                    set(Mode.SLIDE);
+                    p.setSprinting(false);
+                    ImpactFrames.jolt(0, 2.2f, 0.6f);
+                    var st = p.getWorld().getBlockState(p.getBlockPos().down());
+                    p.getWorld().playSound(p.getX(), p.getY(), p.getZ(), st.getSoundGroup().getStepSound(), net.minecraft.sound.SoundCategory.PLAYERS, 0.8f, 0.6f, false);
+                    p.getWorld().playSound(p.getX(), p.getY(), p.getZ(), net.minecraft.sound.SoundEvents.ENTITY_PLAYER_SMALL_FALL, net.minecraft.sound.SoundCategory.PLAYERS, 0.5f, 0.8f, false);
+                    break;
+                }
                 // Jumping for a ledge at your side (pressing that way, or looking right at it): the jump
                 // itself goes for it, from the floor, on the arc that gets the hands there.
                 if (tookOff && !Fight.clinging() && sideLeap(p, at)) break;
@@ -727,6 +744,30 @@ public final class Parkour {
             case FACEPLANT -> {
                 if (++ticks >= FACEPLANT_TICKS) set(Mode.NONE);
             }
+            case SLIDE -> {
+                ticks++;
+                if (jumpEdge && ground) {
+                    // Out of the slide into a jump: the slide's speed goes into it.
+                    set(Mode.NONE);
+                    p.setVelocity(slideDir.x * Math.max(slideSpeed, 0.3), 0.42, slideDir.z * Math.max(slideSpeed, 0.3));
+                    p.setSprinting(true);
+                    Fight.launched(1.2f);
+                    break;
+                }
+                slideAir = ground ? 0 : slideAir + 1;
+                // Off an edge: falling on with the speed; let go of crouch, or slowed right down: up.
+                if (slideAir > 5 || slideSpeed < 0.1 || (!sneak && ticks > 5)) {
+                    set(Mode.NONE);
+                    if (!ground) p.setVelocity(slideDir.x * slideSpeed, p.getVelocity().y, slideDir.z * slideSpeed);
+                    else if (fwd > 0.1 && slideSpeed > 0.15) p.setSprinting(true); // up and running
+                    break;
+                }
+                // The scrape of it along the ground.
+                if (ground && ticks % 4 == 0 && slideSpeed > 0.2) {
+                    var st = p.getWorld().getBlockState(p.getBlockPos().down());
+                    p.getWorld().playSound(p.getX(), p.getY(), p.getZ(), st.getSoundGroup().getStepSound(), net.minecraft.sound.SoundCategory.PLAYERS, (float) (0.25 + slideSpeed * 0.3), 0.55f, false);
+                }
+            }
             case SPLAT -> {
                 ticks++;
                 // Grabbed off it: the hold takes the body.
@@ -757,11 +798,18 @@ public final class Parkour {
                         if (lastPel != null) {
                             Vec3d d = pel.subtract(lastPel);
                             double hs = Math.hypot(d.x, d.z);
-                            if (ticks > 1 && !Grip.dragged() && pelSpeed > 0.07 && hs < pelSpeed * 0.5) {
-                                Vec3d way = new Vec3d(pelDir.x, 0, pelDir.z).normalize();
-                                Vec3d probe = pel.add(way.multiply(0.45));
-                                if (!p.getWorld().isSpaceEmpty(new Box(probe.x - 0.1, pel.y - 0.1, probe.z - 0.1, probe.x + 0.1, pel.y + 0.5, probe.z + 0.1))) {
-                                    splat(p, way.multiply(pelSpeed));
+                            // Thrown this way: a wall right at the body that way, and it's no longer flying on at
+                            // the speed it was sent (however close to the wall it was thrown from).
+                            double kh = Math.hypot(knockVel.x, knockVel.z);
+                            if (ticks > 1 && !Grip.dragged() && kh > 0.1 && hs < Math.max(0.04, kh * 0.4)) {
+                                Vec3d way = new Vec3d(knockVel.x, 0, knockVel.z).normalize();
+                                boolean wall = false;
+                                for (double reach = 0.2; reach <= 0.55 && !wall; reach += 0.175) {
+                                    Vec3d probe = pel.add(way.multiply(reach));
+                                    wall = !p.getWorld().isSpaceEmpty(new Box(probe.x - 0.08, pel.y - 0.1, probe.z - 0.08, probe.x + 0.08, pel.y + 0.6, probe.z + 0.08));
+                                }
+                                if (wall) {
+                                    splat(p, way.multiply(Math.max(pelSpeed, kh)));
                                     break;
                                 }
                             }
@@ -960,6 +1008,66 @@ public final class Parkour {
         }
         dir = keep;
         return false;
+    }
+
+    /**
+     * Off something held (a chain, bars) for a ledge within a jump of it: above (a trapdoor, a roof edge,
+     * the lip of a balcony), backed off a little if that's what it takes to get the hands to it, or across
+     * to the side. The nearest that can really be reached wins (the way you look, or press, first). The
+     * jump is a real arc into a hang on it; the climb carries on from there.
+     */
+    public static boolean reachLedge(ClientPlayerEntity p, Vec3d want) {
+        if (mode != Mode.NONE || cooldown > 0) return false;
+        Vec3d from = p.getPos();
+        Direction keep = dir;
+        double best = 99;
+        Vec3d bestHang = null;
+        Direction bestDir = null;
+        double bestL = 0;
+        for (Direction d : Direction.Type.HORIZONTAL) {
+            Vec3d dv = new Vec3d(d.getOffsetX(), 0, d.getOffsetZ()), r = new Vec3d(-d.getOffsetZ(), 0, d.getOffsetX());
+            dir = d;
+            for (double back = -0.6; back <= 1.21; back += 0.3)
+                for (double lat = -1.5; lat <= 1.51; lat += 0.5) {
+                    Vec3d c = from.subtract(dv.multiply(back)).add(r.multiply(lat));
+                    if (!empty(p, column(c.x, c.y, c.z, 1.8))) continue;
+                    Double l = lip(p, c, c.y, HANG_H - 0.4, HANG_H + 1.5);
+                    if (l == null) continue;
+                    Vec3d hold = snap(c, l - 0.03);
+                    Vec3d hang = new Vec3d(hold.x, l - HANG_H, hold.z);
+                    if (!empty(p, column(hang.x, hang.y, hang.z, 1.8))) continue;
+                    // Nearer is better; the way you want to go (look or keys) better still; up better than across.
+                    double cost = hang.distanceTo(from) - 0.6 * Math.max(0, want.dotProduct(hang.subtract(from).normalize())) - 0.3 * Math.max(0, hang.y - from.y);
+                    if (cost < best) {
+                        best = cost;
+                        bestHang = hang;
+                        bestDir = d;
+                        bestL = l;
+                    }
+                }
+        }
+        if (bestHang == null) {
+            dir = keep;
+            return false;
+        }
+        dir = bestDir;
+        hopHands = null;
+        hopTurn = null;
+        from = p.getPos();
+        Parkour.from = from;
+        to = bestHang;
+        ledgeY = bestL;
+        hopWind = 3;
+        if (!planArc(p)) {
+            dir = keep;
+            return false;
+        }
+        set(Mode.HOP);
+        Vec3d r = new Vec3d(-dir.getOffsetZ(), 0, dir.getOffsetX());
+        double across = bestHang.subtract(p.getPos()).dotProduct(r);
+        side = Math.abs(across) > 0.4 ? (across > 0 ? 1 : -1) : 0;
+        p.fallDistance = 0;
+        return true;
     }
 
     /** How hard the body swings on under a catch made coming in fast along the wall (for the animator). */
@@ -1299,12 +1407,16 @@ public final class Parkour {
             if (r != null) r.impulse(v);
             stoodUp = false;
             limpHang = null;
+            combatFlight = 40; // a new flight (a throw out of a hold): a wall can stop it
+            knockVel = v;
+            lastPel = null;
             return;
         }
         airVel = v;
         p.setVelocity(v);
         combatDown = true; // a fight's knockdown: up again quickly
         combatFlight = 40; // and a wall in the way stops you dead against it
+        knockVel = v;
         lastPel = null;
         pelSpeed = 0;
         landRough = 1;
@@ -1317,6 +1429,10 @@ public final class Parkour {
     // ---- stuck against a wall you were knocked into ----
 
     private static int combatFlight, splatEnd;
+    // The run slide: which way, how fast (blocks a tick), and ticks off the ground.
+    private static Vec3d slideDir = Vec3d.ZERO;
+    private static double slideSpeed;
+    private static int slideAir;
     private static Vec3d lastPel, pelDir = Vec3d.ZERO;
     private static double pelSpeed;
     private static Direction splatDir = Direction.NORTH;
@@ -1715,6 +1831,23 @@ public final class Parkour {
                     return true;
                 }
                 p.move(MovementType.SELF, new Vec3d(0, vy, 0));
+                return true;
+            }
+            case SLIDE -> {
+                // On the hip, the run's speed carried on: a touch of steering, friction bleeding it off (less
+                // downhill, gone against a wall).
+                Vec3d look = Vec3d.fromPolar(0, p.getYaw());
+                if (look.dotProduct(slideDir) > 0) slideDir = slideDir.lerp(look, 0.035).normalize();
+                slideSpeed *= p.isOnGround() ? 0.955 : 0.985;
+                double vy = p.isOnGround() ? -0.08 : (p.getVelocity().y - 0.08) * 0.98;
+                Vec3d v = new Vec3d(slideDir.x * slideSpeed, vy, slideDir.z * slideSpeed);
+                double y0 = p.getY();
+                p.move(MovementType.SELF, v);
+                if (p.getY() < y0 - 0.05 && p.isOnGround()) slideSpeed = Math.min(0.9, slideSpeed * 1.03); // down a slope: it keeps going
+                if (p.horizontalCollision) slideSpeed *= 0.3;
+                p.setVelocity(slideDir.x * slideSpeed, p.isOnGround() ? 0 : vy, slideDir.z * slideSpeed);
+                p.setSprinting(false);
+                p.fallDistance = 0;
                 return true;
             }
             case SPLAT -> {

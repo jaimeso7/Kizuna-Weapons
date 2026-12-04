@@ -115,7 +115,11 @@ public final class DummyAnim {
         }
         if (s.ragdoll) {
             Ragdoll r = Ragdoll.of(d);
-            if (r != null && d.knocks() != s.knocks) r.impulse(d.knockVelocity()); // hit again while down
+            if (r != null && d.knocks() != s.knocks) {
+                r.impulse(d.knockVelocity()); // hit again while down (or thrown out of a hold)
+                s.ragSince = now; // a new flight: it can be stuck to a wall by this one
+                s.lastPel = null;
+            }
             s.knocks = d.knocks();
             if (r != null && !r.finished()) {
                 r.step(d.getWorld(), dt);
@@ -124,15 +128,24 @@ public final class DummyAnim {
                 Vec3d pel = r.pelvis();
                 if (s.lastPel != null && dt > 0) {
                     Vec3d v = pel.subtract(s.lastPel).multiply(1 / dt);
-                    double was = Math.hypot(s.pelV.x, s.pelV.z), is = Math.hypot(v.x, v.z);
-                    if (s.splatSent != s.ragSince && !Grip.isDragged(d.getId()) && d.knockVelocity().horizontalLength() > 0.12 && now - s.ragSince < 2_500_000_000L && was > 1.4 && is < was * 0.5) {
-                        Vec3d way = new Vec3d(s.pelV.x, 0, s.pelV.z).normalize();
-                        Vec3d probe = pel.add(way.multiply(0.45));
-                        if (!d.getWorld().isSpaceEmpty(new net.minecraft.util.math.Box(probe.x - 0.1, pel.y - 0.1, probe.z - 0.1, probe.x + 0.1, pel.y + 0.5, probe.z + 0.1))) {
+                    double is = Math.hypot(v.x, v.z), was = Math.hypot(s.pelV.x, s.pelV.z);
+                    // Thrown (or knocked) this way: a wall right there at the body that way, and the body
+                    // no longer flying on at the speed it was sent (however close it was thrown from).
+                    Vec3d kv = d.knockVelocity();
+                    double kh = Math.hypot(kv.x, kv.z);
+                    if (s.splatSent != s.ragSince && r.stuck <= 0 && !Grip.isDragged(d.getId()) && kh > 0.1 && now - s.ragSince < 2_000_000_000L
+                        && is < Math.max(0.8, kh * 20 * 0.4)) {
+                        Vec3d way = new Vec3d(kv.x, 0, kv.z).normalize();
+                        boolean wall = false;
+                        for (double reach = 0.2; reach <= 0.55 && !wall; reach += 0.175) {
+                            Vec3d probe = pel.add(way.multiply(reach));
+                            wall = !d.getWorld().isSpaceEmpty(new net.minecraft.util.math.Box(probe.x - 0.08, pel.y - 0.1, probe.z - 0.08, probe.x + 0.08, pel.y + 0.6, probe.z + 0.08));
+                        }
+                        if (wall) {
                             s.splatSent = s.ragSince;
                             r.stick(1.5f); // stuck there now, as it hit (the server's word follows)
                             int dir = net.minecraft.util.math.Direction.getFacing(way.x, 0, way.z).getHorizontal();
-                            int speed = MathHelper.clamp((int) Math.round(was / 20 * 20), 0, 255);
+                            int speed = MathHelper.clamp((int) Math.round(Math.max(was, kh * 20)), 0, 255);
                             if (net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.canSend(net.pglol.kata.KataNet.Fight.ID))
                                 net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.send(new net.pglol.kata.KataNet.Fight(net.pglol.kata.KataNet.DUMMY_SPLAT, d.getId(), dir | speed << 2));
                         }

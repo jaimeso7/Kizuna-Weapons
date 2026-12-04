@@ -125,6 +125,16 @@ public final class KataNet {
     public static final int IMPACT = 32;
     /** The parkour mode a body stuck stunned against a wall it was knocked into is in (as its number is sent). */
     public static final int SPLATTED = 11;
+    /** The parkour mode a run slide is in (as its number is sent). */
+    public static final int SLIDING = 12;
+    /** Sliding, as this side sees it (set by the client for bodies in its own world). */
+    public static java.util.function.Predicate<net.minecraft.entity.player.PlayerEntity> CLIENT_SLIDING = p -> false;
+
+    public static boolean sliding(net.minecraft.entity.player.PlayerEntity p) {
+        if (p.getWorld().isClient) return CLIENT_SLIDING.test(p);
+        int[] m = MODES.get(p.getUuid());
+        return m != null && m[0] == SLIDING;
+    }
     /** Server -> client (FightOf): an animation on that body (a: its number, see KataApi; -1 stop). */
     public static final int ANIM = 60;
     /** Powers and skills (see net.pglol.kata.api.Skills). Server -> the player: SKILL_RANK (a: ability << 8 | rank),
@@ -193,7 +203,7 @@ public final class KataNet {
                 KataCore.impact(p, payload.side() / 20.0);
                 return;
             }
-            int mode = Math.max(0, Math.min(15, payload.mode())), side = Math.max(-1, Math.min(3, payload.side())); // (a landing's kind goes up to 2)
+            int mode = Math.max(0, Math.min(23, payload.mode())), side = Math.max(-1, Math.min(3, payload.side())); // (a landing's kind goes up to 2)
             MODES.put(p.getUuid(), new int[] {mode, side});
             if (MODES.size() > 1024) MODES.clear();
             for (ServerPlayerEntity other : PlayerLookup.tracking(p)) {

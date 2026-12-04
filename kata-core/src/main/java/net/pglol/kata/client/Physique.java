@@ -314,7 +314,7 @@ public final class Physique {
         float armHold = 0, legHold = 0, body = 1;
         if (e instanceof net.minecraft.entity.player.PlayerEntity pl) {
             Rigging.Mode rm = Rigging.of(pl);
-            if (rm == Rigging.Mode.HANG || rm == Rigging.Mode.CLIMB || rm == Rigging.Mode.MOUNT) armHold = 1;
+            if (rm == Rigging.Mode.HANG || rm == Rigging.Mode.CLIMB || rm == Rigging.Mode.MOUNT || rm == Rigging.Mode.OVER) armHold = 1;
             if (rm == Rigging.Mode.CLIMB || rm == Rigging.Mode.ROPE) legHold = 1;
             if (pl.isClimbing() && Rigging.ladderAt(pl) != null) armHold = legHold = 1;
             armHold = Math.max(armHold, Parkour.handWeight(pl));

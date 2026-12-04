@@ -41,6 +41,8 @@
     "AirMoveMixin",
     "MoveCheckMixin",
     "FallMixin",
-    "ItemPickupMixin"
+    "ItemPickupMixin",
+    "SlidePoseMixin",
+    "SlideLeanMixin"
   ]
 }

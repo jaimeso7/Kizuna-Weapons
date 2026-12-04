@@ -20,6 +20,7 @@ public final class KataClient implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
+        net.pglol.kata.KataNet.CLIENT_SLIDING = p -> Parkour.view(p).mode() == Parkour.Mode.SLIDE;
         for (var c : net.fabricmc.loader.api.FabricLoader.getInstance().getEntrypointContainers(net.pglol.kata.api.KataApi.CLIENT_ENTRYPOINT, net.pglol.kata.api.client.KataClientAddon.class)) {
             try {
                 c.getEntrypoint().initClient();

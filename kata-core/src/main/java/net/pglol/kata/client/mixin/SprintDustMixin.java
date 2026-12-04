@@ -14,6 +14,6 @@ public abstract class SprintDustMixin {
     @Inject(method = "shouldSpawnSprintingParticles", at = @At("RETURN"), cancellable = true, require = 0)
     private void kata$dust(CallbackInfoReturnable<Boolean> cir) {
         MinecraftClient mc = MinecraftClient.getInstance();
-        if (cir.getReturnValueZ() && mc.player != null && (Object) this == mc.player && Move.mode != Move.Mode.RUN) cir.setReturnValue(false);
+        if (cir.getReturnValueZ() && mc.player != null && (Object) this == mc.player && (Move.mode != Move.Mode.RUN || net.pglol.kata.client.Parkour.view(mc.player).mode() == net.pglol.kata.client.Parkour.Mode.SLIDE)) cir.setReturnValue(false);
     }
 }
