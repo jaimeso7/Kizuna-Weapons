@@ -51,8 +51,62 @@ public final class Locomotion {
         return true;
     }
 
-    public static boolean travel(ClientPlayerEntity p) {
+    private static int offLadder;
+    private static boolean ladderJump;
+
+    /**
+     * On a ladder (off the ground): you hold it. Forward (whichever way you look) climbs, back slides down
+     * it, nothing (or crouch) holds still; there's no stepping or turning off the side of it. The ways off
+     * are the top, the bottom, or a jump out from where you are.
+     */
+    private static boolean ladder(ClientPlayerEntity p) {
+        boolean jump = net.minecraft.client.MinecraftClient.getInstance().options.jumpKey.isPressed();
+        boolean jumpEdge = jump && !ladderJump;
+        ladderJump = jump;
+        if (offLadder > 0) {
+            // Jumped off: a real leap out, not Minecraft's ladder holding you to it on the way out.
+            offLadder--;
+            if (!p.isClimbing() || p.isOnGround()) {
+                offLadder = 0;
+                return false;
+            }
+            Vec3d v = p.getVelocity().add(0, -0.08, 0);
+            p.move(MovementType.SELF, v);
+            p.setVelocity(v.x * 0.98, v.y * 0.98, v.z * 0.98);
+            return true;
+        }
+        if (!p.isClimbing() || p.isOnGround() || p.getAbilities().flying || p.hasVehicle() || p.isTouchingWater()) return false;
+        net.minecraft.util.math.BlockPos lb = Rigging.ladderAt(p);
+        if (lb == null) return false;
+        net.minecraft.util.math.Direction fd = p.getWorld().getBlockState(lb).get(net.minecraft.block.LadderBlock.FACING);
+        Vec3d n = new Vec3d(fd.getOffsetX(), 0, fd.getOffsetZ()); // out from the wall
+        if (jumpEdge) {
+            // Off backwards from where you are, pushing off with the feet.
+            offLadder = 12;
+            p.setVelocity(n.x * 0.32, 0.36, n.z * 0.32);
+            p.move(MovementType.SELF, p.getVelocity());
+            p.fallDistance = 0;
+            return true;
+        }
         if (slide(p)) return true;
+        float fwd = p.input.movementForward;
+        double vy = fwd > 0.1f ? 0.12 : 0;
+        // Held to the rungs: right up against the wall, centred on the ladder (eased, never a snap).
+        Vec3d hold = new Vec3d(lb.getX() + 0.5 - n.x * 0.19, 0, lb.getZ() + 0.5 - n.z * 0.19);
+        double dx = (hold.x - p.getX()) * 0.5, dz = (hold.z - p.getZ()) * 0.5;
+        // Climbing at the top: the push into the wall is what steps you off onto it.
+        if (fwd > 0.1f) {
+            dx -= n.x * 0.12;
+            dz -= n.z * 0.12;
+        }
+        p.move(MovementType.SELF, new Vec3d(dx, vy, dz));
+        p.setVelocity(0, vy, 0);
+        p.fallDistance = 0;
+        return true;
+    }
+
+    public static boolean travel(ClientPlayerEntity p) {
+        if (ladder(p)) return true;
         if (!p.isOnGround() || p.getAbilities().flying || p.isFallFlying() || p.isTouchingWater() || p.isInLava() || p.isClimbing()
             || p.hasVehicle() || p.isSleeping() || p.isSpectator() || p.isSwimming() || p.isDead()
             || p.hasStatusEffect(net.minecraft.entity.effect.StatusEffects.LEVITATION)

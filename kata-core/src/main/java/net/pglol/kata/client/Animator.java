@@ -1039,7 +1039,7 @@ public final class Animator {
                         if (vk == Parkour.VAULT_LEFT) want = mirror(want);
                     }
                     weight = k > 0.88f ? MathHelper.clamp((1.05f - k) / 0.17f, 0, 1) : 1;
-                    want.offset[1] += (vk == Parkour.VAULT_STEP ? 1.0f : 2.2f) * MathHelper.sin(MathHelper.PI * Math.min(1, k / 0.9f)); // carried a little lower over it
+                    want.offset[1] += (vk == Parkour.VAULT_STEP ? 1.0f : Parkour.vaultRail(p) ? 0f : 2.2f) * MathHelper.sin(MathHelper.PI * Math.min(1, k / 0.9f)); // carried a little lower over it
                 }
                 case SPLAT -> {
                     // Slammed flat against it, back to it: arched into it, arms thrown out against it, the

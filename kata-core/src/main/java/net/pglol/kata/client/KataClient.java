@@ -21,6 +21,10 @@ public final class KataClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         net.pglol.kata.KataNet.CLIENT_SLIDING = p -> Parkour.view(p).mode() == Parkour.Mode.SLIDE;
+        net.pglol.kata.KataNet.CLIENT_ON_EDGE = p -> {
+            Parkour.Mode m = Parkour.view(p).mode();
+            return m == Parkour.Mode.HOP || m == Parkour.Mode.HANG || m == Parkour.Mode.PULL || m == Parkour.Mode.MANTLE;
+        };
         net.pglol.kata.KataNet.CLIENT_HOLDING = p -> Rigging.of(p) != Rigging.Mode.NONE;
         for (var c : net.fabricmc.loader.api.FabricLoader.getInstance().getEntrypointContainers(net.pglol.kata.api.KataApi.CLIENT_ENTRYPOINT, net.pglol.kata.api.client.KataClientAddon.class)) {
             try {

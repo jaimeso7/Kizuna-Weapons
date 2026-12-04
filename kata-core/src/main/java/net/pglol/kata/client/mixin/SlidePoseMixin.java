@@ -30,6 +30,6 @@ public abstract class SlidePoseMixin {
     /** Crouch held for the slide isn't a sneak at the edge: a slide goes off the end of a roof. */
     @Inject(method = "clipAtLedge", at = @At("HEAD"), cancellable = true, require = 0)
     private void kata$ledge(org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable<Boolean> cir) {
-        if (net.pglol.kata.KataNet.sliding((PlayerEntity) (Object) this)) cir.setReturnValue(false);
+        if (net.pglol.kata.KataNet.offEdge((PlayerEntity) (Object) this)) cir.setReturnValue(false);
     }
 }

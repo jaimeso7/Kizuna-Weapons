@@ -139,6 +139,16 @@ public final class KataNet {
         return m != null && m[0] >= 16 && m[0] <= 20;
     }
 
+    /** In a move with the hands on an edge (sliding, leaping for it, hanging, pulling up), as this side sees it. */
+    public static java.util.function.Predicate<net.minecraft.entity.player.PlayerEntity> CLIENT_ON_EDGE = p -> false;
+
+    /** Crouch held through a slide, a leap for an edge or a hang isn't a sneak stopping you at the edge. */
+    public static boolean offEdge(net.minecraft.entity.player.PlayerEntity p) {
+        if (p.getWorld().isClient) return CLIENT_SLIDING.test(p) || CLIENT_ON_EDGE.test(p);
+        int[] m = MODES.get(p.getUuid());
+        return m != null && (m[0] == SLIDING || m[0] == 2 || m[0] == 4 || m[0] == 5 || m[0] == 6);
+    }
+
     public static boolean sliding(net.minecraft.entity.player.PlayerEntity p) {
         if (p.getWorld().isClient) return CLIENT_SLIDING.test(p);
         int[] m = MODES.get(p.getUuid());
