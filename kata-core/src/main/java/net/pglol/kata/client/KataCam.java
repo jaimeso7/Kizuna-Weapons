@@ -86,13 +86,35 @@ public final class KataCam {
     /** This frame's camera, or null to leave Minecraft's. */
     /** The camera this frame: the shoulder camera, or the meditation framing over it while the menu's open. */
     private static float eyeNow = Float.NaN;
+    /** How far back the camera's eased for momentum (blocks), and its lean off a wall. */
+    static float zoomNow;
+    private static Vec3d leanNow = Vec3d.ZERO;
     private static double camLen = Double.NaN;
 
     public static Cam camera(float td) {
         long now = Util.getMeasuringTimeMs();
         float dt = lastFrame == 0 ? 0.016f : MathHelper.clamp((now - lastFrame) / 1000f, 0.001f, 0.1f);
         lastFrame = now;
+        momentum(MinecraftClient.getInstance().player, dt);
         return Meditate.camera(shoulder(td, dt), td, dt);
+    }
+
+    /** How far back the view eases for the move you're in (and, first person, how much wider it opens). */
+    private static void momentum(net.minecraft.client.network.ClientPlayerEntity p, float dt) {
+        // Momentum: the camera eases back (and leans off a wall you run along) the faster and bigger the move.
+        float zoomWant = 0;
+        Vec3d leanWant = Vec3d.ZERO;
+        if (p == null) return;
+        var pm = Parkour.view(p).mode();
+        if (Fight.wallRunning()) {
+            zoomWant = 0.7f;
+            leanWant = Fight.runWall().multiply(0.6);
+        } else if (Fight.clinging() || Fight.needling()) zoomWant = 1.1f;
+        else if (pm == Parkour.Mode.VAULT) zoomWant = 0.8f;
+        else if (pm == Parkour.Mode.SLIDE) zoomWant = 0.45f;
+        else if (!p.isOnGround() && Move.mode == Move.Mode.RUN && p.getVelocity().horizontalLength() > 0.25) zoomWant = 0.8f;
+        zoomNow += (zoomWant - zoomNow) * (1 - (float) Math.exp(-dt * (zoomWant > zoomNow ? 3.5f : 2f)));
+        leanNow = leanNow.lerp(leanWant, 1 - Math.exp(-dt * 3));
     }
 
     private static Cam shoulder(float td, float dt) {
@@ -115,7 +137,7 @@ public final class KataCam {
         Vec3d right = new Vec3d(-MathHelper.cos(yr), 0, -MathHelper.sin(yr));
         Vec3d up = right.crossProduct(fwd).normalize();
         sideNow += (sideWant - sideNow) * (1 - (float) Math.exp(-dt * 10));
-        Vec3d want = up.multiply(cfg.height).add(right.multiply(cfg.side * sideNow)).subtract(fwd.multiply(cfg.distance));
+        Vec3d want = up.multiply(cfg.height).add(right.multiply(cfg.side * sideNow)).subtract(fwd.multiply(cfg.distance + zoomNow)).add(leanNow);
         // Trailing your speed (smoothed, so a knock or a boost doesn't jerk the view).
         Vec3d vel = p.getVelocity();
         velNow = velNow == null ? vel : velNow.lerp(vel, 1 - Math.exp(-dt * 8));

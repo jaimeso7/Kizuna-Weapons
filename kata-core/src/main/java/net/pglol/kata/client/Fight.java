@@ -525,6 +525,16 @@ public final class Fight {
         return clock() < runUntil;
     }
 
+    /** The wall being run along (its outward face), for the camera's lean. */
+    static Vec3d runWall() {
+        return runNormal;
+    }
+
+    /** Flying out of a wall jump, a cling or the end of a wall run (the needle). */
+    static boolean needling() {
+        return clock() < thrustUntil;
+    }
+
     /** Running along a wall: sideways on it, momentum kept, an arc up then falling away. */
     private static void startRun(ClientPlayerEntity p, Vec3d n) {
         Vec3d v = p.getVelocity();

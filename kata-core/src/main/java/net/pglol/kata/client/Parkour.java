@@ -596,11 +596,13 @@ public final class Parkour {
                 // jump needed, however close it is.
                 if (ground && fwd > 0.1 && Move.mode == Move.Mode.RUN && Math.max(lastVel.horizontalLength(), p.getVelocity().horizontalLength()) > 0.12 && wall(p, at, 0.1, 0.9)) {
                     Double low = ledge(p, at, at.y, 0.45, 1.3);
+                    if (low == null) low = fenceTop(p, at, at.y);
                     if (low != null && vault(p, at, at.y, low)) break;
                 }
                 if (justJumped && fwd > 0.1) {
                     double feet = groundY;
                     Double low = ledge(p, at, feet, 0.5, 1.6);
+                    if (low == null) low = fenceTop(p, at, feet);
                     if (low != null && Move.mode != Move.Mode.WALK && vault(p, at, feet, low)) break;
                     // Full run into a wall with nothing low to get onto: run up it.
                     if (low == null && Move.mode == Move.Mode.RUN && wall(p, at, 0.2, 1.8) && (Move.stamina > RUNUP_COST || p.isCreative())) {
@@ -986,6 +988,26 @@ public final class Parkour {
         }
     }
 
+    /**
+     * A fence, a wall, railings or bars right in front, standing on the ground you're on: the height of its
+     * top (to vault over it, a hand on the top rail), or null.
+     */
+    private static Double fenceTop(ClientPlayerEntity p, Vec3d at, double feet) {
+        Vec3d a = ahead(at, 0.55);
+        BlockPos b = BlockPos.ofFloored(a.x, feet + 0.2, a.z);
+        var w = p.getWorld();
+        var st = w.getBlockState(b);
+        var blk = st.getBlock();
+        boolean thin = blk instanceof net.minecraft.block.FenceBlock || blk instanceof net.minecraft.block.WallBlock || blk instanceof net.minecraft.block.PaneBlock
+            || (blk instanceof net.minecraft.block.FenceGateBlock && !st.get(net.minecraft.state.property.Properties.OPEN));
+        if (!thin) return null;
+        // Only a single one (not a fence stacked on a wall: that's a climb).
+        var above = w.getBlockState(b.up());
+        if (!above.getCollisionShape(w, b.up()).isEmpty()) return null;
+        double top = b.getY() + st.getCollisionShape(w, b).getMax(Direction.Axis.Y);
+        return top - feet <= 1.6 ? top : null;
+    }
+
     /** Vaults: over it with one hand down (right or left), a dive over on both hands, or up onto a deep top. */
     static final int VAULT_RIGHT = 0, VAULT_LEFT = 1, VAULT_KONG = 2, VAULT_STEP = 3;
     private static boolean vaultAlt;
@@ -1021,7 +1043,7 @@ public final class Parkour {
             Vec3d dv = new Vec3d(d.getOffsetX(), 0, d.getOffsetZ());
             if (look.dotProduct(dv) < 0.45 && wish.dotProduct(dv) < 0.3) continue;
             dir = d;
-            if (airCatch(p, at, d, p.getVelocity(), look)) return true;
+            if (airCatch(p, at, d, p.getVelocity(), look, 1.0, HANG_H + 1.1)) return true; // the jump itself can carry you up to it
         }
         dir = keep;
         return false;
@@ -1112,7 +1134,12 @@ public final class Parkour {
             to = hang;
             ledgeY = l;
             hopWind = 0;
-            if (!planArc(p)) continue;
+            slideCatching = true;
+            if (!planArc(p)) {
+                slideCatching = false;
+                continue;
+            }
+            hopTicks = Math.max(hopTicks, 9);
             set(Mode.HOP);
             dir = faced; // turning round through the flight (see hangYaw)
             side = 3; // (the animator: still down in the slide as it whips round)
@@ -1134,13 +1161,13 @@ public final class Parkour {
     /** Lunging through the air for a lip at your side: it lands one-handed, a beat before the other hand. */
     private static boolean airCatching;
 
-    private static boolean airCatch(ClientPlayerEntity p, Vec3d at, Direction d, Vec3d vel, Vec3d look) {
+    private static boolean airCatch(ClientPlayerEntity p, Vec3d at, Direction d, Vec3d vel, Vec3d look, double maxAcross, double maxUp) {
         Vec3d dv = new Vec3d(d.getOffsetX(), 0, d.getOffsetZ());
-        for (double dist = 0; dist <= 1.3 + 1e-6; dist += 0.1) {
+        for (double dist = 0; dist <= maxAcross + 1e-6; dist += 0.1) {
             Vec3d c = at.add(dv.multiply(dist));
             if (!empty(p, column(c.x, c.y, c.z, 1.8))) return false; // something between: not that way
             if (!wall(p, c, 0.3, 1.7)) continue;
-            Double l = lip(p, c, c.y, 0.9, HANG_H + 1.1);
+            Double l = lip(p, c, c.y, 0.9, maxUp);
             if (l == null || l > peakY + HANG_H + 1.2) return false;
             Vec3d hold = snap(c, l - 0.03);
             Vec3d hang = new Vec3d(hold.x, l - HANG_H, hold.z);
@@ -1419,7 +1446,7 @@ public final class Parkour {
                 }
                 // A lip at your side, up to a long arm and a lunge away: the body goes for it (a quick arc in
                 // to it), one hand gets it first and the body swings on under it.
-                if (d != face && airCatch(p, at, d, vel, look)) return true;
+                if (d != face && airCatch(p, at, d, vel, look, 0.7, HANG_H + 0.5)) return true; // in the air: only what an arm can really reach
                 if (vy > 0.12) continue; // a lip: only once the jump has topped out
             }
             if (!wall(p, at, 0.3, 1.7)) continue;
@@ -1493,7 +1520,7 @@ public final class Parkour {
         embedT = 30;
     }
     // The run slide: which way, how fast (blocks a tick), and ticks off the ground.
-    private static boolean sneakLatch;
+    private static boolean sneakLatch, slideCatching;
     private static Vec3d slideDir = Vec3d.ZERO;
     private static double slideSpeed, slideGroundY;
     private static int slideAir;
@@ -1532,6 +1559,12 @@ public final class Parkour {
 
     /** Where a leap from `from` to `to` is at k (0..1): off fast, easing into the catch, lifted by lift. */
     private static Vec3d arc(float k, double lift) {
+        if (slideCatching) {
+            // Off a roof edge in a slide: down past the edge first, then swung in under it to the hang (the
+            // body never goes through the roof it just left).
+            float down = ease(Math.min(1, k / 0.6f)), in = ease(MathHelper.clamp((k - 0.3f) / 0.7f, 0, 1));
+            return new Vec3d(MathHelper.lerp(in, from.x, to.x), MathHelper.lerp(down, from.y, to.y), MathHelper.lerp(in, from.z, to.z));
+        }
         // (A lunge at a ledge beside you arrives at speed, not eased to a stop: the swing on under the hand
         // is that speed carrying on, from the very moment it closes.)
         float u = airCatching ? k * (0.6f + 0.4f * k) : 1 - (1 - k) * (1 - k);
@@ -1767,6 +1800,7 @@ public final class Parkour {
     private static void set(Mode m) {
         if (m != Mode.HOP) hopTurn = null;
         if (m != Mode.HOP && m != Mode.HANG) airCatching = false;
+        if (m != Mode.HOP) slideCatching = false;
         if (m == Mode.RAGDOLL && mode != Mode.RAGDOLL) {
             ragOff = Double.NaN;
             limpHang = null;

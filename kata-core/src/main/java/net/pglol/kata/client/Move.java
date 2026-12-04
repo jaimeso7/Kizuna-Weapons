@@ -146,9 +146,10 @@ public final class Move {
     public static float fov(PlayerEntity p, float vanilla) {
         if (down(p)) return 1;
         // Sliding: the run's wide view kept (no zoom in as the sprint drops), a touch wider for the rush.
-        if (Parkour.view(p).mode() == Parkour.Mode.SLIDE) return Math.max(vanilla, 1.2f);
-        if (!p.isSprinting() || vanilla <= 1) return vanilla;
-        return switch (mode) {
+        if (Parkour.view(p).mode() == Parkour.Mode.SLIDE) return Math.max(vanilla, 1.2f) * (1 + 0.06f * KataCam.zoomNow);
+        float wide = 1 + 0.06f * KataCam.zoomNow; // the momentum of the move (wall runs, vaults, flying jumps)
+        if (!p.isSprinting() || vanilla <= 1) return vanilla * wide;
+        return wide * switch (mode) {
             case FAST -> 1 + (vanilla - 1) * 0.25f;
             case RUN -> 1 + (vanilla - 1) * 1.35f;
             default -> vanilla;

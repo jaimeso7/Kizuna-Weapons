@@ -930,9 +930,9 @@ public final class Rigging {
     private static Vec3d mountHips(double u) {
         Vec3d f = perp(axis).multiply(mountFace);
         Vec3d bar = mountBar;
-        Vec3d chestAt = new Vec3d(bar.x, bar.y - 0.7, bar.z); // chest to the chain
-        Vec3d over = bar.add(0, -0.35, 0).subtract(f.multiply(0.12)); // leaning over it
-        Vec3d support = bar.add(0, -0.05, 0).subtract(f.multiply(0.1)); // straight arms, the chain at the hips
+        Vec3d chestAt = new Vec3d(bar.x, bar.y - 0.7, bar.z).subtract(f.multiply(0.28)); // chest to the chain, just behind it (never through it)
+        Vec3d over = bar.add(0, -0.35, 0).subtract(f.multiply(0.2)); // leaning over it
+        Vec3d support = bar.add(0, -0.05, 0).subtract(f.multiply(0.16)); // straight arms, the chain at the hips
         // Both feet tucked up onto it behind the hands: the hips only a little above it, so the hands still
         // reach it.
         Vec3d crouch = bar.add(0, 0.2, 0).subtract(f.multiply(0.12));
