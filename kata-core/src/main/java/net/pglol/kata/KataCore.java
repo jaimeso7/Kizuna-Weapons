@@ -59,6 +59,24 @@ public final class KataCore implements ModInitializer {
         Walls.slam(p, speed); // and the wall takes it too
     }
 
+    /**
+     * Their game says they're holding a chain, bars or a rope (or getting up onto one), and there really is
+     * one right by them.
+     */
+    public static boolean holdingThin(ServerPlayerEntity p) {
+        int[] m = KataNet.MODES.get(p.getUuid());
+        if (m == null || m[0] < 16 || m[0] > 20) return false;
+        var box = p.getBoundingBox().expand(1.5);
+        var w = p.getWorld();
+        for (net.minecraft.util.math.BlockPos b : net.minecraft.util.math.BlockPos.iterate(net.minecraft.util.math.MathHelper.floor(box.minX), net.minecraft.util.math.MathHelper.floor(box.minY), net.minecraft.util.math.MathHelper.floor(box.minZ),
+                net.minecraft.util.math.MathHelper.floor(box.maxX), net.minecraft.util.math.MathHelper.floor(box.maxY), net.minecraft.util.math.MathHelper.floor(box.maxZ))) {
+            var blk = w.getBlockState(b).getBlock();
+            if (blk instanceof net.minecraft.block.ChainBlock || blk instanceof net.minecraft.block.PaneBlock || blk instanceof net.minecraft.block.FenceBlock
+                || blk instanceof net.minecraft.block.WallBlock || blk instanceof net.minecraft.block.RodBlock) return true;
+        }
+        return false;
+    }
+
     /** Braced in the last half second: the landing is caught. */
     public static boolean braced(ServerPlayerEntity p) {
         Integer at = BRACED.get(p.getUuid());

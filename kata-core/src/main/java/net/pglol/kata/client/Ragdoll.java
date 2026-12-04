@@ -234,6 +234,19 @@ public final class Ragdoll {
         stuck = secs;
     }
 
+    /** Stuck as it is, driven a little way into what it hit (push: how far, which way). */
+    void stick(float secs, Vec3d push) {
+        stuck = secs;
+        for (int i = 0; i < N; i++) {
+            x[i] += push.x;
+            y[i] += push.y;
+            z[i] += push.z;
+            px[i] = x[i];
+            py[i] = y[i];
+            pz[i] = z[i];
+        }
+    }
+
     boolean resting() {
         return getUp >= 0;
     }

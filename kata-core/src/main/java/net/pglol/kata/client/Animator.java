@@ -1048,22 +1048,8 @@ public final class Animator {
                     want = splatShape(pv.secs(), smooth(s.splatSit));
                 }
                 case SLIDE -> {
-                    // A run slide: laid back on the hip, the lead leg out straight along the ground, the
-                    // other folded under, a hand trailing on the floor and the other up for balance; dropped
-                    // into fast, settling as it slows.
-                    Pose sl = new Pose();
-                    sl.set(Bone.ROOT, -58, 0, -6);
-                    sl.set(Bone.CHEST, 34, 0, 4).set(Bone.HEAD, 30, 0, 0);
-                    sl.set(Bone.RIGHT_LEG, -34, 2, 4).set(Bone.RIGHT_SHIN, 4, 0, 0);
-                    sl.set(Bone.LEFT_LEG, 14, 0, -12).set(Bone.LEFT_SHIN, 108, 0, 0);
-                    sl.set(Bone.RIGHT_ARM, -72, 0, 28).set(Bone.RIGHT_FOREARM, 28, 0, 0);
-                    sl.set(Bone.LEFT_ARM, 30, 0, -38).set(Bone.LEFT_FOREARM, 8, 0, 0);
-                    float in = smooth(Math.min(1, pv.secs() / 0.12f));
-                    want = Pose.lerp(new Pose(), sl, in);
-                    // The ground going by under it: a little shudder in the trailing hand and the head.
-                    float sh = MathHelper.sin(pv.secs() * 38) * 1.5f * (1 - Math.min(1, pv.secs() / 1.2f));
-                    want.set(Bone.LEFT_ARM, Pose.ROLL, want.get(Bone.LEFT_ARM, Pose.ROLL) + sh);
-                    want.set(Bone.HEAD, Pose.ROLL, sh * 0.6f);
+                    float in = smooth(Math.min(1, pv.secs() / 0.15f));
+                    want = Pose.lerp(new Pose(), slidePose(pv.secs()), in);
                 }
                 case HANG, CORNER -> want = Presets.HANG;
                 case RUNUP -> want = Presets.runUp(pv.phase());
@@ -1071,6 +1057,12 @@ public final class Animator {
                     // Wind up (coil, leaning away from the leap), then stretch out for the next lip.
                     // Sideways: the leading hand reaches out for the far lip, the other trails lower until
                     // the first has caught. Upwards: stretch out tall, arms high, legs long beneath.
+                    if (pv.side() == 3) {
+                        // Off a roof in a slide: still down in it as the body whips round, then the arms
+                        // reach up into the catch.
+                        want = k < 0.55f ? slidePose(0.6f) : Pose.lerp(slidePose(0.6f), Presets.REACH, ease((k - 0.55f) / 0.45f));
+                        break;
+                    }
                     float wind = Parkour.hopWindShare();
                     Pose coil = Presets.coil(-pv.side());
                     Pose fly = pv.side() != 0 ? Presets.sideReach(pv.side()) : Presets.REACH;
@@ -1131,6 +1123,25 @@ public final class Animator {
         want.set(Bone.HEAD, Pose.ROLL, want.get(Bone.HEAD, Pose.ROLL) + 6 * MathHelper.sin(secs * 3.1f));
         want.set(Bone.CHEST, Pose.ROLL, 3 * MathHelper.sin(secs * 2.3f + 1));
         return want;
+    }
+
+    /**
+     * A run slide: down on the hip, the lead leg out straight along the ground, the other folded under, a
+     * hand trailing on the floor and the other up for balance, a little shudder from the ground going by.
+     */
+    static Pose slidePose(float secs) {
+        Pose sl = new Pose();
+        sl.set(Bone.ROOT, -42, 0, -6);
+        sl.set(Bone.CHEST, 26, 0, 4).set(Bone.HEAD, 22, 0, 0);
+        sl.set(Bone.RIGHT_LEG, -48, 2, 4).set(Bone.RIGHT_SHIN, 4, 0, 0);
+        sl.set(Bone.LEFT_LEG, 6, 0, -14).set(Bone.LEFT_SHIN, 112, 0, 0);
+        sl.set(Bone.RIGHT_ARM, -68, 0, 26).set(Bone.RIGHT_FOREARM, 26, 0, 0);
+        sl.set(Bone.LEFT_ARM, 34, 0, -40).set(Bone.LEFT_FOREARM, 8, 0, 0);
+        sl.offset[1] = 4f; // down low
+        float sh = MathHelper.sin(secs * 38) * 1.5f * (1 - Math.min(1, secs / 1.2f));
+        sl.set(Bone.LEFT_ARM, Pose.ROLL, sl.get(Bone.LEFT_ARM, Pose.ROLL) + sh);
+        sl.set(Bone.HEAD, Pose.ROLL, sh * 0.6f);
+        return sl;
     }
 
     /** Landing out of a vault: legs opening to take it, arms out. */

@@ -85,6 +85,9 @@ public final class KataCam {
 
     /** This frame's camera, or null to leave Minecraft's. */
     /** The camera this frame: the shoulder camera, or the meditation framing over it while the menu's open. */
+    private static float eyeNow = Float.NaN;
+    private static double camLen = Double.NaN;
+
     public static Cam camera(float td) {
         long now = Util.getMeasuringTimeMs();
         float dt = lastFrame == 0 ? 0.016f : MathHelper.clamp((now - lastFrame) / 1000f, 0.001f, 0.1f);
@@ -100,7 +103,12 @@ public final class KataCam {
             return null;
         }
         var p = mc.player;
-        Vec3d eye = p.getCameraPosVec(td);
+        // The eye's height eased (crouching, sliding, crawling, getting up: the view drops and rises
+        // smoothly, never in a step). A slide keeps it a little higher than a crawl.
+        float eyeWant = Parkour.view(p).mode() == Parkour.Mode.SLIDE ? 0.95f : p.getStandingEyeHeight();
+        if (Float.isNaN(eyeNow)) eyeNow = eyeWant;
+        eyeNow += (eyeWant - eyeNow) * (1 - (float) Math.exp(-dt * 7));
+        Vec3d eye = p.getLerpedPos(td).add(0, eyeNow, 0);
         float yaw = p.getYaw(td), pitch = p.getPitch(td);
         Vec3d fwd = Vec3d.fromPolar(pitch, yaw);
         float yr = yaw * MathHelper.RADIANS_PER_DEGREE;
@@ -135,16 +143,23 @@ public final class KataCam {
             offset = want;
             offsetVel = Vec3d.ZERO;
         }
-        // Off walls: pull in along the line from your head to the camera.
+        // Off walls (and chains, bars, anything thin): pull in along the line from your head to the camera,
+        // far enough that nothing is ever inside the view; in at once (no clipping), back out gently.
         Vec3d pivot = eye.add(up.multiply(Math.max(0, cfg.height) * 0.5));
         Vec3d target = eye.add(offset);
-        var hit = mc.world.raycast(new RaycastContext(pivot, target, RaycastContext.ShapeType.VISUAL, RaycastContext.FluidHandling.NONE, p));
-        if (hit.getType() != HitResult.Type.MISS) {
-            Vec3d d = target.subtract(pivot);
-            double len = Math.max(0.01, d.length());
-            double ok = Math.max(0.2, hit.getPos().distanceTo(pivot) - 0.25);
-            target = pivot.add(d.multiply(ok / len));
+        Vec3d d = target.subtract(pivot);
+        double len = Math.max(0.01, d.length());
+        double ok = len;
+        var hit = mc.world.raycast(new RaycastContext(pivot, target, RaycastContext.ShapeType.OUTLINE, RaycastContext.FluidHandling.NONE, p));
+        if (hit.getType() != HitResult.Type.MISS) ok = Math.max(0.2, hit.getPos().distanceTo(pivot) - 0.3);
+        // Nothing within a hand of the lens either (a chain passing right by it).
+        for (int i = 0; i < 8; i++) {
+            Vec3d c = pivot.add(d.multiply(ok / len));
+            if (mc.world.isSpaceEmpty(new net.minecraft.util.math.Box(c.x - 0.18, c.y - 0.18, c.z - 0.18, c.x + 0.18, c.y + 0.18, c.z + 0.18))) break;
+            ok = Math.max(0.2, ok - 0.25);
         }
+        camLen = Double.isNaN(camLen) || ok < camLen ? ok : camLen + (ok - camLen) * (1 - Math.exp(-dt * 4));
+        target = pivot.add(d.multiply(camLen / len));
         float k = weight * weight * (3 - 2 * weight);
         Vec3d pos = eye.lerp(target, k);
         // Looking at exactly what you're aiming at (only the depth eases).

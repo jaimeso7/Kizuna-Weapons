@@ -106,7 +106,8 @@ public final class DummyAnim {
                 Vec3d pel = r0.pelvis();
                 boolean against = r0.stuck > 0 || !d.getWorld().isSpaceEmpty(new net.minecraft.util.math.Box(pel.x - 0.45, pel.y - 0.45, pel.z - 0.45, pel.x + 0.45, pel.y + 0.3, pel.z + 0.45));
                 if (against) {
-                    r0.stick(d.splatted() / 20f);
+                    var wall = d.splatWall();
+                    r0.stick(d.splatted() / 20f, d.splatDown() ? new Vec3d(0, -0.14, 0) : new Vec3d(wall.getOffsetX() * 0.2, 0, wall.getOffsetZ() * 0.2));
                     s.stuckDone = true;
                 }
             }
@@ -153,7 +154,7 @@ public final class DummyAnim {
                         }
                         if (wall) {
                             s.splatSent = s.ragSince;
-                            r.stick(1.5f); // stuck there now, as it hit (the server's word follows)
+                            r.stick(1.5f, way.multiply(0.2)); // stuck there now, as it hit, dented into it (the server's word follows)
                             int dir = net.minecraft.util.math.Direction.getFacing(way.x, 0, way.z).getHorizontal();
                             int speed = MathHelper.clamp((int) Math.round(Math.max(was, kh * 20)), 0, 255);
                             if (net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.canSend(net.pglol.kata.KataNet.Fight.ID))

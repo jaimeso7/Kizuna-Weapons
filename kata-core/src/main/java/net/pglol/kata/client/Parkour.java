@@ -798,7 +798,7 @@ public final class Parkour {
                     if (r != null) {
                         Vec3d pel = r.pelvis();
                         if (!p.getWorld().isSpaceEmpty(new Box(pel.x - 0.4, pel.y - 0.45, pel.z - 0.4, pel.x + 0.4, pel.y, pel.z + 0.4))) {
-                            r.stick(2.0f);
+                            r.stick(2.0f, new Vec3d(0, -0.14, 0)); // pressed down into the broken ground
                             embedT = 0;
                         }
                     }
@@ -1112,7 +1112,7 @@ public final class Parkour {
             if (!planArc(p)) continue;
             set(Mode.HOP);
             dir = faced; // turning round through the flight (see hangYaw)
-            side = 0;
+            side = 3; // (the animator: still down in the slide as it whips round)
             catchSwing = (float) MathHelper.clamp(slideSpeed * 6, 1.2, 3.2);
             p.fallDistance = 0;
             p.getWorld().playSound(p.getX(), p.getY(), p.getZ(), net.minecraft.sound.SoundEvents.ENTITY_PLAYER_ATTACK_SWEEP, net.minecraft.sound.SoundCategory.PLAYERS, 0.5f, 1.4f, false);
@@ -1513,7 +1513,7 @@ public final class Parkour {
         // The limp body stays stuck to the wall exactly as it hit it (the force of it in how it landed),
         // sliding slowly down it, then drops off it and gets up as from any knockdown.
         Ragdoll r = Ragdoll.of(p);
-        if (r != null) r.stick(SPLAT_TICKS / 20f);
+        if (r != null) r.stick(SPLAT_TICKS / 20f, new Vec3d(v.x, 0, v.z).normalize().multiply(0.2)); // dented into it
         p.setVelocity(Vec3d.ZERO);
         p.fallDistance = 0;
         Afterimages.stun(p.getId());
@@ -2016,7 +2016,7 @@ public final class Parkour {
                 }
                 else if (k >= 1) {
                     if (mode == Mode.HOP) {
-                        int s = side;
+                        int s = side == 3 ? 0 : side; // (3: out of a slide, both hands at once)
                         if (hopTurn != null) dir = hopTurn;
                         p.setPosition(to);
                         set(Mode.HANG);

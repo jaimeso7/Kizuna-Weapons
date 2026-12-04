@@ -159,6 +159,10 @@ public class Dummy extends PathAwareEntity {
         return dataTracker.get(SPLAT);
     }
 
+    public boolean splatDown() {
+        return dataTracker.get(SPLAT_DIR) == 4;
+    }
+
     public net.minecraft.util.math.Direction splatWall() {
         return net.minecraft.util.math.Direction.fromHorizontal(dataTracker.get(SPLAT_DIR));
     }
@@ -170,7 +174,7 @@ public class Dummy extends PathAwareEntity {
         knockedAt = age;
         dataTracker.set(DOWN, Math.max(down(), 140));
         dataTracker.set(SPLAT, 40);
-        dataTracker.set(SPLAT_DIR, 0);
+        dataTracker.set(SPLAT_DIR, 4); // (4: down into the ground)
         splatAt = age;
     }
 

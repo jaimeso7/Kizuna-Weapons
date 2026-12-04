@@ -116,7 +116,7 @@ public final class Walls {
      */
     static void slam(Entity p, double speed) {
         if (!(p.getWorld() instanceof ServerWorld w)) return;
-        float amount = (float) MathHelper.clamp((speed - 0.2) * 2.4, 0.15, 1.4);
+        float amount = (float) MathHelper.clamp((speed - 0.15) * 3.2, 0.35, 1.8);
         Box b = p.getBoundingBox();
         Entity by = p instanceof ServerPlayerEntity ? p : null;
         // The face it hit (the side with the most wall at the back and shoulders): a crater there.
@@ -155,10 +155,10 @@ public final class Walls {
                     case Z -> center.add(i, j, 0);
                     default -> center.add(i, 0, j);
                 };
-                float fall = (Math.abs(i) + Math.abs(j) == 1 ? 0.45f : 0.25f) * amount;
+                float fall = (Math.abs(i) + Math.abs(j) == 1 ? 0.6f : 0.35f) * amount;
                 if (w.random.nextFloat() < 0.85f) crack(w, q, fall, Vec3d.ofCenter(q), by);
             }
-        if (!s.isAir()) debris(w, at, s, out, 5 + (int) (amount * 9), 0.12 + amount * 0.18);
+        if (!s.isAir()) debris(w, at, s, out, 7 + (int) (amount * 10), 0.12 + amount * 0.18);
     }
 
     // ---- chunks knocked out of a wall: small pieces of the block itself, thrown out, tumbling, then gone ----
@@ -179,12 +179,16 @@ public final class Walls {
     private static final String DEBRIS = "kata_debris";
 
     private static void debris(ServerWorld w, Vec3d at, BlockState s, Direction out, int count, double speed) {
-        if (CHUNKS.size() > 160) return;
+        debris(w, at, s, out, count, speed, 0.12f, 0.2f, 0);
+    }
+
+    private static void debris(ServerWorld w, Vec3d at, BlockState s, Direction out, int count, double speed, float minSize, float sizeRange, int life) {
+        if (CHUNKS.size() > 220) return;
         Vec3d o = new Vec3d(out.getOffsetX(), out.getOffsetY(), out.getOffsetZ());
         for (int i = 0; i < count; i++) {
             try {
                 var e = new net.minecraft.entity.decoration.DisplayEntity.BlockDisplayEntity(net.minecraft.entity.EntityType.BLOCK_DISPLAY, w);
-                float sc = 0.12f + w.random.nextFloat() * 0.2f;
+                float sc = minSize + w.random.nextFloat() * sizeRange;
                 org.joml.Quaternionf q = new org.joml.Quaternionf().rotateXYZ(w.random.nextFloat() * 6.28f, w.random.nextFloat() * 6.28f, w.random.nextFloat() * 6.28f);
                 net.minecraft.nbt.NbtCompound nbt = new net.minecraft.nbt.NbtCompound();
                 nbt.put("block_state", net.minecraft.nbt.NbtHelper.fromBlockState(s));
@@ -196,12 +200,13 @@ public final class Walls {
                 nbt.put("transformation", tr);
                 nbt.putInt("teleport_duration", 2);
                 e.readNbt(nbt);
-                Vec3d spot = at.add(o.multiply(0.15)).add((w.random.nextDouble() - 0.5) * 0.6, (w.random.nextDouble() - 0.5) * 0.6, (w.random.nextDouble() - 0.5) * 0.6);
+                Vec3d spot = speed <= 0 ? at.add((w.random.nextDouble() - 0.5) * 0.7, (w.random.nextDouble() - 0.5) * 0.7, (w.random.nextDouble() - 0.5) * 0.7)
+                    : at.add(o.multiply(0.15)).add((w.random.nextDouble() - 0.5) * 0.6, (w.random.nextDouble() - 0.5) * 0.6, (w.random.nextDouble() - 0.5) * 0.6);
                 e.refreshPositionAndAngles(spot.x, spot.y, spot.z, 0, 0);
                 e.addCommandTag(DEBRIS);
                 Vec3d v = o.multiply(speed * (0.5 + w.random.nextDouble()))
                     .add((w.random.nextDouble() - 0.5) * speed, w.random.nextDouble() * speed * 0.8, (w.random.nextDouble() - 0.5) * speed);
-                Chunk c = new Chunk(e, v, 50 + w.random.nextInt(30));
+                Chunk c = new Chunk(e, v, life > 0 ? life : 120 + w.random.nextInt(80)); // lying in the rubble a good while
                 CHUNKS.add(c); // (listed first: a piece of ours isn't taken for an old one as it loads)
                 if (!w.spawnEntity(e)) CHUNKS.remove(c);
             } catch (Exception ex) {
@@ -265,7 +270,9 @@ public final class Walls {
             CRACKS.remove(k);
             w.syncWorldEvent(WorldEvents.BLOCK_BROKEN, pos, Block.getRawIdFromState(s));
             Vec3d fromHit = Vec3d.ofCenter(pos).subtract(at);
-            debris(w, Vec3d.ofCenter(pos), s, Direction.getFacing(-fromHit.x, -fromHit.y, -fromHit.z), 7, 0.22);
+            debris(w, Vec3d.ofCenter(pos), s, Direction.getFacing(-fromHit.x, -fromHit.y, -fromHit.z), 9, 0.22);
+            // What's left of it in the hole: jagged pieces still stuck in its edges, until it grows back.
+            debris(w, Vec3d.ofCenter(pos), s, Direction.UP, 5, 0, 0.3f, 0.2f, REGROW);
             // Out, with nothing dropped and nothing next to it knocked off.
             w.setBlockState(pos, Blocks.AIR.getDefaultState(), Block.NOTIFY_LISTENERS | Block.SKIP_DROPS | Block.FORCE_STATE);
             BROKEN.add(new Broken(w.getRegistryKey(), pos.toImmutable(), s, now));
