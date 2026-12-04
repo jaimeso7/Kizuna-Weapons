@@ -1913,6 +1913,11 @@ public final class Fight {
             Bow.heard(entity, kind, a);
             return;
         }
+        if (kind == KataNet.EMBED) {
+            var me = MinecraftClient.getInstance().player;
+            if (me != null && entity == me.getId()) Parkour.embed();
+            return;
+        }
         if (kind == KataNet.GRAB) {
             KitClient.grabbed(entity);
             return;

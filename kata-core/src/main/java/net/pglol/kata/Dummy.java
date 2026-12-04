@@ -165,6 +165,15 @@ public class Dummy extends PathAwareEntity {
 
     private int knockedAt = -999, splatAt;
 
+    /** Slammed into the ground and left stuck in it: down, stunned, a while before it can get up. */
+    void embed() {
+        knockedAt = age;
+        dataTracker.set(DOWN, Math.max(down(), 140));
+        dataTracker.set(SPLAT, 40);
+        dataTracker.set(SPLAT_DIR, 0);
+        splatAt = age;
+    }
+
     /**
      * Its body (flying from a knock or a throw) has met a wall: stuck against it, stunned, back to it. It
      * can be hit there (lights keep it there a beat longer; a knockdown sends it flying again) or grabbed off.

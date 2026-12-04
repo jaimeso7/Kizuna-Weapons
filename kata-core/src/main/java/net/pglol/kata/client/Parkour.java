@@ -570,7 +570,7 @@ public final class Parkour {
                     slideSpeed = MathHelper.clamp(hs * 1.3, 0.42, 0.85);
                     set(Mode.SLIDE);
                     p.setSprinting(false);
-                    ImpactFrames.jolt(0, 2.2f, 0.6f);
+                    slideGroundY = p.getY();
                     var st = p.getWorld().getBlockState(p.getBlockPos().down());
                     p.getWorld().playSound(p.getX(), p.getY(), p.getZ(), st.getSoundGroup().getStepSound(), net.minecraft.sound.SoundCategory.PLAYERS, 0.8f, 0.6f, false);
                     p.getWorld().playSound(p.getX(), p.getY(), p.getZ(), net.minecraft.sound.SoundEvents.ENTITY_PLAYER_SMALL_FALL, net.minecraft.sound.SoundCategory.PLAYERS, 0.5f, 0.8f, false);
@@ -755,6 +755,9 @@ public final class Parkour {
                     break;
                 }
                 slideAir = ground ? 0 : slideAir + 1;
+                if (ground) slideGroundY = p.getY();
+                // Slid off an edge: spun round and caught by the hands on the edge just left.
+                if (slideAir == 2 && slideCatch(p)) break;
                 // Off an edge: falling on with the speed; let go of crouch, or slowed right down: up.
                 if (slideAir > 5 || slideSpeed < 0.1 || (!sneak && ticks > 5)) {
                     set(Mode.NONE);
@@ -789,6 +792,17 @@ public final class Parkour {
                 // Knocked flying by a fight into a wall: stuck there stunned (it can be hit, or grabbed off it).
                 // (The limp body flies on its own: it's the body that's watched, stopping dead with a wall
                 // right there the way it was going.)
+                // Driven into the ground (a slam): stuck in it the moment the body's down on it.
+                if (embedT > 0) {
+                    embedT--;
+                    if (r != null) {
+                        Vec3d pel = r.pelvis();
+                        if (!p.getWorld().isSpaceEmpty(new Box(pel.x - 0.4, pel.y - 0.45, pel.z - 0.4, pel.x + 0.4, pel.y, pel.z + 0.4))) {
+                            r.stick(2.0f);
+                            embedT = 0;
+                        }
+                    }
+                }
                 // Stuck to a wall: a blow keeps it pinned there a beat longer.
                 if (r != null && r.stuck > 0 && p.hurtTime == p.maxHurtTime && p.hurtTime > 0) r.stuck = Math.max(r.stuck, 0.6f);
                 if (combatFlight > 0) {
@@ -1068,6 +1082,44 @@ public final class Parkour {
         side = Math.abs(across) > 0.4 ? (across > 0 ? 1 : -1) : 0;
         p.fallDistance = 0;
         return true;
+    }
+
+    /**
+     * Off the edge of a roof in a slide: the body whips round and the hands catch the edge it just went
+     * over, the slide's speed going into the swing under it.
+     */
+    private static boolean slideCatch(ClientPlayerEntity p) {
+        Direction back = Direction.getFacing(-slideDir.x, 0, -slideDir.z);
+        Direction keep = dir;
+        dir = back;
+        Vec3d from = p.getPos();
+        for (double k = 0; k <= 1.6; k += 0.1) {
+            Vec3d c = from.subtract(slideDir.multiply(k));
+            Double l = lip(p, new Vec3d(c.x, slideGroundY - HANG_H, c.z), slideGroundY - HANG_H, HANG_H - 0.35, HANG_H + 0.25);
+            if (l == null) continue;
+            Vec3d hold = snap(new Vec3d(c.x, l - HANG_H, c.z), l - 0.03);
+            Vec3d hang = new Vec3d(hold.x, l - HANG_H, hold.z);
+            if (!empty(p, column(hang.x, hang.y, hang.z, 1.8))) continue;
+            Direction faced = Direction.getFacing(slideDir.x, 0, slideDir.z);
+            hopHands = null;
+            hopTurn = back;
+            yawFrom = faced.asRotation();
+            yawTo = back.asRotation();
+            Parkour.from = from;
+            to = hang;
+            ledgeY = l;
+            hopWind = 0;
+            if (!planArc(p)) continue;
+            set(Mode.HOP);
+            dir = faced; // turning round through the flight (see hangYaw)
+            side = 0;
+            catchSwing = (float) MathHelper.clamp(slideSpeed * 6, 1.2, 3.2);
+            p.fallDistance = 0;
+            p.getWorld().playSound(p.getX(), p.getY(), p.getZ(), net.minecraft.sound.SoundEvents.ENTITY_PLAYER_ATTACK_SWEEP, net.minecraft.sound.SoundCategory.PLAYERS, 0.5f, 1.4f, false);
+            return true;
+        }
+        dir = keep;
+        return false;
     }
 
     /** How hard the body swings on under a catch made coming in fast along the wall (for the animator). */
@@ -1428,10 +1480,15 @@ public final class Parkour {
 
     // ---- stuck against a wall you were knocked into ----
 
-    private static int combatFlight, splatEnd;
+    private static int combatFlight, splatEnd, embedT;
+
+    /** Slammed into the ground by a hold: stuck in it once the body hits it. */
+    static void embed() {
+        embedT = 30;
+    }
     // The run slide: which way, how fast (blocks a tick), and ticks off the ground.
     private static Vec3d slideDir = Vec3d.ZERO;
-    private static double slideSpeed;
+    private static double slideSpeed, slideGroundY;
     private static int slideAir;
     private static Vec3d lastPel, pelDir = Vec3d.ZERO;
     private static double pelSpeed;

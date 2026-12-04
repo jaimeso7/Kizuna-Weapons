@@ -35,6 +35,14 @@ public final class KataClient implements ClientModInitializer {
             c.getSource().sendFeedback(net.minecraft.text.Text.literal("Kata strike debug " + (Fight.debug ? "on: your limb's path shows, and every strike reports what happened" : "off")));
             return 1;
         })));
+        ClientCommandRegistrationCallback.EVENT.register((d, reg) -> d.register(ClientCommandManager.literal("kclimb").executes(c -> {
+            Rigging.trace = !Rigging.trace;
+            c.getSource().sendFeedback(net.minecraft.text.Text.literal(Rigging.trace
+                ? "Climb trace on: every frame on a chain or bars goes to kata-climb-trace.csv in your game folder (markers: green where the hands should be, red where they're drawn). /kclimb again to stop."
+                : "Climb trace off (saved to kata-climb-trace.csv)."));
+            if (!Rigging.trace) Rigging.flushTrace();
+            return 1;
+        })));
         ClientCommandRegistrationCallback.EVENT.register((d, reg) -> d.register(ClientCommandManager.literal("kpose").executes(c -> {
             openEditor = true;
             return 1;

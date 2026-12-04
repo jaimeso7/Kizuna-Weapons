@@ -929,7 +929,7 @@ public final class Fighting {
     }
 
     /** What happens to a player's body in a fight goes to them and to everyone who can see them. */
-    private static void tell(Entity e, int kind, int a) {
+    static void tell(Entity e, int kind, int a) {
         if (e instanceof LivingEntity) relayAround(e, kind, a); // dummies too (everyone sees their parries)
     }
 

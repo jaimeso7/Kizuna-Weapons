@@ -1072,7 +1072,7 @@ public final class Rigging {
             omega = 0;
             alongV = back * 0.04;
             dropT = DROP_TICKS;
-            dropSide = Math.signum(look.dotProduct(perp(axis)));
+            dropSide = -Math.signum(look.dotProduct(perp(axis))); // behind it, as you look (never into your own view)
             if (dropSide == 0) dropSide = 1;
             boostT = DROP_TICKS + 8;
             ticks = 0;
@@ -1324,6 +1324,80 @@ public final class Rigging {
      * Fighting while holding on: a strike drawn over the body moves the hips and the chest; the hands go
      * back onto the chain where they hold it (the swing kick hangs from them).
      */
+    // ---- the climb trace (/kclimb): what the climb asked for against what was drawn, every frame ----
+
+    static boolean trace;
+    private static final StringBuilder TRACE = new StringBuilder();
+    private static long traceStart, traceTick;
+    private static double worstErr;
+    private static String worstAt = "";
+
+    static void traceFrame(PlayerEntity p, float td, Pose out) {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        if (p != mc.player) return;
+        Mode m = of(p);
+        if (m == Mode.NONE) {
+            if (worstErr > 0) {
+                mc.player.sendMessage(net.minecraft.text.Text.literal(String.format("Climb trace: worst hand miss %.2f blocks (%s)", worstErr, worstAt)), false);
+                worstErr = 0;
+                flushTrace();
+            }
+            return;
+        }
+        long now = System.nanoTime();
+        if (traceStart == 0) traceStart = now;
+        if (TRACE.length() == 0)
+            TRACE.append("t,mode,u,dropT,theta,feetX,feetY,feetZ,barX,barY,barZ,wantRX,wantRY,wantRZ,drawnRX,drawnRY,drawnRZ,wantLX,wantLY,wantLZ,drawnLX,drawnLY,drawnLZ,errR,errL,rootP,rootY,rootR,chestP,rArmP,rArmY,rArmR,rFore,lArmP,lArmY,lArmR,lFore,offX,offY,offZ,bodyYaw\n");
+        Vec3d pos = p.getLerpedPos(td);
+        Vec3d[] want = PINS.get(p.getId());
+        Vec3d dr = Contact.joint(p.getId(), Ragdoll.RH), dl = Contact.joint(p.getId(), Ragdoll.LH);
+        Vec3d wr = want != null ? want[0] : null, wl = want != null ? want[1] : null;
+        double er = wr != null && dr != null ? wr.distanceTo(dr) : -1, el = wl != null && dl != null ? wl.distanceTo(dl) : -1;
+        float u = m == Mode.MOUNT ? Math.min(1, (mountT + td) / MOUNT_TICKS) : m == Mode.OVER ? Math.min(1, (overT + td) / OVER_TICKS) : 0;
+        Vec3d bar = m == Mode.MOUNT ? mountBar : pivot();
+        String row = String.format(java.util.Locale.ROOT,
+            "%.3f,%s,%.3f,%d,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%s,%s,%s,%s,%.3f,%.3f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.2f,%.2f,%.2f,%.1f\n",
+            (now - traceStart) / 1e9, m, u, dropT, theta, pos.x, pos.y, pos.z, bar.x, bar.y, bar.z,
+            v3(wr), v3(dr), v3(wl), v3(dl), er, el,
+            out.get(Bone.ROOT, Pose.PITCH), out.get(Bone.ROOT, Pose.YAW), out.get(Bone.ROOT, Pose.ROLL), out.get(Bone.CHEST, Pose.PITCH),
+            out.get(Bone.RIGHT_ARM, Pose.PITCH), out.get(Bone.RIGHT_ARM, Pose.YAW), out.get(Bone.RIGHT_ARM, Pose.ROLL), out.get(Bone.RIGHT_FOREARM, Pose.PITCH),
+            out.get(Bone.LEFT_ARM, Pose.PITCH), out.get(Bone.LEFT_ARM, Pose.YAW), out.get(Bone.LEFT_ARM, Pose.ROLL), out.get(Bone.LEFT_FOREARM, Pose.PITCH),
+            out.offset[0], out.offset[1], out.offset[2], MathHelper.lerpAngleDegrees(td, p.prevBodyYaw, p.bodyYaw));
+        TRACE.append(row);
+        double worst = Math.max(er, el);
+        if (worst > worstErr) {
+            worstErr = worst;
+            worstAt = String.format(java.util.Locale.ROOT, "%s at %.0f%% through", m, u * 100);
+        }
+        if (TRACE.length() > 2_000_000) flushTrace();
+        // Markers, a few a second: green where the hands should be, red where they're drawn.
+        if (p.age != traceTick && p.age % 2 == 0) {
+            traceTick = p.age;
+            var green = new net.minecraft.particle.DustParticleEffect(new org.joml.Vector3f(0.2f, 1f, 0.3f), 0.6f);
+            var red = new net.minecraft.particle.DustParticleEffect(new org.joml.Vector3f(1f, 0.2f, 0.2f), 0.6f);
+            for (Vec3d w : new Vec3d[] {wr, wl}) if (w != null) p.getWorld().addParticle(green, w.x, w.y, w.z, 0, 0, 0);
+            for (Vec3d d : new Vec3d[] {dr, dl}) if (d != null) p.getWorld().addParticle(red, d.x, d.y, d.z, 0, 0, 0);
+        }
+    }
+
+    private static String v3(Vec3d v) {
+        return v == null ? ",," : String.format(java.util.Locale.ROOT, "%.3f,%.3f,%.3f", v.x, v.y, v.z);
+    }
+
+    static void flushTrace() {
+        if (TRACE.length() == 0) return;
+        try {
+            java.nio.file.Path f = MinecraftClient.getInstance().runDirectory.toPath().resolve("kata-climb-trace.csv");
+            boolean fresh = !java.nio.file.Files.exists(f);
+            String text = TRACE.toString();
+            if (!fresh && text.startsWith("t,mode")) text = text.substring(text.indexOf('\n') + 1);
+            java.nio.file.Files.writeString(f, text, java.nio.charset.StandardCharsets.UTF_8,
+                java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
+        } catch (Exception ignored) {
+        }
+        TRACE.setLength(0);
+    }
+
     /** The way each elbow points while pinned (right, left), for the last pass. */
     private static final Map<Integer, Vector3f[]> PIN_POLES = new HashMap<>();
 

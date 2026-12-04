@@ -371,6 +371,7 @@ public final class Animator {
         if (Fight.previewFixed < 0) Fluid.settle(preview ? ~p.getId() : p.getId(), out);
         if (!preview) Rigging.pinHands(p, td, out); // hands on a chain stay exactly on it, whatever's drawn over them
         if (!preview) Contact.record(p, out, td); // where its limbs are, for anything that has to meet them
+        if (!preview && Rigging.trace) Rigging.traceFrame(p, td, out);
         if (!preview) Fight.drawTrail(p, out, td);
         if (!(Fight.previewing && p == MinecraftClient.getInstance().player)) Afterimages.record(p, out, td);
         s.out = out;
@@ -723,7 +724,7 @@ public final class Animator {
         Pose o = new Pose();
         float t = (p.age + td) / 20f;
         boolean ground = p.isOnGround();
-        boolean special = p.hasVehicle() || p.isFallFlying() || p.isSwimming() || p.isInSwimmingPose() || p.getAbilities().flying;
+        boolean special = p.hasVehicle() || p.isFallFlying() || p.isSwimming() || (p.isInSwimmingPose() && !net.pglol.kata.KataNet.sliding(p)) || p.getAbilities().flying;
         o.gait = !special;
 
         float limb = p.limbAnimator.getPos(td);

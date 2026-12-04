@@ -80,7 +80,14 @@ public final class Walls {
             server = s;
             recover(s);
         });
-        ServerLifecycleEvents.SERVER_STOPPING.register(Walls::restoreAll);
+        ServerLifecycleEvents.SERVER_STOPPING.register(s -> {
+            clearChunks();
+            restoreAll(s);
+        });
+        // A chunk of rubble saved with the world (a crash, a chunk unloaded mid-flight): gone when it comes back.
+        net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents.ENTITY_LOAD.register((e, w) -> {
+            if (e.getCommandTags().contains(DEBRIS) && CHUNKS.stream().noneMatch(c -> c.e == e)) e.discard();
+        });
     }
 
     // ---- strikes meeting a wall ----
@@ -97,7 +104,10 @@ public final class Walls {
         BlockHitResult r = p.getWorld().raycast(new RaycastContext(from, from.add(look.multiply(reach)), RaycastContext.ShapeType.COLLIDER, RaycastContext.FluidHandling.NONE, p));
         if (r.getType() != HitResult.Type.BLOCK || !(p.getWorld() instanceof ServerWorld w)) return;
         float amount = (m.heavy() ? 0.28f + 0.5f * power : 0.11f) * (m.leg() ? 1.2f : 1f);
+        BlockState hitState = w.getBlockState(r.getBlockPos());
         crack(w, r.getBlockPos(), amount, r.getPos(), p);
+        // A heavy one knocks chips out of the face.
+        if (m.heavy() && !w.getBlockState(r.getBlockPos()).isAir()) debris(w, r.getPos(), hitState, r.getSide(), 2 + (int) (power * 3), 0.14);
     }
 
     /**
@@ -108,16 +118,130 @@ public final class Walls {
         if (!(p.getWorld() instanceof ServerWorld w)) return;
         float amount = (float) MathHelper.clamp((speed - 0.2) * 2.4, 0.15, 1.4);
         Box b = p.getBoundingBox();
+        Entity by = p instanceof ServerPlayerEntity ? p : null;
+        // The face it hit (the side with the most wall at the back and shoulders): a crater there.
         for (Direction d : Direction.Type.HORIZONTAL) {
-            for (double y : new double[] {0.4, 1.3}) {
-                double cx = (b.minX + b.maxX) / 2 + d.getOffsetX() * (b.getLengthX() / 2 + 0.2);
-                double cz = (b.minZ + b.maxZ) / 2 + d.getOffsetZ() * (b.getLengthZ() / 2 + 0.2);
+            double cx = (b.minX + b.maxX) / 2 + d.getOffsetX() * (b.getLengthX() / 2 + 0.2);
+            double cz = (b.minZ + b.maxZ) / 2 + d.getOffsetZ() * (b.getLengthZ() / 2 + 0.2);
+            for (double y : new double[] {1.1, 0.4, 1.6}) {
                 BlockPos at = BlockPos.ofFloored(cx, b.minY + y, cz);
-                BlockState s = w.getBlockState(at);
-                if (s.getCollisionShape(w, at).isEmpty()) continue;
-                crack(w, at, y > 1 ? amount : amount * 0.7f, new Vec3d(cx, b.minY + y, cz), p instanceof ServerPlayerEntity ? p : null);
+                if (w.getBlockState(at).getCollisionShape(w, at).isEmpty()) continue;
+                crater(w, at, new Vec3d(cx, b.minY + y, cz), amount, by, d.getOpposite());
+                return;
             }
         }
+    }
+
+    /** A body driven into the ground (a slam): a crater in the floor under it. */
+    public static void crater(ServerWorld w, BlockPos center, Vec3d at, float amount, Entity by) {
+        crater(w, center, at, amount, by, Direction.UP);
+    }
+
+    /**
+     * A crater: the block hit takes the blow, the ones around it in the same face crack with it (less the
+     * further out), and chunks of it burst out of the face (out the way `out`), tumbling down and lying a
+     * moment before they're gone.
+     */
+    public static void crater(ServerWorld w, BlockPos center, Vec3d at, float amount, Entity by, Direction out) {
+        BlockState s = w.getBlockState(center);
+        crack(w, center, amount, at, by);
+        // The face's own two directions (a wall: along it and up it; the floor: both ways across it).
+        Direction.Axis n = out.getAxis();
+        for (int i = -1; i <= 1; i++)
+            for (int j = -1; j <= 1; j++) {
+                if (i == 0 && j == 0) continue;
+                BlockPos q = switch (n) {
+                    case X -> center.add(0, i, j);
+                    case Z -> center.add(i, j, 0);
+                    default -> center.add(i, 0, j);
+                };
+                float fall = (Math.abs(i) + Math.abs(j) == 1 ? 0.45f : 0.25f) * amount;
+                if (w.random.nextFloat() < 0.85f) crack(w, q, fall, Vec3d.ofCenter(q), by);
+            }
+        if (!s.isAir()) debris(w, at, s, out, 5 + (int) (amount * 9), 0.12 + amount * 0.18);
+    }
+
+    // ---- chunks knocked out of a wall: small pieces of the block itself, thrown out, tumbling, then gone ----
+
+    private static final class Chunk {
+        final net.minecraft.entity.decoration.DisplayEntity.BlockDisplayEntity e;
+        Vec3d v;
+        int life;
+
+        Chunk(net.minecraft.entity.decoration.DisplayEntity.BlockDisplayEntity e, Vec3d v, int life) {
+            this.e = e;
+            this.v = v;
+            this.life = life;
+        }
+    }
+
+    private static final List<Chunk> CHUNKS = new ArrayList<>();
+    private static final String DEBRIS = "kata_debris";
+
+    private static void debris(ServerWorld w, Vec3d at, BlockState s, Direction out, int count, double speed) {
+        if (CHUNKS.size() > 160) return;
+        Vec3d o = new Vec3d(out.getOffsetX(), out.getOffsetY(), out.getOffsetZ());
+        for (int i = 0; i < count; i++) {
+            try {
+                var e = new net.minecraft.entity.decoration.DisplayEntity.BlockDisplayEntity(net.minecraft.entity.EntityType.BLOCK_DISPLAY, w);
+                float sc = 0.12f + w.random.nextFloat() * 0.2f;
+                org.joml.Quaternionf q = new org.joml.Quaternionf().rotateXYZ(w.random.nextFloat() * 6.28f, w.random.nextFloat() * 6.28f, w.random.nextFloat() * 6.28f);
+                net.minecraft.nbt.NbtCompound nbt = new net.minecraft.nbt.NbtCompound();
+                nbt.put("block_state", net.minecraft.nbt.NbtHelper.fromBlockState(s));
+                net.minecraft.nbt.NbtCompound tr = new net.minecraft.nbt.NbtCompound();
+                tr.put("translation", floats(-sc / 2, -sc / 2, -sc / 2));
+                tr.put("left_rotation", floats(q.x, q.y, q.z, q.w));
+                tr.put("scale", floats(sc, sc, sc));
+                tr.put("right_rotation", floats(0, 0, 0, 1));
+                nbt.put("transformation", tr);
+                nbt.putInt("teleport_duration", 2);
+                e.readNbt(nbt);
+                Vec3d spot = at.add(o.multiply(0.15)).add((w.random.nextDouble() - 0.5) * 0.6, (w.random.nextDouble() - 0.5) * 0.6, (w.random.nextDouble() - 0.5) * 0.6);
+                e.refreshPositionAndAngles(spot.x, spot.y, spot.z, 0, 0);
+                e.addCommandTag(DEBRIS);
+                Vec3d v = o.multiply(speed * (0.5 + w.random.nextDouble()))
+                    .add((w.random.nextDouble() - 0.5) * speed, w.random.nextDouble() * speed * 0.8, (w.random.nextDouble() - 0.5) * speed);
+                Chunk c = new Chunk(e, v, 50 + w.random.nextInt(30));
+                CHUNKS.add(c); // (listed first: a piece of ours isn't taken for an old one as it loads)
+                if (!w.spawnEntity(e)) CHUNKS.remove(c);
+            } catch (Exception ex) {
+                return; // (pieces are only for show)
+            }
+        }
+    }
+
+    private static net.minecraft.nbt.NbtList floats(float... f) {
+        net.minecraft.nbt.NbtList l = new net.minecraft.nbt.NbtList();
+        for (float x : f) l.add(net.minecraft.nbt.NbtFloat.of(x));
+        return l;
+    }
+
+    private static void tickChunks() {
+        for (Iterator<Chunk> it = CHUNKS.iterator(); it.hasNext(); ) {
+            Chunk c = it.next();
+            if (!c.e.isAlive() || --c.life <= 0) {
+                c.e.discard();
+                it.remove();
+                continue;
+            }
+            if (c.v.lengthSquared() < 1e-5) continue; // lying where it fell
+            Vec3d p = c.e.getPos(), next = p.add(c.v);
+            BlockPos b = BlockPos.ofFloored(next);
+            if (!c.e.getWorld().getBlockState(b).getCollisionShape(c.e.getWorld(), b).isEmpty()) {
+                // Hit something: it skids and stops (a bounce off the floor, a dead stop on a wall).
+                boolean floor = c.v.y < 0 && !c.e.getWorld().getBlockState(BlockPos.ofFloored(p.x, next.y, p.z)).getCollisionShape(c.e.getWorld(), BlockPos.ofFloored(p.x, next.y, p.z)).isEmpty();
+                c.v = floor ? new Vec3d(c.v.x * 0.4, Math.abs(c.v.y) < 0.12 ? 0 : -c.v.y * 0.25, c.v.z * 0.4) : new Vec3d(-c.v.x * 0.2, c.v.y, -c.v.z * 0.2);
+                if (c.v.horizontalLengthSquared() < 0.0004 && Math.abs(c.v.y) < 0.01) c.v = Vec3d.ZERO;
+                continue;
+            }
+            c.e.setPosition(next);
+            c.v = new Vec3d(c.v.x * 0.96, c.v.y - 0.045, c.v.z * 0.96);
+        }
+    }
+
+    private static void clearChunks() {
+        for (Chunk c : CHUNKS) c.e.discard();
+        CHUNKS.clear();
     }
 
     /** A blow of `amount` (1 is through) on the block at pos, felt at `at`. */
@@ -140,6 +264,8 @@ public final class Walls {
             w.setBlockBreakingInfo(c.id, pos, -1);
             CRACKS.remove(k);
             w.syncWorldEvent(WorldEvents.BLOCK_BROKEN, pos, Block.getRawIdFromState(s));
+            Vec3d fromHit = Vec3d.ofCenter(pos).subtract(at);
+            debris(w, Vec3d.ofCenter(pos), s, Direction.getFacing(-fromHit.x, -fromHit.y, -fromHit.z), 7, 0.22);
             // Out, with nothing dropped and nothing next to it knocked off.
             w.setBlockState(pos, Blocks.AIR.getDefaultState(), Block.NOTIFY_LISTENERS | Block.SKIP_DROPS | Block.FORCE_STATE);
             BROKEN.add(new Broken(w.getRegistryKey(), pos.toImmutable(), s, now));
@@ -169,6 +295,7 @@ public final class Walls {
 
     private static void tick(MinecraftServer s) {
         server = s;
+        if (!CHUNKS.isEmpty()) tickChunks();
         int now = s.getTicks();
         if (!CRACKS.isEmpty() && now % 5 == 0) {
             for (Iterator<Map.Entry<Key, Crack>> it = CRACKS.entrySet().iterator(); it.hasNext(); ) {

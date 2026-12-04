@@ -40,6 +40,7 @@ public final class DummyAnim {
         // Stuck to a wall: since when, and how far it's slumped down it.
         long splatSince;
         float sit;
+        boolean stuckDone;
     }
 
     private static final Map<Integer, State> STATES = new HashMap<>();
@@ -97,8 +98,17 @@ public final class DummyAnim {
             if (s.splatSince == 0) {
                 s.splatSince = now;
                 s.sit = 0;
-                Ragdoll r0 = Ragdoll.of(d);
-                if (s.ragdoll && r0 != null) r0.stick(d.splatted() / 20f);
+                s.stuckDone = false;
+            }
+            // Stuck the moment the body is against what it was driven into (a wall, the ground).
+            Ragdoll r0 = Ragdoll.of(d);
+            if (!s.stuckDone && s.ragdoll && r0 != null) {
+                Vec3d pel = r0.pelvis();
+                boolean against = r0.stuck > 0 || !d.getWorld().isSpaceEmpty(new net.minecraft.util.math.Box(pel.x - 0.45, pel.y - 0.45, pel.z - 0.45, pel.x + 0.45, pel.y + 0.3, pel.z + 0.45));
+                if (against) {
+                    r0.stick(d.splatted() / 20f);
+                    s.stuckDone = true;
+                }
             }
         } else s.splatSince = 0;
         // Knocked down: limp, then up again.

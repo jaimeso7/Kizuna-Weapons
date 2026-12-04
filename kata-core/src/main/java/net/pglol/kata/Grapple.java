@@ -167,6 +167,25 @@ public final class Grapple {
     private static void slamLands(Hold h) {
         LivingEntity by = h.by, t = h.held;
         h.slamAt = -1;
+        if (h.slams >= 2) {
+            // The second one finishes it: driven into the ground and left there, stuck in it, the ground
+            // broken under them (no carrying on with the drag).
+            t.timeUntilRegen = 0;
+            if (by instanceof ServerPlayerEntity sp) t.damage(sp.getDamageSources().playerAttack(sp), 5f);
+            else t.damage(by.getDamageSources().mobAttack(by), 5f);
+            Fighting.relayAround(t, KataNet.HIT, Fighting.Part.TORSO.ordinal() | Fighting.Path.OVERHAND.ordinal() << 2 | 1 << 8 | 2 << 9);
+            release(h, true);
+            Fighting.knockdown(t, new Vec3d(0, -0.6, 0));
+            if (t instanceof Dummy d) d.embed();
+            Fighting.tell(t, KataNet.EMBED, 0);
+            if (t.getWorld() instanceof net.minecraft.server.world.ServerWorld sw) {
+                var below = net.minecraft.util.math.BlockPos.ofFloored(t.getX(), t.getY() - 0.2, t.getZ());
+                Walls.crater(sw, below, t.getPos(), 0.9f, by);
+            }
+            sound(t, SoundEvents.ENTITY_PLAYER_ATTACK_KNOCKBACK, 0.5f);
+            sound(t, SoundEvents.ENTITY_GENERIC_EXPLODE.value(), 1.4f);
+            return;
+        }
         h.drag -= 0.35f;
         t.timeUntilRegen = 0;
         if (by instanceof ServerPlayerEntity sp) t.damage(sp.getDamageSources().playerAttack(sp), 3.5f);
