@@ -198,10 +198,12 @@ public final class Move {
         };
     }
 
-    /** How a player is moving: exact for you, judged by speed for everyone else (blocks per second). */
+    /** How a player is moving: exact for you, as their game said for everyone else (by speed if not heard). */
     public static Mode of(PlayerEntity p, float speed) {
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc.player != null && p.getId() == mc.player.getId()) return mode;
+        Integer g = Fight.gaitOf(p.getId());
+        if (g != null && (g & 3) < Mode.values().length) return Mode.values()[g & 3];
         if (!p.isSprinting()) return Mode.WALK;
         return speed > 6.4f ? Mode.RUN : Mode.FAST;
     }

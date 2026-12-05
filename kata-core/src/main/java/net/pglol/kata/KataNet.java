@@ -120,6 +120,14 @@ public final class KataNet {
     public static final int BOW = 53, BOW_ASK = 54;
     /** Flying (creative) on or off (a = 1/0): back out to everyone around, so they see the flight as it is. */
     public static final int FLY = 55;
+    /** How a player is going (C2S and back out): a = Move.Mode ordinal (walk, fast walk, run) | crouch run << 2. */
+    public static final int GAIT = 56;
+    /** A player's own breath (C2S and back out): a = stamina % (0..100) | winded << 7. Their game keeps the real one. */
+    public static final int BREATH = 57;
+    /** S2C: who that player's strike is thrown at (a = entity id, or -1), sent just before its WINDUP / STRIKE. */
+    public static final int AIM_AT = 58;
+    /** DODGE a: an air move (cling, wall run, needle) ended early: drop it from that body now. */
+    public static final int AIR_END = 127;
 
     /** Act mode meaning "crouched to catch a landing" (for the server's fall damage; not shown). */
     public static final int BRACE = 31;
@@ -206,7 +214,9 @@ public final class KataNet {
                 case STRUGGLE -> Grapple.struggle(p, payload.a());
                 case CLINCH_TRY -> Fighting.relay(p, CLINCH_TRY, 0); // the reach for a grab, for everyone to see
                 case BOW -> Courtesy.bow(p);
-                case FLY -> Fighting.relay(p, FLY, payload.a() != 0 && p.getAbilities().allowFlying ? 1 : 0); // (allowed to: the flying flag itself may land a moment after)
+                case FLY -> Fighting.remember(p, FLY, payload.a() != 0 && p.getAbilities().allowFlying ? 1 : 0); // (allowed to: the flying flag itself may land a moment after)
+                case GAIT -> Fighting.remember(p, GAIT, payload.a() & 7);
+                case BREATH -> Fighting.remember(p, BREATH, Math.max(0, Math.min(255, payload.a())));
                 case THROW_AIM -> { if (Grapple.busy(p)) Fighting.relay(p, THROW_AIM, payload.a()); } // winding up a throw (1) or not (0)
                 case PICKUP -> Kit.pickup(p, payload.a());
                 case KIT -> Kit.handle(p, payload.a(), payload.b());

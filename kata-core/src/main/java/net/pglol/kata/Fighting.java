@@ -424,7 +424,11 @@ public final class Fighting {
         // Someone coming into view gets the fighter's state as it is now (guard, stance), not only changes.
         net.fabricmc.fabric.api.networking.v1.EntityTrackingEvents.START_TRACKING.register((e, viewer) -> {
             if (!(e instanceof ServerPlayerEntity p) || !ServerPlayNetworking.canSend(viewer, KataNet.FightOf.ID)) return;
-            ServerPlayNetworking.send(viewer, new KataNet.FightOf(p.getId(), KataNet.GUARD, GUARD.getOrDefault(p.getUuid(), false) ? 1 : 0));
+            ServerPlayNetworking.send(viewer, new KataNet.FightOf(p.getId(), KataNet.GUARD, guardPacked(p)));
+            Integer sty = STYLE_OF.get(p.getUuid());
+            if (sty != null) ServerPlayNetworking.send(viewer, new KataNet.FightOf(p.getId(), KataNet.STYLE, sty));
+            Map<Integer, Integer> last = LASTING.get(p.getUuid());
+            if (last != null) last.forEach((k, v) -> ServerPlayNetworking.send(viewer, new KataNet.FightOf(p.getId(), k, v)));
             Integer st = STANCE.get(p.getUuid());
             if (st != null) ServerPlayNetworking.send(viewer, new KataNet.FightOf(p.getId(), KataNet.STANCE, st));
             int[] md = KataNet.MODES.get(p.getUuid()); // down, hanging...: as they are now
@@ -857,6 +861,10 @@ public final class Fighting {
 
     /** A dodge begins (dir: 0 back, 1 forward, 2 left, 3 right): i-frames, and everyone sees it. */
     static void dodge(ServerPlayerEntity p, int dir) {
+        if (dir == KataNet.AIR_END) { // an air move over early: only shown, no evasion in it
+            relay(p, KataNet.DODGE, KataNet.AIR_END);
+            return;
+        }
         if (juggled(p)) return;
         DODGE_AT.put(p.getUuid(), p.getServer().getTicks());
         if (DODGE_AT.size() > 1024) DODGE_AT.clear();
@@ -963,9 +971,13 @@ public final class Fighting {
         // A parry is only one reached for on purpose (raised while pressing a side), not the guard's
         // resting side.
         if (on && !GUARD.getOrDefault(p.getUuid(), false)) PARRY_SIDE.put(p.getUuid(), (packed & 8) != 0 ? (packed >> 1) & 3 : 0);
-        GUARD_SIDE.put(p.getUuid(), on ? (packed >> 1) & 3 : 0);
+        Integer sideWas = GUARD_SIDE.put(p.getUuid(), on ? (packed >> 1) & 3 : 0);
         if (GUARD_SIDE.size() > 1024) GUARD_SIDE.clear();
-        if (on && GUARD.getOrDefault(p.getUuid(), false)) return; // already up: only which way it's turned changed
+        if (on && GUARD.getOrDefault(p.getUuid(), false)) {
+            // Already up: only which way it's turned changed. Everyone sees the guard turn.
+            if (sideWas == null || sideWas != ((packed >> 1) & 3)) relay(p, KataNet.GUARD, guardPacked(p));
+            return;
+        }
         if (PARRY_SIDE.size() > 1024) PARRY_SIDE.clear();
         guard(p, on);
     }
@@ -977,7 +989,13 @@ public final class Fighting {
             GUARD.clear();
             GUARD_AT.clear();
         }
-        relay(p, KataNet.GUARD, on ? 1 : 0);
+        relay(p, KataNet.GUARD, guardPacked(p));
+    }
+
+    /** The guard as everyone sees it: 1 up (| the side it's turned to << 1), 0 down. */
+    static int guardPacked(ServerPlayerEntity p) {
+        if (!GUARD.getOrDefault(p.getUuid(), false)) return 0;
+        return 1 | GUARD_SIDE.getOrDefault(p.getUuid(), 0) << 1;
     }
 
     static void stance(ServerPlayerEntity p, int stance) {
@@ -1009,6 +1027,7 @@ public final class Fighting {
             }
         }
         if (e instanceof Dummy d) d.anticipate(p, m, Math.round(m.contact() * 20), (packed & 1 << 8) != 0);
+        aimAt(p, target >= 0 ? p.getWorld().getEntityById(target) : e);
         // Everyone watching sees it start (the load-up is the tell), not only when it lands.
         relay(p, KataNet.WINDUP, packed);
     }
@@ -1109,6 +1128,7 @@ public final class Fighting {
             dbg(p, 3, fl - now);
             return;
         }
+        aimAt(p, target >= 0 ? p.getWorld().getEntityById(target) : null);
         relay(p, KataNet.STRIKE, packed);
         Meditation.stop(p); // a strike thrown ends any meditation
         if (target < 0 || guarding(p)) {
@@ -1381,6 +1401,22 @@ public final class Fighting {
 
     static boolean airHeld(UUID id) {
         return FLOAT_UNTIL.containsKey(id) || TETHER.containsKey(id);
+    }
+
+    /** Tell everyone watching who this strike goes at (so their limb meets that body on every screen). */
+    private static void aimAt(ServerPlayerEntity p, Entity t) {
+        boolean ok = t instanceof LivingEntity && t != p && t.isAlive() && t.squaredDistanceTo(p) < 8 * 8;
+        relay(p, KataNet.AIM_AT, ok ? t.getId() : -1);
+    }
+
+    /** The last of each lasting state a player's game told us (flying, gait, breath), for anyone who starts watching them. */
+    private static final Map<java.util.UUID, Map<Integer, Integer>> LASTING = new HashMap<>();
+
+    /** A lasting state of theirs: relayed to everyone watching now, and kept for whoever comes into view later. */
+    static void remember(ServerPlayerEntity p, int kind, int value) {
+        LASTING.computeIfAbsent(p.getUuid(), u -> new HashMap<>()).put(kind, value);
+        if (LASTING.size() > 1024) LASTING.clear();
+        relay(p, kind, value);
     }
 
     static void relay(ServerPlayerEntity p, int kind, int value) {

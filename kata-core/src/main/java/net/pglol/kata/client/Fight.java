@@ -657,14 +657,16 @@ public final class Fight {
     }
 
     static void tick(MinecraftClient mc) {
-        if (mc.player != null) {
-            // Flying (creative): tell the others when it changes, and now and then for anyone who came near.
-            boolean fl = mc.player.getAbilities().flying;
-            if (fl != flyWas || (fl && ++flyEvery % 60 == 0)) send(KataNet.FLY, fl ? 1 : 0, 0);
-            flyWas = fl;
-        } else {
+        if (mc.player != null) syncOut(mc.player);
+        else {
             FLYING.clear();
-            flyWas = false;
+            flyWas = airWas = false;
+            gaitSent = breathSent = -1;
+            GUARD_SIDES.clear();
+            AIMS.clear();
+            GAITS.clear();
+            BREATHED.clear();
+            WINDED.clear();
         }
         ClientPlayerEntity p = mc.player;
         if (p == null) {
@@ -2000,6 +2002,7 @@ public final class Fight {
         Float v = POISES.get(id);
         Long at = POISE_AT.get(id);
         if (v == null || at == null) return 1f;
+        if (BREATHED.contains(id)) return v; // exactly as their game has it
         return Math.min(1, v + Math.max(0, secs(at) - 1) / 4f);
     }
     private static final Map<Integer, Long> POISE_AT = new HashMap<>();
@@ -2009,6 +2012,52 @@ public final class Fight {
     private static final java.util.Set<Integer> FLYING = new java.util.HashSet<>();
     private static boolean flyWas;
     private static int flyEvery;
+    /** Others': the side their guard is turned to, who their strike goes at, how they're going (Move.Mode | crouch run << 2). */
+    private static final Map<Integer, Integer> GUARD_SIDES = new HashMap<>(), AIMS = new HashMap<>(), GAITS = new HashMap<>();
+    /** Players whose own breath we hear (BREATH), and those of them out of it. */
+    private static final java.util.Set<Integer> BREATHED = new java.util.HashSet<>(), WINDED = new java.util.HashSet<>();
+    private static int gaitSent = -1, breathSent = -1, breathWait;
+    private static boolean airWas;
+
+    /** Someone else's gait as their game says it (null: not heard). */
+    static Integer gaitOf(int id) {
+        return GAITS.get(id);
+    }
+
+    /** Out of breath (yours, or theirs as their game says). */
+    public static boolean windedOf(PlayerEntity p) {
+        return mine(p) ? net.pglol.kata.client.Move.winded() : WINDED.contains(p.getId());
+    }
+
+    /** What your game tells everyone else every tick it changes: flying, gait, breath, an air move ending early. */
+    private static void syncOut(ClientPlayerEntity p) {
+        boolean fl = p.getAbilities().flying;
+        if (fl != flyWas || (fl && ++flyEvery % 60 == 0)) send(KataNet.FLY, fl ? 1 : 0, 0);
+        flyWas = fl;
+        int gait = net.pglol.kata.client.Move.mode.ordinal() | (net.pglol.kata.client.Move.crouchRun ? 4 : 0);
+        if (gait != gaitSent) {
+            gaitSent = gait;
+            send(KataNet.GAIT, gait, 0);
+        }
+        int br = Math.round(net.pglol.kata.client.Move.stamina * 100) | (net.pglol.kata.client.Move.winded() ? 128 : 0);
+        if (breathWait > 0) breathWait--;
+        if (breathSent < 0 || ((br & 128) != (breathSent & 128)) || (breathWait == 0 && Math.abs((br & 127) - (breathSent & 127)) >= 3)
+            || (breathWait == 0 && br != breathSent && ((br & 127) == 100 || (br & 127) == 0))) {
+            breathSent = br;
+            breathWait = 2; // (at most every other tick)
+            send(KataNet.BREATH, br, 0);
+        }
+        // A cling, wall run or needle over before its time (jumped off, landed, caught something): say so.
+        boolean air = clinging() || wallRunning() || needling();
+        if (airWas && !air) {
+            React d = DODGES.get(p.getId());
+            if (d != null && d.packed >= 32 && d.packed < 80) {
+                DODGES.remove(p.getId());
+                send(KataNet.DODGE, KataNet.AIR_END, 0);
+            }
+        }
+        airWas = air;
+    }
 
     /** Is this player flying: yours exactly, others' as their client said. */
     public static boolean flying(PlayerEntity p) {
@@ -2064,6 +2113,24 @@ public final class Fight {
             float t = (p.age + td) / 20f;
             out.offset[1] += (Math.abs(MathHelper.sin(t * 5.2f)) * 1.1f - 0.3f) * w;
         }
+    }
+
+    private static final Map<Integer, Float> WINDED_W = new HashMap<>();
+
+    /** Out of breath (anyone's, as their game says): bent over a little, the shoulders heaving with each breath. */
+    static void breathLayer(PlayerEntity p, float td, Pose out) {
+        boolean on = windedOf(p) && p.isOnGround() && Parkour.view(p).mode() == Parkour.Mode.NONE && !(mine(p) ? cur != null : MOVES.containsKey(p.getId()) && secs(MOVES.get(p.getId()).start) < MOVES.get(p.getId()).move.length());
+        float w = WINDED_W.getOrDefault(p.getId(), 0f);
+        w += ((on ? 1 : 0) - w) * 0.08f;
+        WINDED_W.put(p.getId(), w);
+        if (WINDED_W.size() > 256) WINDED_W.clear();
+        if (w < 0.01f) return;
+        float t = (p.age + td) / 20f, heave = MathHelper.sin(t * 5.5f) * 0.5f + 0.5f; // fast, deep breaths
+        out.set(Bone.CHEST, Pose.PITCH, out.get(Bone.CHEST, Pose.PITCH) + (12 + 4 * heave) * w);
+        out.set(Bone.HEAD, Pose.PITCH, out.get(Bone.HEAD, Pose.PITCH) + (6 - 3 * heave) * w);
+        out.set(Bone.RIGHT_ARM, Pose.PITCH, out.get(Bone.RIGHT_ARM, Pose.PITCH) + 6 * w);
+        out.set(Bone.LEFT_ARM, Pose.PITCH, out.get(Bone.LEFT_ARM, Pose.PITCH) + 6 * w);
+        out.offset[1] += (0.6f + 0.35f * heave) * w;
     }
 
     private static boolean staggered(PlayerEntity p) {
@@ -2292,7 +2359,10 @@ public final class Fight {
             return;
         }
         switch (kind) {
-            case KataNet.GUARD -> GUARDS.put(entity, a != 0);
+            case KataNet.GUARD -> {
+                GUARDS.put(entity, a != 0);
+                GUARD_SIDES.put(entity, a != 0 ? (a >> 1) & 3 : 0);
+            }
             case KataNet.GUARD_HIT -> JOLTS.put(entity, new React(a, clock()));
             case KataNet.GUARD_BROKEN -> {
                 JOLTS.put(entity, new React(0, clock()));
@@ -2303,10 +2373,30 @@ public final class Fight {
                 MOVES.remove(entity); // whatever they were throwing is gone
             }
             case KataNet.PARRY -> PARRIES.put(entity, new React(a & 3, clock()));
-            case KataNet.DODGE -> DODGES.put(entity, new React(a, clock()));
-            case KataNet.POISE -> {
-                POISES.put(entity, a / 100f);
+            case KataNet.DODGE -> {
+                if (a == KataNet.AIR_END) {
+                    // Off the wall, out of the run or the needle early: drop it now, not when its time runs out.
+                    React d = DODGES.get(entity);
+                    if (d != null && d.packed >= 32 && d.packed < 80) DODGES.remove(entity);
+                } else DODGES.put(entity, new React(a, clock()));
+            }
+            case KataNet.AIM_AT -> {
+                if (a >= 0) AIMS.put(entity, a);
+                else AIMS.remove(entity);
+            }
+            case KataNet.GAIT -> GAITS.put(entity, a);
+            case KataNet.BREATH -> {
+                BREATHED.add(entity);
+                POISES.put(entity, (a & 127) / 100f);
                 POISE_AT.put(entity, clock());
+                if ((a & 128) != 0) WINDED.add(entity);
+                else WINDED.remove(entity);
+            }
+            case KataNet.POISE -> {
+                if (!BREATHED.contains(entity)) { // (a player's own game's breath is the real one: BREATH)
+                    POISES.put(entity, a / 100f);
+                    POISE_AT.put(entity, clock());
+                }
             }
             case KataNet.KNOCKDOWN -> MOVES.remove(entity);
             case KataNet.WINDUP, KataNet.STRIKE -> {
@@ -2619,7 +2709,7 @@ public final class Fight {
         }
         if (guardUp(p)) {
             // Turned to a side: the body and guard face that way, the arm on that side higher and out.
-            int turned = mine(p) ? guardSide : 0;
+            int turned = mine(p) ? guardSide : GUARD_SIDES.getOrDefault(p.getId(), 0);
             if (turned != 0) {
                 float sd = turned == 1 ? 1 : -1; // left is +x in the model
                 g.set(Bone.CHEST, Pose.YAW, g.get(Bone.CHEST, Pose.YAW) + 14 * sd);
@@ -3903,6 +3993,11 @@ public final class Fight {
         MinecraftClient mc = MinecraftClient.getInstance();
         Entity t = mine(p) ? targetEntity(mc) : null;
         if (t == null && mine(p)) t = softTarget(p, m); // whoever's in front: the limb goes at them
+        if (!mine(p) && AIMS.containsKey(p.getId()) && mc.world != null) {
+            // Theirs: at whoever their game threw it at (as the server passed on), while they're close.
+            Entity at = mc.world.getEntityById(AIMS.get(p.getId()));
+            if (at != null && at.isAlive() && at.squaredDistanceTo(p) < 6 * 6) t = at;
+        }
         Vec3d eye = p.getCameraPosVec(td);
         if (t != null) {
             Vec3d want = wanted(p, td, m, t);

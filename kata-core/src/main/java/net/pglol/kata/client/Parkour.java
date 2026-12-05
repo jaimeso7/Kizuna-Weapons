@@ -185,7 +185,41 @@ public final class Parkour {
 
     /** Your vault's planted hand (right, left), or null when not vaulting. */
     static Vec3d[] vaultHands(PlayerEntity p) {
-        return p == MinecraftClient.getInstance().player && mode == Mode.VAULT ? vaultHands : null;
+        if (p == MinecraftClient.getInstance().player) return mode == Mode.VAULT ? vaultHands : null;
+        RemoteVault rv = REMOTE_VAULT.get(p.getId());
+        return rv != null && view(p).mode() == Mode.VAULT ? rv.hands : null;
+    }
+
+    /** Someone else's vault, worked out from the world as it starts (where their hands go, over a rail or not). */
+    private record RemoteVault(Vec3d[] hands, boolean rail) { }
+    private static final Map<Integer, RemoteVault> REMOTE_VAULT = new HashMap<>();
+
+    private static RemoteVault remoteVault(PlayerEntity p) {
+        var w = p.getWorld();
+        Vec3d at = p.getPos(), v = p.getVelocity();
+        Direction d = v.horizontalLengthSquared() > 0.0025 ? Direction.getFacing(v.x, 0, v.z) : p.getHorizontalFacing();
+        double feet = at.y;
+        for (double k = 0.3; k <= 1.6; k += 0.1) {
+            BlockPos b = BlockPos.ofFloored(at.x + d.getOffsetX() * k, feet + 0.2, at.z + d.getOffsetZ() * k);
+            var st = w.getBlockState(b);
+            var shape = st.getCollisionShape(w, b);
+            if (shape.isEmpty()) continue;
+            boolean isRail = rail(st);
+            double top = b.getY() + shape.getMax(Direction.Axis.Y);
+            for (int up = 1; up <= 2; up++) { // a stack of it: the top of the stack
+                BlockPos u = b.up(up);
+                var us = w.getBlockState(u).getCollisionShape(w, u);
+                if (us.isEmpty()) break;
+                top = u.getY() + us.getMax(Direction.Axis.Y);
+            }
+            Vec3d[] h = isRail ? railHands(w, at, d, top) : null;
+            if (h == null) {
+                isRail = false;
+                h = handPoints(w, at, d, top);
+            }
+            return new RemoteVault(h, isRail);
+        }
+        return null;
     }
     /** How far off the wall the marker's lip is (0 when touching it). */
     private static double markerDist;
@@ -346,6 +380,13 @@ public final class Parkour {
             Remote was = REMOTE.get(entity);
             long start = was != null && was.mode == md ? was.started : System.nanoTime();
             REMOTE.put(entity, new Remote(md, s, start, System.nanoTime()));
+            if (md == Mode.VAULT && (was == null || was.mode != Mode.VAULT)) {
+                var w = MinecraftClient.getInstance().world;
+                RemoteVault rv = w != null && w.getEntityById(entity) instanceof PlayerEntity pe ? remoteVault(pe) : null;
+                if (rv != null) REMOTE_VAULT.put(entity, rv);
+                else REMOTE_VAULT.remove(entity);
+                if (REMOTE_VAULT.size() > 128) REMOTE_VAULT.clear();
+            }
         }
         if (REMOTE.size() > 512) REMOTE.clear();
     }
@@ -1239,7 +1280,9 @@ public final class Parkour {
 
     /** Vaulting a rail (a fence, bars): the body carried just over it, not lifted. */
     static boolean vaultRail(PlayerEntity p) {
-        return p == MinecraftClient.getInstance().player && mode == Mode.VAULT && vaultRail;
+        if (p == MinecraftClient.getInstance().player) return mode == Mode.VAULT && vaultRail;
+        RemoteVault rv = REMOTE_VAULT.get(p.getId());
+        return rv != null && rv.rail && view(p).mode() == Mode.VAULT;
     }
 
     /** Over (or onto) the top at low in front: false if there's no room up there for a body. */
@@ -2132,6 +2175,11 @@ public final class Parkour {
     }
 
     private static int beatTicks;
+
+    /** Say what we're doing again next tick (Rigging just told everyone it let go, over what this had said). */
+    static void resend() {
+        sentMode = null;
+    }
 
     private static void syncOut() {
         // Down or hanging: say so again every second, so everyone watching stays in step (a lost packet,

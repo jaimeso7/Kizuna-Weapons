@@ -1270,6 +1270,8 @@ public final class Rigging {
         sent = mode;
         if (ClientPlayNetworking.canSend(KataNet.Act.ID))
             ClientPlayNetworking.send(new KataNet.Act(mode == Mode.NONE ? 0 : ACT_BASE + mode.ordinal() - 1, 0));
+        // (Parkour and holding share the one act everyone hears: let go into a parkour move, that move is said again after.)
+        if (mode == Mode.NONE) Parkour.resend();
     }
 
     private static final Map<Integer, Mode> REMOTE = new HashMap<>();
