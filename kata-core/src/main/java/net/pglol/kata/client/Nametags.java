@@ -24,7 +24,8 @@ import java.util.Map;
 public final class Nametags {
     private Nametags() {}
 
-    private static final Map<Integer, Float> SHOWN = new HashMap<>();
+    private static final Map<Integer, Float> SHOWN = new HashMap<>(), BARS = new HashMap<>();
+    private static final Map<Integer, Long> HURT_AT = new HashMap<>();
     private static long last;
     private static final int LIGHT = LightmapTextureManager.MAX_LIGHT_COORDINATE;
 
@@ -76,46 +77,53 @@ public final class Nametags {
         // shown while they're in a fight or hurt.
         for (net.minecraft.entity.Entity ent : mc.world.getEntities()) {
             if (!(ent instanceof net.pglol.kata.Dummy e) || !e.isAlive()) continue;
-            Vec3d at = e.getLerpedPos(td).add(0, e.getHeight() + 0.5, 0);
-            double d = at.distanceTo(eye);
-            boolean hurt = e.getHealth() < e.getMaxHealth() - 0.01f;
-            boolean see = !e.isInvisible() && d < 28 && (e.inFight() || hurt || d < 8);
-            float want = see ? MathHelper.clamp((float) (28 - d) / 6f, 0, 1) : 0;
+            double d0 = e.getLerpedPos(td).add(0, e.getHeight(), 0).distanceTo(eye);
+            // Need to know: the bar while they're fighting (you or anyone), or were hurt in the last few
+            // seconds; just the name when you look right at them close by; otherwise nothing over them.
+            if (e.hurtTime > 0) HURT_AT.put(e.getId(), System.currentTimeMillis());
+            boolean hurtLately = System.currentTimeMillis() - HURT_AT.getOrDefault(e.getId(), 0L) < 6000;
+            boolean bar = !e.isInvisible() && d0 < 28 && (e.inFight() || hurtLately);
+            boolean lookedAt = mc.targetedEntity == e && d0 < 10;
+            float want = bar || lookedAt ? MathHelper.clamp((float) (28 - d0) / 6f, 0, 1) : 0;
             float a = SHOWN.getOrDefault(e.getId(), 0f);
             a += (want - a) * (1 - (float) Math.exp(-dt / 0.25f));
             SHOWN.put(e.getId(), a);
+            float bw0 = BARS.getOrDefault(e.getId(), 0f);
+            bw0 += ((bar ? 1 : 0) - bw0) * (1 - (float) Math.exp(-dt / 0.2f));
+            BARS.put(e.getId(), bw0);
             if (a < 0.03f) continue;
+            // Small, and kept a readable size further off; it sits wholly above the head (the plate's
+            // height is allowed for at its size), never into the body.
+            float sc = 0.016f * (float) Math.max(1, d0 / 12);
+            float plateH = 15;
+            Vec3d at = e.getLerpedPos(td).add(0, e.getHeight() + 0.18 + plateH * sc, 0);
             ms.push();
             ms.translate(at.x - eye.x, at.y - eye.y, at.z - eye.z);
             ms.multiply(cam.getRotation());
-            // Kept a readable size as they get further away.
-            float sc = 0.024f * (float) Math.max(1, d / 10);
             ms.scale(sc, -sc, sc);
             Matrix4f m = ms.peek().getPositionMatrix();
             String name = e.hasCustomName() ? e.getCustomName().getString() : "Fighter";
             float tw = tr.getWidth(name);
-            int bw = Math.max(56, (int) tw + 10);
-            float x0 = -bw / 2f, x1 = bw / 2f;
             VertexConsumer bg = vcp.getBuffer(RenderLayer.getTextBackground());
-            quad(bg, m, x0, -2, x1, 20, 0, argb(a * 0.45f, 0x000000));
-            float hp = MathHelper.clamp(e.getHealth() / Math.max(1, e.getMaxHealth()), 0, 1);
-            float lx0 = x0 + 3, lx1 = x1 - 3, lw = lx1 - lx0;
-            quad(bg, m, lx0, 9, lx1, 17, 0, argb(a * 0.6f, 0x2A0E0E));
-            quad(bg, m, lx0, 9, lx0 + lw * hp, 17, 0, argb(a * 0.95f, hp < 0.25f ? 0xFF3B3B : hp < 0.5f ? 0xE07A2E : 0xD23A34));
-            // Breath under it.
-            float st = MathHelper.clamp(Fight.poise(e.getId()), 0, 1);
-            quad(bg, m, lx0, 18, lx0 + lw * st, 19.2f, 0, argb(a * 0.8f, st < 0.2f ? 0x8A8A8A : 0xF3E7BE));
-            tr.draw(name, -tw / 2f, 0, argb(a * 0.95f, e.inFight() ? 0xFFD6A0 : 0xF4ECE2), false, m, vcp, TextRenderer.TextLayerType.POLYGON_OFFSET, 0, LIGHT);
-            String num = (int) Math.ceil(e.getHealth()) + " / " + (int) e.getMaxHealth();
-            ms.push();
-            ms.translate(0, 0, -0.01f);
-            ms.scale(0.7f, 0.7f, 1);
-            Matrix4f m2 = ms.peek().getPositionMatrix();
-            tr.draw(num, -tr.getWidth(num) / 2f, 13.3f / 0.7f - 3.2f, argb(a, 0xFFFFFF), false, m2, vcp, TextRenderer.TextLayerType.POLYGON_OFFSET, 0, LIGHT);
-            ms.pop();
+            tr.draw(name, -tw / 2f, 0, argb(a * 0.92f, e.inFight() ? 0xFFD6A0 : 0xF4ECE2), true, m, vcp, TextRenderer.TextLayerType.POLYGON_OFFSET, 0, LIGHT);
+            if (bw0 > 0.03f) {
+                // A slim bar under the name (no numbers): health, and breath as a hairline under it.
+                float ba = a * bw0;
+                float half = 22;
+                float hp = MathHelper.clamp(e.getHealth() / Math.max(1, e.getMaxHealth()), 0, 1);
+                quad(bg, m, -half - 1, 10, half + 1, 14.2f, 0, argb(ba * 0.5f, 0x000000));
+                quad(bg, m, -half, 11, half, 13, -0.01f, argb(ba * 0.55f, 0x2A0E0E));
+                quad(bg, m, -half, 11, -half + 2 * half * hp, 13, -0.02f, argb(ba * 0.95f, hp < 0.25f ? 0xFF3B3B : hp < 0.5f ? 0xE07A2E : 0xD23A34));
+                float st = MathHelper.clamp(Fight.poise(e.getId()), 0, 1);
+                quad(bg, m, -half, 13.4f, -half + 2 * half * st, 14, -0.02f, argb(ba * 0.7f, st < 0.2f ? 0x8A8A8A : 0xF3E7BE));
+            }
             ms.pop();
         }
-        if (SHOWN.size() > 128) SHOWN.clear();
+        if (SHOWN.size() > 128) {
+            SHOWN.clear();
+            BARS.clear();
+            HURT_AT.clear();
+        }
     }
 
     private static void quad(VertexConsumer vc, Matrix4f m, float x0, float y0, float x1, float y1, float z, int c) {

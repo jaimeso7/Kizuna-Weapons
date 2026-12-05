@@ -502,6 +502,23 @@ public final class Parkour {
         return false;
     }
 
+    /**
+     * Shuffling along: only onto where there's really edge under the middle of you (no further out past
+     * the end of it than you'd hang anywhere: the end of a trapdoor, a sill, a corner).
+     */
+    private static boolean shuffleHeld(ClientPlayerEntity p, Vec3d at) {
+        Vec3d f = new Vec3d(dir.getOffsetX(), 0, dir.getOffsetZ()), r = new Vec3d(-f.z, 0, f.x);
+        for (double k = 0.35; k <= 0.95; k += 0.05) {
+            Vec3d q = at.add(f.multiply(k));
+            double hw = 0.07; // narrow across: the middle of the body, not a hand's breadth beyond it
+            Box under = new Box(q.x - Math.abs(r.x) * hw - Math.abs(f.x) * 0.03, ledgeY - 0.07, q.z - Math.abs(r.z) * hw - Math.abs(f.z) * 0.03,
+                q.x + Math.abs(r.x) * hw + Math.abs(f.x) * 0.03, ledgeY - 0.002, q.z + Math.abs(r.z) * hw + Math.abs(f.z) * 0.03);
+            Box above = under.offset(0, 0.08, 0).stretch(0, 0.25, 0);
+            if (ledgeUnder(p.getWorld(), under) && empty(p, above)) return true;
+        }
+        return false;
+    }
+
     private static boolean heldFacing(ClientPlayerEntity p, Vec3d at) {
         Vec3d f = new Vec3d(dir.getOffsetX(), 0, dir.getOffsetZ());
         for (double k = 0; k <= 0.41; k += 0.1)
@@ -2159,7 +2176,7 @@ public final class Parkour {
                     Vec3d next = null;
                     for (double d = quick ? STEP * 1.4 : STEP; d > 0.05; d -= 0.1) {
                         Vec3d n = at.add(r.multiply(d));
-                        if (empty(p, column(n.x, n.y, n.z, 1.8)) && stillHeld(p, n)) {
+                        if (empty(p, column(n.x, n.y, n.z, 1.8)) && shuffleHeld(p, n)) {
                             next = n;
                             break;
                         }

@@ -28,7 +28,7 @@ public final class Move {
      * Minecraft's own sprint is 1.3 times the walk; the factors below take that out.
      */
     private static final float WALK_SPEED = 0.72f, FAST_SPEED = 1.0f, RUN_SPEED = 2.0f, VANILLA_SPRINT = 1.3f;
-    private static final float DRAIN = 1 / (12f * 20), REGEN = 1 / (7f * 20), FAST_REGEN = 1 / (14f * 20);
+    private static final float DRAIN = 1 / (12f * 20), REGEN = 1 / (5.5f * 20), FAST_REGEN = 1 / (14f * 20);
 
     public static Mode mode = Mode.WALK;
     /** 0..1 */
@@ -107,7 +107,7 @@ public final class Move {
             rest = 25;
             if (stamina <= 0) winded = true;
         } else if (rest > 0) rest--;
-        else stamina = Math.min(1, stamina + (mode == Mode.FAST ? FAST_REGEN : REGEN) * ((Fight.myInjuries() & 16) != 0 ? 0.55f : 1f) // cracked ribs: breath comes back slower
+        else stamina = Math.min(1, stamina + (mode == Mode.FAST ? FAST_REGEN : REGEN) * (stamina < 0.25f ? 1.5f : 1f) /* a second wind when it's low */ * ((Fight.myInjuries() & 16) != 0 ? 0.55f : 1f) // cracked ribs: breath comes back slower
             * net.pglol.kata.Fighting.base(Deck.style()).stamina()); // and the style's base
         if (stamina <= 0.005f) winded = true; // however it went: running, strikes, dodges, getting up
         if (winded && stamina >= 0.3f) winded = false;

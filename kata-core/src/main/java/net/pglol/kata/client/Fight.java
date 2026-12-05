@@ -106,6 +106,8 @@ public final class Fight {
     private static Fighting.Part lastPart = Fighting.Part.TORSO;
     /** One air attack per jump, unless it lands (then the air chain can carry on). */
     private static boolean airUsed, airLanded;
+    private static int airStrikes;
+    private static long pendingSince;
 
     // ---- everyone else (from the server) ----
     private record Act(Move move, int stance, float power, long start) { }
@@ -689,7 +691,8 @@ public final class Fight {
         if (jumpNow && !jumpWas && limp(p) && net.pglol.kata.client.Move.stamina >= 0.2f) {
             Ragdoll rd = Ragdoll.of(p);
             // (Once it's going, more presses are ignored: no cancelling it, no paying for it twice.)
-            if (rd != null && !rd.comeRound && !rd.inWater() && (p.isOnGround() || rd.resting())) {
+            // (resting() is the get-up already under way: a press then does nothing, it never starts over.)
+            if (rd != null && !rd.comeRound && !rd.resting() && !rd.inWater() && p.isOnGround()) {
                 rd.comeRound = true;
                 rd.quickUp = true;
                 net.pglol.kata.client.Move.stamina -= 0.2f; net.pglol.kata.client.Move.exert();
@@ -820,7 +823,15 @@ public final class Fight {
         advanceClock();
         ClientPlayerEntity p = mc.player;
         if (p == null) return;
-        if (!airborne(p)) airUsed = airLanded = false;
+        if (!airborne(p)) {
+            airUsed = airLanded = false;
+            airStrikes = 0;
+        }
+        // A kept press goes stale after a moment (it isn't fired long after you meant it).
+        if (pendingLight && pendingSince != 0 && secs(pendingSince) > 0.35f && cur == null) {
+            pendingLight = false;
+            pendingSince = 0;
+        }
         // The left button: released quickly, a light; held, a heavy winding up until it's let go.
         if (pressing) {
             boolean held = mc.options.attackKey.isPressed();
@@ -971,7 +982,8 @@ public final class Fight {
                         // straight or a kick drives it in.
                         ImpactFrames.jolt(joltYaw(cur, right, true), joltPitch(cur, true), cur.heavy() ? 0.6f + 0.6f * curPower : 0.45f);
                         // Landing it gives back half of what it cost (the first contact only).
-                        if (!curLanded) net.pglol.kata.client.Move.stamina = Math.min(1, net.pglol.kata.client.Move.stamina + curCost * 0.5f);
+                        // (Fighting well keeps you in it: three quarters back, and a little more breath besides.)
+                        if (!curLanded) net.pglol.kata.client.Move.stamina = Math.min(1, net.pglol.kata.client.Move.stamina + curCost * 0.75f + 0.02f);
                         curLanded = true;
                     }
                     if (smashDive) {
@@ -1136,9 +1148,19 @@ public final class Fight {
         if (flinching()) return; // reeling from a hit: block or parry, not throw
         if (m == null || staggered()) return;
         // In the air only air moves; on the ground none of them.
-        if ((m.from() == Fighting.From.AIR) != airborne(p)) return;
+        if ((m.from() == Fighting.From.AIR) != airborne(p)) {
+            // Pressed right on the leap or the landing: kept for the moment it fits, not lost.
+            if (!m.heavy()) {
+                pendingLight = true;
+                pendingSince = clock();
+            }
+            return;
+        }
         if (m.from() == Fighting.From.AIR) {
             if (airUsed && !airLanded && !m.heavy()) return; // one per jump, unless the last one landed (the smash always can)
+            // Even landing them, a jump holds only so many (then it's down, or the smash).
+            if (!m.heavy() && airStrikes >= 3) return;
+            if (!m.heavy()) airStrikes++;
             airUsed = true;
             airLanded = false;
         }
@@ -1180,7 +1202,15 @@ public final class Fight {
         Vec3d f = Vec3d.fromPolar(0, p.getYaw());
         if (m.from() == Fighting.From.AIR) {
             Vec3d v = p.getVelocity();
-            if (m.heavy()) {
+            if (m.heavy() && m.path() == Path.DROPKICK) {
+                // A flying dropkick: both feet driven on along the way you're flying (or looking), the
+                // speed kept and a little more; it comes down on its own arc, not dragged to the floor.
+                Vec3d look = Vec3d.fromPolar(0, p.getYaw());
+                double hs = Math.hypot(v.x, v.z);
+                Vec3d along = hs > 0.15 ? new Vec3d(v.x / hs, 0, v.z / hs).lerp(look, 0.5).normalize() : look;
+                double sp = Math.max(hs * 1.15, 0.55);
+                p.setVelocity(along.x * sp, Math.max(v.y, 0.08), along.z * sp);
+            } else if (m.heavy()) {
                 // The smash: a hitch at the top, then down with it.
                 p.setVelocity(v.x * 0.3, Math.max(v.y, 0.12), v.z * 0.3);
                 smashDive = true;
@@ -2522,8 +2552,7 @@ public final class Fight {
         out.set(leadS, Pose.PITCH, MathHelper.lerp(w, out.get(leadS, Pose.PITCH), 34));
         out.set(back, MathHelper.lerp(w, out.get(back, Pose.PITCH), 34), out.get(back, Pose.YAW), out.get(back, Pose.ROLL));
         out.set(backS, Pose.PITCH, MathHelper.lerp(w, out.get(backS, Pose.PITCH), 26));
-        out.set(Bone.ROOT, Pose.PITCH, out.get(Bone.ROOT, Pose.PITCH) + 12 * w); // leaning into it, the run's weight behind the fist
-        out.offset[1] -= 1.6f * w; // down into the lunge
+        out.offset[1] -= 1.6f * w; // down into the lunge (the fist's line, already aimed at them, isn't tipped)
         out.gait = false;
     }
 
