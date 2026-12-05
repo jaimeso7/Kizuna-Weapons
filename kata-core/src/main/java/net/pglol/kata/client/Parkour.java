@@ -662,7 +662,8 @@ public final class Parkour {
             if (ground && !lastGround && airMode && !free && !p.isClimbing()) land(p, peakY - p.getY());
             peakY = p.getY();
         } else {
-            peakY = Math.max(peakY, p.getY());
+            // (Flying, there's no fall: landing out of flight is from where you were last flying.)
+            peakY = p.getAbilities().flying ? p.getY() : Math.max(peakY, p.getY());
             if (mode == Mode.NONE && !free && p.getVelocity().y < -0.5) brace(p);
         }
 

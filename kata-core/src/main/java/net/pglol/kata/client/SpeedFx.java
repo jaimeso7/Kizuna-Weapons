@@ -52,7 +52,7 @@ public final class SpeedFx {
 
     /** The field of view pushed out with the speed. */
     static float fov() {
-        return 1 + 0.13f * rush * rush;
+        return (1 + 0.13f * rush * rush) * (1 + 0.12f * FlightFx.kick);
     }
 
     /** The air buffeting the camera at speed (yaw, pitch degrees), or null. */

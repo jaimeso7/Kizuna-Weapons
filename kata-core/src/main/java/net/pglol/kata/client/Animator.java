@@ -1069,7 +1069,10 @@ public final class Animator {
                         // Off a roof in a slide: up out of it at once as the body turns (no lying back
                         // through the turn), the arms already going up for the edge; the hands then close on
                         // their places on it (see Parkour.hands) and hold there.
-                        want = k < 0.3f ? Pose.lerp(slidePose(0.6f), Presets.REACH, ease(k / 0.3f)) : Presets.REACH;
+                        // (Held up off the wall through the spin: tipped a touch back, not leant into it.)
+                        Pose spin = Presets.REACH.copy();
+                        spin.set(Bone.ROOT, -12, 0, 0).set(Bone.CHEST, -14, 0, 0);
+                        want = k < 0.3f ? Pose.lerp(slidePose(0.6f), spin, ease(k / 0.3f)) : Pose.lerp(spin, Presets.REACH, ease(MathHelper.clamp((k - 0.75f) / 0.25f, 0, 1)));
                         break;
                     }
                     float wind = Parkour.hopWindShare();
@@ -1694,9 +1697,25 @@ public final class Animator {
         float back = (float) MathHelper.clamp(-fw / 0.3, 0, 1);       // backing away
         float rise = (float) MathHelper.clamp(up / 0.4, 0, 1), drop = (float) MathHelper.clamp(-up / 0.4, 0, 1);
         float ease = go * go * (3 - 2 * go);
-        // Pitch: over into the flight going forward (less so climbing), rearing back slowing or backing off.
-        float pitchT = 84f * ease * (1 - 0.55f * rise) + 25f * drop * go - 22f * back
+        // Diving: the body follows the line of the flight down, head first (and up, climbing).
+        double hsF = Math.max(0.02, fw);
+        float path = (float) Math.toDegrees(Math.atan2(-up, hsF)); // 0 level, + down, - up
+        // Sinking straight down (not flying on): feet first, and as the ground comes up, ready to land on it.
+        float sink = drop * (1 - ease);
+        float near = 0;
+        if (sink > 0.05f) {
+            for (double d = 0; d <= 3; d += 0.25)
+                if (!p.getWorld().isSpaceEmpty(p, p.getBoundingBox().offset(0, -d - 0.05, 0))) {
+                    near = (float) (1 - d / 3);
+                    break;
+                }
+        }
+        // Pitch: over into the flight going forward (along its line up or down), rearing back slowing or
+        // backing off; feet first sinking, the hips going back a touch as the ground comes up.
+        float pitchT = MathHelper.clamp(84f + path * 0.85f, 0, 165) * ease - 22f * back + 10f * near * sink
             + (float) MathHelper.clamp(aF * 5, -14, 14); // a burst leans in, braking rears up
+        rise *= (1 - ease);
+        drop = sink;
         // Bank into a turn and into a sideways move.
         float bankT = MathHelper.clamp(-s.yawRate * 0.11f * (0.3f + go), -42, 42) + (float) MathHelper.clamp(-sd / 0.35 * 24, -30, 30);
         // Springs (a touch under-damped: the body carries through a stop or a turn, then settles).
@@ -1718,19 +1737,23 @@ public final class Animator {
         float sway = MathHelper.sin(t * 1.7f) * 4 * hover;
         float rP = MathHelper.lerp(ease, 12 + sway, -172) * (1 - rise * (1 - ease)) + rise * (1 - ease) * 18;
         float lP = MathHelper.lerp(ease, 10 - sway, 26) * (1 - rise * (1 - ease)) + rise * (1 - ease) * 22;
-        float out1 = 16 * hover + 30 * drop + 6 * rise;
-        f2.set(Bone.RIGHT_ARM, rP - 20 * drop, 0, out1 + 3 * ease);
-        f2.set(Bone.LEFT_ARM, lP - 20 * drop, 0, -out1 - 10 * ease);
+        float out1 = 16 * hover + 24 * drop + 6 * rise;
+        rP -= 25 * near * drop;
+        lP -= 25 * near * drop;
+        f2.set(Bone.RIGHT_ARM, rP - 8 * drop, 0, out1 + 3 * ease);
+        f2.set(Bone.LEFT_ARM, lP - 8 * drop, 0, -out1 - 10 * ease);
         f2.set(Bone.RIGHT_FOREARM, MathHelper.lerp(ease, 22, 4), 0, 0);
         f2.set(Bone.LEFT_FOREARM, MathHelper.lerp(ease, 24, 12), 0, 0);
         // Legs: hanging loose and a touch apart hovering (one a little bent, drifting); trailing straight
         // and together at speed (a flutter in them); knees up dropping; forward backing away.
         float drift = MathHelper.sin(t * 1.3f + 1) * 5 * hover;
         float flutter = MathHelper.sin(t * 9f) * 2.5f * ease;
-        f2.set(Bone.RIGHT_LEG, -6 * hover + drift + 4 * ease + flutter - 40 * drop - 30 * back, 0, 5 * hover + 2 * ease);
-        f2.set(Bone.LEFT_LEG, -14 * hover - drift + 8 * ease - flutter - 55 * drop - 22 * back, 0, -5 * hover - 2 * ease);
-        f2.set(Bone.RIGHT_SHIN, 10 * hover + 6 * ease + 60 * drop + 20 * back, 0, 0);
-        f2.set(Bone.LEFT_SHIN, 26 * hover + 14 * ease + 75 * drop + 28 * back, 0, 0);
+        // (Sinking: legs long beneath, a little apart; bending to take the ground as it comes up.)
+        float land = near * drop;
+        f2.set(Bone.RIGHT_LEG, -6 * hover + drift + 4 * ease + flutter - 4 * drop - 30 * land - 30 * back, 0, 5 * hover + 2 * ease + 6 * drop);
+        f2.set(Bone.LEFT_LEG, -14 * hover - drift + 8 * ease - flutter - 8 * drop - 36 * land - 22 * back, 0, -5 * hover - 2 * ease - 6 * drop);
+        f2.set(Bone.RIGHT_SHIN, 10 * hover + 6 * ease + 8 * drop + 50 * land + 20 * back, 0, 0);
+        f2.set(Bone.LEFT_SHIN, 26 * hover + 14 * ease + 12 * drop + 58 * land + 28 * back, 0, 0);
         for (Bone b : new Bone[] {Bone.ROOT, Bone.HEAD, Bone.CHEST, Bone.RIGHT_ARM, Bone.LEFT_ARM, Bone.RIGHT_FOREARM, Bone.LEFT_FOREARM,
                 Bone.RIGHT_LEG, Bone.LEFT_LEG, Bone.RIGHT_SHIN, Bone.LEFT_SHIN})
             out.set(b, MathHelper.lerp(w, out.get(b, Pose.PITCH), f2.get(b, Pose.PITCH)), MathHelper.lerp(w, out.get(b, Pose.YAW), f2.get(b, Pose.YAW)),
