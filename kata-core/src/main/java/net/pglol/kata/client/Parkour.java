@@ -83,6 +83,65 @@ public final class Parkour {
     private static final float RUNUP_COST = 0.12f;
     /** Hanging: the lip is this far above your feet, so straight-ish arms reach it (shoulders at 1.29). */
     public static final double HANG_H = 1.72;
+    /** A pull-up's side meaning "over a thin wall and down the far side" (see overThin). */
+    public static final int OVER = 5;
+    private static final int OVER_TICKS = 20, OVER_MANTLE_TICKS = 15;
+    /** This climb goes over a thin top (a wall, a fence, a rail) and steps down onto the floor behind it. */
+    private static boolean pullOver;
+    /** Where the foot comes down behind it (NaN: a drop, nothing to step to), and how far under the top
+     *  the wall shows its real top (walls and fences block half a block above what you see of them). */
+    private static double overFloor = Double.NaN, overDropV;
+
+    /**
+     * Walls, fences and gates block movement half a block above their visible top. Holding one there, the
+     * hands would grip thin air: how far below the lip at l the top really shows (0 for anything else).
+     */
+    static double dropAt(net.minecraft.world.World w, Vec3d at, Direction d, double l) {
+        for (double k = 0.3; k <= 0.96; k += 0.11) {
+            BlockPos b = BlockPos.ofFloored(at.x + d.getOffsetX() * k, l - 0.06, at.z + d.getOffsetZ() * k);
+            var st = w.getBlockState(b);
+            if (!rail(st)) continue;
+            var col = st.getCollisionShape(w, b);
+            if (col.isEmpty() || Math.abs(b.getY() + col.getMax(Direction.Axis.Y) - l) > 0.1) continue;
+            var seen = st.getOutlineShape(w, b);
+            if (seen.isEmpty()) return 0;
+            return MathHelper.clamp(col.getMax(Direction.Axis.Y) - seen.getMax(Direction.Axis.Y), 0, 0.6);
+        }
+        return 0;
+    }
+
+    /** Hand points down onto what's really seen of a wall or fence top (not its invisible blocking height). */
+    static Vec3d[] lowered(net.minecraft.world.World w, Vec3d[] h) {
+        if (h == null || w == null) return h;
+        Vec3d[] out = h.clone();
+        for (int i = 0; i < out.length; i++) {
+            Vec3d q = out[i];
+            if (q == null) continue;
+            BlockPos b = BlockPos.ofFloored(q.x, q.y - 0.06, q.z);
+            var st = w.getBlockState(b);
+            if (!rail(st)) continue;
+            var col = st.getCollisionShape(w, b);
+            var seen = st.getOutlineShape(w, b);
+            if (col.isEmpty() || seen.isEmpty() || Math.abs(b.getY() + col.getMax(Direction.Axis.Y) - q.y) > 0.12) continue;
+            out[i] = new Vec3d(q.x, b.getY() + seen.getMax(Direction.Axis.Y), q.z);
+        }
+        return out;
+    }
+
+    /** How far the body sits down into a wall's invisible top as it goes over (for the animator). */
+    static float overDrop(PlayerEntity p) {
+        if (p == MinecraftClient.getInstance().player) return (float) overDropV;
+        var w = p.getWorld();
+        for (double dy = 0.05; dy <= 0.7; dy += 0.1) {
+            BlockPos b = BlockPos.ofFloored(p.getX(), p.getY() - dy, p.getZ());
+            var st = w.getBlockState(b);
+            if (!rail(st)) continue;
+            var col = st.getCollisionShape(w, b);
+            var seen = st.getOutlineShape(w, b);
+            if (!col.isEmpty() && !seen.isEmpty()) return (float) MathHelper.clamp(col.getMax(Direction.Axis.Y) - seen.getMax(Direction.Axis.Y), 0, 0.6);
+        }
+        return 0;
+    }
     private static final int CORNER_TICKS = 11;
     private static Direction cornerTo = Direction.NORTH;
     private static float yawFrom, yawTo;
@@ -185,9 +244,9 @@ public final class Parkour {
 
     /** Your vault's planted hand (right, left), or null when not vaulting. */
     static Vec3d[] vaultHands(PlayerEntity p) {
-        if (p == MinecraftClient.getInstance().player) return mode == Mode.VAULT ? vaultHands : null;
+        if (p == MinecraftClient.getInstance().player) return mode == Mode.VAULT ? lowered(p.getWorld(), vaultHands) : null;
         RemoteVault rv = REMOTE_VAULT.get(p.getId());
-        return rv != null && view(p).mode() == Mode.VAULT ? rv.hands : null;
+        return rv != null && view(p).mode() == Mode.VAULT ? lowered(p.getWorld(), rv.hands) : null;
     }
 
     /** Someone else's vault, worked out from the world as it starts (where their hands go, over a rail or not). */
@@ -307,12 +366,14 @@ public final class Parkour {
         View v = view(p);
         return switch (v.mode()) {
             case HANG, CORNER -> 1;
-            case PULL -> 1 - MathHelper.clamp((v.progress() - 0.6f) / 0.25f, 0, 1);
+            case PULL -> v.side() == OVER ? 1 - MathHelper.clamp((v.progress() - 0.7f) / 0.15f, 0, 1) // on the top until the legs are over
+                : 1 - MathHelper.clamp((v.progress() - 0.6f) / 0.25f, 0, 1);
             // The hands stay on the lip while winding up for a ledge jump, then let go.
             // (Off a roof into a catch: the hands come onto their places on the edge through the turn.)
             case HOP -> v.side() == 3 ? ease(MathHelper.clamp((v.progress() - 0.3f) / 0.45f, 0, 1))
                 : 1 - MathHelper.clamp((v.progress() - hopWindShare()) / 0.08f, 0, 1);
-            case MANTLE -> 1 - MathHelper.clamp((v.progress() - 0.45f) / 0.3f, 0, 1);
+            case MANTLE -> v.side() == OVER ? 1 - MathHelper.clamp((v.progress() - 0.65f) / 0.18f, 0, 1)
+                : 1 - MathHelper.clamp((v.progress() - 0.45f) / 0.3f, 0, 1);
             default -> 0;
         };
     }
@@ -332,9 +393,9 @@ public final class Parkour {
                     double arc = cyc == 3 ? 0 : 0.06 * MathHelper.sin(MathHelper.PI * k);
                     h[cyc == 1 ? lead : 1 - lead] = handFrom.lerp(handTo, e).add(0, arc, 0);
                 }
-                return h;
+                return lowered(p.getWorld(), h);
             }
-            if (mode == Mode.HOP && hopHands != null) return hopHands;
+            if (mode == Mode.HOP && hopHands != null) return lowered(p.getWorld(), hopHands);
             if (mode == Mode.CORNER && handsFrom != null) {
                 // Hand over hand round the corner: the leading hand reaches round onto the next face first,
                 // the body follows it round, then the trailing hand lets go and comes round after it.
@@ -343,14 +404,24 @@ public final class Parkour {
                 Vec3d[] h = new Vec3d[2];
                 h[l] = round(handsFrom[l], handsTo[l], ease((k - 0.0f) / 0.5f));
                 h[1 - l] = round(handsFrom[1 - l], handsTo[1 - l], ease((k - 0.45f) / 0.5f));
-                return h;
+                return lowered(p.getWorld(), h);
             }
             if ((mode == Mode.PULL || mode == Mode.MANTLE) && pullHands != null) return pullHands;
             return null;
         }
         Remote r = REMOTE.get(p.getId());
         if (r == null || (r.mode != Mode.HANG && r.mode != Mode.CORNER)) return null;
-        return handPoints(p.getWorld(), at, wallOf(p, at), at.y + HANG_H);
+        // (Hanging lower from a wall or fence: its lip is that much above the usual reach.)
+        Direction wd = wallOf(p, at);
+        double l = at.y + HANG_H;
+        for (double dr : new double[] {0, 0.5, 0.25, 0.375}) {
+            Vec3d q = new Vec3d(at.x + wd.getOffsetX() * 0.5, at.y + HANG_H + dr - 0.03, at.z + wd.getOffsetZ() * 0.5);
+            if (holdable(p.getWorld(), q) || holdable(p.getWorld(), q.add(wd.getOffsetX() * 0.1, 0, wd.getOffsetZ() * 0.1))) {
+                l = at.y + HANG_H + dr;
+                break;
+            }
+        }
+        return lowered(p.getWorld(), handPoints(p.getWorld(), at, wd, l));
     }
 
     /**
@@ -406,15 +477,17 @@ public final class Parkour {
         boolean lasting = r.mode == Mode.HANG || r.mode == Mode.RAGDOLL;
         if (lasting ? (System.nanoTime() - r.heard) / 1e9f > 4 : secs > (r.mode == Mode.SPLAT ? 3.2f : 2)) return View.NONE; // lasting: until their heartbeat stops
         float moved = (float) Math.sqrt(p.squaredDistanceTo(p.prevX, p.prevY, p.prevZ));
-        float prog = r.mode == Mode.LAND ? Math.min(1, secs / (landTicksOf(r.side, 0.5f) / 20f)) : progress(r.mode, secs);
+        float prog = r.mode == Mode.LAND ? Math.min(1, secs / (landTicksOf(r.side, 0.5f) / 20f))
+            : (r.mode == Mode.PULL || r.mode == Mode.MANTLE) && r.side == OVER ? Math.min(1, secs / ((r.mode == Mode.PULL ? OVER_TICKS : OVER_MANTLE_TICKS) / 20f))
+            : progress(r.mode, secs);
         return new View(r.mode, prog, r.side, secs * 9 * Math.min(1, moved * 12), secs, 0.5f);
     }
 
     private static float progress(Mode m, float secs) {
         int t = switch (m) {
             case VAULT -> VAULT_TICKS;
-            case PULL -> PULL_TICKS;
-            case MANTLE -> MANTLE_TICKS;
+            case PULL -> pullOver ? OVER_TICKS : PULL_TICKS;
+            case MANTLE -> pullOver ? OVER_MANTLE_TICKS : MANTLE_TICKS;
             case HOP -> hopTicks + hopWind;
             case LAND -> landTicks;
             case FACEPLANT -> FACEPLANT_TICKS;
@@ -518,11 +591,18 @@ public final class Parkour {
      */
     private static Vec3d hangAt(ClientPlayerEntity p, Vec3d hold, double l) {
         Vec3d away = new Vec3d(-dir.getOffsetX(), 0, -dir.getOffsetZ());
+        // On a wall or a fence the hands hold its real (seen) top: the body hangs that much lower.
+        double y = l - HANG_H - dropAt(p.getWorld(), hold, dir, l);
         for (double off = 0; off <= 0.33; off += 0.08) {
-            Vec3d h = new Vec3d(hold.x, l - HANG_H, hold.z).add(away.multiply(off));
+            Vec3d h = new Vec3d(hold.x, y, hold.z).add(away.multiply(off));
             if (empty(p, column(h.x, h.y, h.z, 1.8))) return h;
         }
-        return new Vec3d(hold.x, l - HANG_H, hold.z);
+        return new Vec3d(hold.x, y, hold.z);
+    }
+
+    /** How far under the lip the hands hang from right now (more on a wall or fence: see dropAt). */
+    private static double hangH(ClientPlayerEntity p, Vec3d at) {
+        return HANG_H + dropAt(p.getWorld(), at, dir, ledgeY);
     }
 
     /** Still a lip at the hands from a hang at 'at' (wherever off the face the body hangs). */
@@ -562,8 +642,9 @@ public final class Parkour {
 
     private static boolean heldFacing(ClientPlayerEntity p, Vec3d at) {
         Vec3d f = new Vec3d(dir.getOffsetX(), 0, dir.getOffsetZ());
+        double hh = hangH(p, at);
         for (double k = 0; k <= 0.41; k += 0.1)
-            if (lip(p, at.add(f.multiply(k)), at.y, HANG_H - 0.25, HANG_H + 0.25) != null) return true;
+            if (lip(p, at.add(f.multiply(k)), at.y, hh - 0.25, hh + 0.25) != null) return true;
         // Or the block the hands caught is still there in front at that height (whatever's above it).
         var w = p.getWorld();
         for (double k = 0.35; k <= 0.95; k += 0.15) {
@@ -911,7 +992,7 @@ public final class Parkour {
                     // up and hook it; straight off a fresh catch, a pop up over it; otherwise the pull.
                     intent = Intent.NONE;
                     int how = catchSide != 0 && ticks < 30 ? catchSide : ticks < 12 ? 2 : 0;
-                    if (startPath(p, Mode.PULL, ledgeY)) side = how;
+                    if (startPath(p, Mode.PULL, ledgeY)) { if (!pullOver) side = how; }
                     else {
                         Double up = lip(p, at, ledgeY, 0.5, 3.1);
                         if (up != null) hop(p, at, up);
@@ -2096,18 +2177,48 @@ public final class Parkour {
      * go to clear it (just past it, at the top's height: you drop down the far side from there).
      */
     private static Vec3d overThin(ClientPlayerEntity p, Vec3d up, double top) {
-        double depth = -1;
-        for (double s = 0.36; s <= 1.2; s += 0.04) {
+        // Feel along the top from the body: where it starts (a wall stands back in its block, off the face
+        // under it) and where it ends. Thin (a wall, a fence, a rail, a coping): over it, not stood on.
+        double front = -1, back = -1;
+        for (double s = 0.2; s <= 1.6; s += 0.04) {
             Vec3d c = ahead(up, s);
-            if (empty(p, new Box(c.x - 0.05, top - 0.1, c.z - 0.05, c.x + 0.05, top - 0.01, c.z + 0.05))) {
-                depth = s - 0.36;
+            boolean solid = !empty(p, new Box(c.x - 0.05, top - 0.1, c.z - 0.05, c.x + 0.05, top - 0.01, c.z + 0.05));
+            if (solid && front < 0) front = s;
+            else if (!solid && front >= 0) {
+                back = s;
                 break;
             }
         }
-        if (depth < 0 || depth > 0.6) return null;
-        Vec3d beyond = ahead(up, 0.36 + depth + 0.35);
-        if (!empty(p, column(beyond.x, beyond.y, beyond.z, 1.8))) return null;
-        return beyond;
+        if (front < 0 || back < 0 || back - front > 0.7) return null;
+        Vec3d beyond = ahead(up, back + 0.34), mid = ahead(up, (front + back) / 2);
+        // Room to come over it and stand up past it.
+        if (!empty(p, column(beyond.x, top + 0.02, beyond.z, 1.8)) || !empty(p, column(mid.x, top + 0.02, mid.z, 1.8))) return null;
+        // The floor behind it, where the foot steps down: the gap between the wall and the floor is seen
+        // and stepped down into, not jumped off from the top.
+        overFloor = Double.NaN;
+        for (double y = top; y >= top - 2.6; y -= 1 / 16.0) {
+            if (!empty(p, column(beyond.x, y - 1 / 16.0, beyond.z, 1 / 16.0))) {
+                if (empty(p, column(beyond.x, y, beyond.z, 1.8))) overFloor = y;
+                break;
+            }
+        }
+        return new Vec3d(beyond.x, top + 0.02, beyond.z);
+    }
+
+    /** The way over a thin top (k 0..1): up to it, across over it (seated on it a moment), down to the floor. */
+    private static Vec3d overPath(float k) {
+        double topY = to.y, floor = Double.isNaN(overFloor) ? topY : overFloor;
+        if (k < 0.42f) {
+            float u = ease(k / 0.42f);
+            return new Vec3d(from.x, MathHelper.lerp(u, from.y, topY + 0.04), from.z);
+        }
+        if (k < 0.76f) {
+            float u = ease((k - 0.42f) / 0.34f);
+            return new Vec3d(MathHelper.lerp(u, from.x, to.x), topY + 0.04 + 0.08 * MathHelper.sin(MathHelper.PI * u), MathHelper.lerp(u, from.z, to.z));
+        }
+        float u = (k - 0.76f) / 0.24f;
+        u = u * u * (3 - 2 * u); // the foot finds the floor, the weight follows it down
+        return new Vec3d(to.x, MathHelper.lerp(u, topY + 0.04, floor), to.z);
     }
 
     private static boolean startPath(ClientPlayerEntity p, Mode m, double top) {
@@ -2115,7 +2226,7 @@ public final class Parkour {
         Vec3d up = new Vec3d(at.x, top + 0.01, at.z);
         Vec3d end = ahead(up, 0.8);
         if (!empty(p, column(at.x, at.y, at.z, top + 1.8 - at.y))) return false;
-        // A thin top (a rail, a fence, a wall's coping): over it and down beside it, not stood on.
+        // A thin top (a rail, a fence, a wall's coping): over it and down onto the floor behind, not stood on.
         Vec3d over = overThin(p, up, top);
         if (over != null) end = over;
         else {
@@ -2125,10 +2236,20 @@ public final class Parkour {
         from = at;
         to = end;
         ledgeY = top;
-        pullHands = handPoints(p.getWorld(), snap(at, top - 0.03), dir, top);
+        // The hands on what's really there (a wall's own top, on its middle line).
+        Vec3d[] rh = over != null ? railHands(p.getWorld(), at, dir, top) : null;
+        pullHands = lowered(p.getWorld(), rh != null ? rh : handPoints(p.getWorld(), snap(at, top - 0.03), dir, top));
+        double drop = over != null ? dropAt(p.getWorld(), at, dir, top) : 0;
         p.setVelocity(Vec3d.ZERO);
         p.fallDistance = 0;
         set(m);
+        if (over != null) {
+            pullOver = true;
+            overDropV = drop;
+            side = OVER;
+            if (Rigging.trace) p.sendMessage(net.minecraft.text.Text.literal(String.format(java.util.Locale.ROOT, "climb over: floor %s below the top",
+                Double.isNaN(overFloor) ? "none (a drop)" : String.format(java.util.Locale.ROOT, "%.2f", top - overFloor))), false);
+        }
         return true;
     }
 
@@ -2161,6 +2282,7 @@ public final class Parkour {
         if (m != Mode.HOP && m != Mode.HANG) airCatching = false;
         if (m != Mode.HOP) slideCatching = false;
         vaultRail = false;
+        pullOver = false; // (startPath sets it again for a climb over)
         if (m == Mode.RAGDOLL && mode != Mode.RAGDOLL) {
             ragOff = Double.NaN;
             limpHang = null;
@@ -2405,7 +2527,7 @@ public final class Parkour {
                 return true;
             }
             case PULL, MANTLE, HOP -> {
-                int total = mode == Mode.PULL ? PULL_TICKS : mode == Mode.MANTLE ? MANTLE_TICKS : hopTicks;
+                int total = mode == Mode.PULL ? (pullOver ? OVER_TICKS : PULL_TICKS) : mode == Mode.MANTLE ? (pullOver ? OVER_MANTLE_TICKS : MANTLE_TICKS) : hopTicks;
                 ticks++;
                 if (mode == Mode.HOP && ticks <= hopWind) {
                     // The wind-up: hold on and coil before the leap.
@@ -2418,6 +2540,8 @@ public final class Parkour {
                 if (mode == Mode.HOP) {
                     // A spring straight up, fast off the hands, easing into the catch.
                     target = arc(k, hopLift);
+                } else if (pullOver) {
+                    target = overPath(k);
                 } else if (k < 0.62f) {
                     // Up first (most of it), then over onto the top.
                     float u = ease(k / 0.62f);
@@ -2504,7 +2628,8 @@ public final class Parkour {
         if (wall(p, at, 0.6, 1.9)) {
             Vec3d hold = snap(at, ledgeY - 0.03);
             Vec3d hang = new Vec3d(hold.x, at.y, hold.z);
-            if (empty(p, column(hang.x, hang.y, hang.z, 1.8)) && lip(p, hang, hang.y, HANG_H - 0.15, HANG_H + 0.15) != null) {
+            double hh = hangH(p, hang);
+            if (empty(p, column(hang.x, hang.y, hang.z, 1.8)) && lip(p, hang, hang.y, hh - 0.15, hh + 0.15) != null) {
                 return startCorner(p, keep, inner, at, hang, side);
             }
         }
@@ -2517,7 +2642,8 @@ public final class Parkour {
             if (!empty(p, column(probe.x, probe.y, probe.z, 1.8)) || !wall(p, probe, 1.2, 1.9)) continue;
             Vec3d hold = snap(probe, ledgeY - 0.03);
             Vec3d hang = new Vec3d(hold.x, at.y, hold.z);
-            if (empty(p, column(hang.x, hang.y, hang.z, 1.8)) && lip(p, hang, hang.y, HANG_H - 0.15, HANG_H + 0.15) != null) {
+            double hh = hangH(p, hang);
+            if (empty(p, column(hang.x, hang.y, hang.z, 1.8)) && lip(p, hang, hang.y, hh - 0.15, hh + 0.15) != null) {
                 return startCorner(p, keep, outer, at, hang, side);
             }
         }

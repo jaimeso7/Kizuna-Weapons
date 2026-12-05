@@ -1124,7 +1124,9 @@ public final class Animator {
                     } else if (k < 0.8f) want = Pose.lerp(Presets.SPLAT, Presets.KNEEL, ease((k - 0.55f) / 0.25f));
                     else want = Pose.lerp(Presets.KNEEL, new Pose(), ease((k - 0.8f) / 0.2f));
                 }
-                case PULL -> want = pullUp(pv.side(), k, stand);
+                case PULL -> want = pv.side() == Parkour.OVER ? overWall(k, stand, Parkour.overDrop(p)) : pullUp(pv.side(), k, stand);
+                case MANTLE -> want = pv.side() == Parkour.OVER ? overWall(Math.min(1, 0.3f + k * 0.7f), stand, Parkour.overDrop(p))
+                    : k < 0.5f ? Pose.lerp(Presets.PULL, Presets.KNEE, k / 0.5f) : Pose.lerp(Presets.KNEE, stand, (k - 0.5f) / 0.5f);
                 default -> want = k < 0.5f ? Pose.lerp(Presets.PULL, Presets.KNEE, k / 0.5f) : Pose.lerp(Presets.KNEE, stand, (k - 0.5f) / 0.5f);
             }
             Pose mixed = Pose.lerp(o, want, MathHelper.clamp(weight, 0, 1));
@@ -1227,6 +1229,37 @@ public final class Animator {
      *  - 2 (straight up off a fresh catch): a pop. The legs kick and tuck, the hips come up over the
      *    hands in one go and it lands crouched on top.
      */
+    /**
+     * Over a wall (k along Parkour's over path: up to 0.42, across to 0.76, down after): pulled up, the
+     * weight pressed onto the hands on its top and a knee onto it; turned side-on, the lead leg swings over
+     * and reaches down the far side while the trailing leg hooks over after it; the lead foot finds the
+     * floor behind and the body comes down onto it and stands. drop: how far under its blocking height the
+     * wall's top really is (the body sits down onto what's seen of it as it goes over).
+     */
+    private static Pose overWall(float k, Pose stand, float drop) {
+        Pose press = new Pose();
+        press.set(Bone.ROOT, 6, 0, 0).set(Bone.CHEST, 46, 0, 0).set(Bone.HEAD, 6, 0, 0);
+        press.set(Bone.RIGHT_ARM, -28, 0, 16).set(Bone.RIGHT_FOREARM, 34, 0, 0).set(Bone.LEFT_ARM, -28, 0, -16).set(Bone.LEFT_FOREARM, 34, 0, 0);
+        press.set(Bone.RIGHT_LEG, -104, 0, 10).set(Bone.RIGHT_SHIN, 118, 0, 0).set(Bone.LEFT_LEG, 8, 0, -4).set(Bone.LEFT_SHIN, 30, 0, 0);
+        Pose straddle = new Pose();
+        straddle.set(Bone.ROOT, 4, 34, -8).set(Bone.CHEST, 26, -10, 0).set(Bone.HEAD, 0, -24, 0);
+        straddle.set(Bone.RIGHT_ARM, -22, 0, 22).set(Bone.RIGHT_FOREARM, 26, 0, 0).set(Bone.LEFT_ARM, -30, 0, -18).set(Bone.LEFT_FOREARM, 30, 0, 0);
+        straddle.set(Bone.RIGHT_LEG, -58, 0, 28).set(Bone.RIGHT_SHIN, 22, 0, 0).set(Bone.LEFT_LEG, -92, 0, -30).set(Bone.LEFT_SHIN, 116, 0, 0);
+        Pose step = new Pose();
+        step.set(Bone.ROOT, 2, 18, -3).set(Bone.CHEST, 14, -6, 0).set(Bone.HEAD, -4, -14, 0);
+        step.set(Bone.RIGHT_ARM, -12, 0, 18).set(Bone.RIGHT_FOREARM, 20, 0, 0).set(Bone.LEFT_ARM, -18, 0, -14).set(Bone.LEFT_FOREARM, 22, 0, 0);
+        step.set(Bone.RIGHT_LEG, 12, 0, 8).set(Bone.RIGHT_SHIN, 8, 0, 0).set(Bone.LEFT_LEG, -70, 0, -22).set(Bone.LEFT_SHIN, 88, 0, 0);
+        Pose w = k < 0.3f ? Pose.lerp(Presets.HANG, Presets.PULL, ease(k / 0.3f))
+            : k < 0.45f ? Pose.lerp(Presets.PULL, press, ease((k - 0.3f) / 0.15f))
+            : k < 0.62f ? Pose.lerp(press, straddle, ease((k - 0.45f) / 0.17f))
+            : k < 0.8f ? Pose.lerp(straddle, step, ease((k - 0.62f) / 0.18f))
+            : Pose.lerp(step, stand, ease((k - 0.8f) / 0.2f));
+        // Seated down onto the top that's really seen while crossing it (the body moves over its blocking height).
+        float seat = MathHelper.sin(MathHelper.PI * MathHelper.clamp((k - 0.4f) / 0.4f, 0, 1));
+        w.offset[1] += drop * 16 * seat;
+        return w;
+    }
+
     private static Pose pullUp(int how, float k, Pose stand) {
         if (how == 1 || how == -1) {
             // Built for the right side; the left is its mirror.
