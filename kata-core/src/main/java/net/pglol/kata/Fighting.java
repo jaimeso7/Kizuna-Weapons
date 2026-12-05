@@ -616,15 +616,16 @@ public final class Fighting {
     static void juggle(LivingEntity by, LivingEntity t, Vec3d look) {
         Vec3d flat = new Vec3d(look.x, 0, look.z);
         if (flat.lengthSquared() > 1e-4) flat = flat.normalize();
-        // Carried to just in front of the attacker at their height (a touch above), so the attacker
-        // trails them up through the air rather than hitting someone hanging over their head.
-        Vec3d spot = by.getPos().add(flat.multiply(1.05)).add(0, 0.05, 0);
-        Vec3d to = spot.subtract(t.getPos());
-        double rise = t.isOnGround() ? 0.3 : 0.08; // lifted off the ground, then held (the tether keeps them there)
-        Vec3d v = new Vec3d(to.x * 0.4, to.y * 0.4 + rise, to.z * 0.4);
-        double hl = Math.hypot(v.x, v.z);
-        if (hl > 0.5) v = new Vec3d(v.x * 0.5 / hl, v.y, v.z * 0.5 / hl);
-        t.setVelocity(v.x, MathHelper.clamp(v.y, -0.1, 0.55), v.z);
+        // Sent on by the blow: along the line it came in, harder the faster the striker was coming (their
+        // momentum goes into the body), lifted a little (off the ground, more); then hanging light in the
+        // air, slowing, for the striker to chase down with the next one. Not pinned to a spot in front of them.
+        Vec3d mom = by.getPos().subtract(by.prevX, by.prevY, by.prevZ);
+        double along = Math.max(0, mom.dotProduct(flat));
+        double push = 0.2 + Math.min(0.35, along * 0.6);
+        double rise = t.isOnGround() ? 0.32 : 0.07 + Math.max(0, mom.y) * 0.4;
+        // (Kept near the striker's height: a body far above or below them is brought back to it a little.)
+        double dy = (by.getY() + 0.05) - t.getY();
+        t.setVelocity(flat.x * push, MathHelper.clamp(rise + dy * 0.15, -0.15, 0.55), flat.z * push);
         t.velocityModified = true;
         hold(t, FLOAT_TICKS);
         t.fallDistance = 0;
@@ -750,11 +751,11 @@ public final class Fighting {
                     it.remove();
                     continue;
                 }
-                Vec3d flat = Vec3d.fromPolar(0, by.getYaw());
-                Vec3d spot = by.getPos().add(flat.multiply(1.05)).add(0, 0.05, 0); // just inside a punch's reach
-                Vec3d v = spot.subtract(t.getPos()).multiply(0.45);
-                if (v.length() > 0.6) v = v.normalize().multiply(0.6);
-                t.setVelocity(v);
+                // Floating on from the last blow, the air taking its speed off (so the next one can reach
+                // them); held near the striker's height, never dragged back to them.
+                Vec3d v = t.getVelocity();
+                double dy = (by.getY() + 0.05) - t.getY();
+                t.setVelocity(v.x * 0.84, MathHelper.clamp(v.y * 0.7 + dy * 0.06, -0.2, 0.3), v.z * 0.84);
                 t.velocityModified = true;
                 t.fallDistance = 0;
             }

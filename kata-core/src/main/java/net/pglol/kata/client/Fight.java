@@ -1164,7 +1164,7 @@ public final class Fight {
         if (m.from() == Fighting.From.AIR) {
             if (airUsed && !airLanded && !m.heavy()) return; // one per jump, unless the last one landed (the smash always can)
             // Even landing them, a jump holds only so many (then it's down, or the smash).
-            if (!m.heavy() && airStrikes >= 3) return;
+            if (!m.heavy() && airStrikes >= (airLanded ? 6 : 3)) return; // (a string that keeps landing goes on longer)
             if (!m.heavy()) airStrikes++;
             airUsed = true;
             airLanded = false;
@@ -1347,25 +1347,33 @@ public final class Fight {
             p.setVelocity(v.x * 0.92 + f.x * 0.02, Math.max(v.y, -0.08), v.z * 0.92 + f.z * 0.02);
             return;
         }
-        Vec3d flat = tg.getPos().subtract(p.getPos()).multiply(1, 0, 1);
+        // Where they'll be when this one lands (they're flying on from the last): led, not chased.
+        int i0 = Math.min(nextHit, cur.hits() - 1);
+        float left0 = Math.max(0, cur.contactOf(i0) - secs(curStart));
+        Vec3d tgV = tg.getPos().subtract(tg.prevX, tg.prevY, tg.prevZ);
+        Vec3d tgAt = tg.getPos().add(tgV.multiply(Math.min(8, left0 * 20) * 0.8));
+        Vec3d flat = tgAt.subtract(p.getPos()).multiply(1, 0, 1);
         double d = flat.length();
         Vec3d dir = d > 1e-3 ? flat.multiply(1 / d) : Vec3d.fromPolar(0, p.getYaw());
         // How far out the limb reaches at contact, from the body's middle to theirs.
         double reach = cur.leg() ? 1.25 : 0.95;
         // Punches at their head and chest, kicks from a little above (the leg comes up from the hip).
-        double wantY = tg.getY() + (cur.leg() ? 0.05 : 0.2);
-        Vec3d want = new Vec3d(tg.getX() - dir.x * reach, wantY, tg.getZ() - dir.z * reach);
+        double wantY = tgAt.y + (cur.leg() ? 0.05 : 0.2);
+        Vec3d want = new Vec3d(tgAt.x - dir.x * reach, wantY, tgAt.z - dir.z * reach);
         int i = Math.min(nextHit, cur.hits() - 1);
         float left = cur.contactOf(i) - secs(curStart);
         boolean after = nextHit >= cur.hits() || left < 0;
         int ticks = after ? 3 : Math.max(1, Math.round(left * 20));
         Vec3d need = want.subtract(p.getPos()).multiply(1.0 / ticks);
-        double hs = Math.hypot(need.x, need.z), cap = 0.62;
+        double hs = Math.hypot(need.x, need.z), cap = 0.85; // (the strike's own drive carries you after them)
         if (hs > cap) need = new Vec3d(need.x * cap / hs, need.y, need.z * cap / hs);
         // Gravity takes some of each tick back: allowed for, so the height is met, not fallen short of.
         double vy = MathHelper.clamp(need.y + 0.04, -0.4, 0.38);
         if (after) vy = Math.max(vy, -0.06);
-        double k = after ? 0.35 : 0.55;
+        // After it lands: the follow-through carries you on after them (the same way they went), ready for
+        // the next, rather than stopping dead where you hit them.
+        if (after) need = need.add(new Vec3d(tgV.x, 0, tgV.z).multiply(0.7));
+        double k = after ? 0.4 : 0.6;
         p.setVelocity(MathHelper.lerp(k, v.x, need.x), MathHelper.lerp(k, v.y, vy), MathHelper.lerp(k, v.z, need.z));
         // Square up to them (a little each tick, never a snap), unless locked on (then the view is theirs).
         if (target < 0) {
