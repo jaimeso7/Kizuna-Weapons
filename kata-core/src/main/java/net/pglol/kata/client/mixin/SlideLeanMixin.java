@@ -12,6 +12,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public abstract class SlideLeanMixin {
     @Inject(method = "getLeaningPitch", at = @At("HEAD"), cancellable = true, require = 0)
     private void kata$lean(float tickDelta, CallbackInfoReturnable<Float> cir) {
-        if ((Object) this instanceof PlayerEntity p && (net.pglol.kata.KataNet.sliding(p) || net.pglol.kata.KataNet.holding(p))) cir.setReturnValue(0f);
+        // Also once up out of a slide (or anything else that put the body at crawl height): Minecraft eases
+        // its swimming lean back out over a few frames, a swim stroke bent forward; not swimming or
+        // crawling, there's none.
+        if ((Object) this instanceof PlayerEntity p && (net.pglol.kata.KataNet.sliding(p) || net.pglol.kata.KataNet.holding(p)
+            || (!p.isTouchingWater() && !p.isInSwimmingPose() && !p.isSwimming()))) cir.setReturnValue(0f);
     }
 }
