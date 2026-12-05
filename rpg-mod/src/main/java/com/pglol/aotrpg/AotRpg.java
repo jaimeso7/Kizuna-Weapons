@@ -134,6 +134,8 @@ public final class AotRpg implements ModInitializer {
 
     @Override
     public void onInitialize() {
+        // Players carried over to a new world (/carry): Kata Core has the same, with these paths, if it's here too.
+        if (!net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("kata_core")) Carry.init();
         Refueler.register();
         GiantTrees.register();
         AotParticles.register();

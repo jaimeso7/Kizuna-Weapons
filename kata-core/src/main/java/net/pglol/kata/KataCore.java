@@ -136,6 +136,8 @@ public final class KataCore implements ModInitializer {
         Walls.register();
         Kit.GEAR.identifier(); // the gear attachment is registered with the player's data
         Kit.register();
+        Vitality.register(); // fighters' health (/gamerule kataHealth)
+        Carry.init(); // players carried over to a new world (/carry)
         ServerTickEvents.END_SERVER_TICK.register(Meditation::tick);
         ServerTickEvents.END_SERVER_TICK.register(Kit::tick);
         ServerTickEvents.END_SERVER_TICK.register(Grapple::tick);

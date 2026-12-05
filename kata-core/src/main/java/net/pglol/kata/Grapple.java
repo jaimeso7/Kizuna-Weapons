@@ -164,7 +164,7 @@ public final class Grapple {
         if (h.phase == CHOKE) {
             h.grip = Math.max(0, h.grip - 0.13f);
             h.held.timeUntilRegen = 0;
-            h.held.damage(p instanceof ServerPlayerEntity sp ? p.getDamageSources().playerAttack(sp) : p.getDamageSources().mobAttack(p), part == 1 ? 0.4f : 0.5f); // a short dig to loosen them, not a beating
+            h.held.damage(p instanceof ServerPlayerEntity sp ? p.getDamageSources().playerAttack(sp) : p.getDamageSources().mobAttack(p), part == 1 ? 0.25f : 0.3f); // a short dig to loosen them, not a beating
             Fighting.relayAround(h.held, KataNet.HIT, (part == 1 ? Fighting.Part.LEG : Fighting.Part.TORSO).ordinal() | Fighting.Path.HOOK.ordinal() << 2);
             sound(h.held, SoundEvents.ENTITY_PLAYER_ATTACK_STRONG, 1.1f);
         } else {
@@ -188,8 +188,8 @@ public final class Grapple {
             // The second one finishes it: driven into the ground and left there, stuck in it, the ground
             // broken under them (no carrying on with the drag).
             t.timeUntilRegen = 0;
-            if (by instanceof ServerPlayerEntity sp) t.damage(sp.getDamageSources().playerAttack(sp), 5f);
-            else t.damage(by.getDamageSources().mobAttack(by), 5f);
+            if (by instanceof ServerPlayerEntity sp) t.damage(sp.getDamageSources().playerAttack(sp), 3f);
+            else t.damage(by.getDamageSources().mobAttack(by), 3f);
             Fighting.relayAround(t, KataNet.HIT, Fighting.Part.TORSO.ordinal() | Fighting.Path.OVERHAND.ordinal() << 2 | 1 << 8 | 2 << 9);
             release(h, true);
             Fighting.knockdown(t, new Vec3d(0, -0.6, 0));
@@ -205,8 +205,8 @@ public final class Grapple {
         }
         h.drag -= 0.35f;
         t.timeUntilRegen = 0;
-        if (by instanceof ServerPlayerEntity sp) t.damage(sp.getDamageSources().playerAttack(sp), 3.5f);
-        else t.damage(by.getDamageSources().mobAttack(by), 3.5f);
+        if (by instanceof ServerPlayerEntity sp) t.damage(sp.getDamageSources().playerAttack(sp), 2f);
+        else t.damage(by.getDamageSources().mobAttack(by), 2f);
         Fighting.relayAround(t, KataNet.HIT, Fighting.Part.TORSO.ordinal() | Fighting.Path.OVERHAND.ordinal() << 2 | 1 << 8 | 2 << 9);
         Vec3d at = by.getPos().add(Vec3d.fromPolar(0, by.getYaw()).multiply(1.1));
         if (t.getWorld() instanceof net.minecraft.server.world.ServerWorld sw) {
@@ -236,7 +236,7 @@ public final class Grapple {
             Vec3d v = look.multiply(0.85 + 1.1 * k).add(0, 0.25 + 0.3 * k, 0);
             Fighting.knockdown(t, v, 1.95, 0.85);
             t.timeUntilRegen = 0;
-            t.damage(p instanceof ServerPlayerEntity sp ? p.getDamageSources().playerAttack(sp) : p.getDamageSources().mobAttack(p), 1.5f + 2.5f * k);
+            t.damage(p instanceof ServerPlayerEntity sp ? p.getDamageSources().playerAttack(sp) : p.getDamageSources().mobAttack(p), 1f + 1.5f * k);
         } else {
             Vec3d away = new Vec3d(look.x, 0, look.z).normalize().multiply(0.7).add(0, 0.2, 0);
             t.setVelocity(away);
@@ -271,7 +271,7 @@ public final class Grapple {
             h.lastElbow = now;
             h.grip = Math.min(1, h.grip + 0.17f);
             h.by.timeUntilRegen = 0;
-            h.by.damage(p.getDamageSources().playerAttack(p), 1.2f);
+            h.by.damage(p.getDamageSources().playerAttack(p), 0.8f);
             Fighting.relayAround(h.by, KataNet.HIT, Fighting.Part.TORSO.ordinal() | Fighting.Path.ELBOW.ordinal() << 2);
             sound(h.by, SoundEvents.ENTITY_PLAYER_ATTACK_STRONG, 0.9f);
             send(h);
@@ -381,7 +381,7 @@ public final class Grapple {
                 if (t instanceof Dummy && now % 5 == 0) h.grip += 0.011f + t.getRandom().nextFloat() * 0.011f;
                 if (now % 40 == 0) {
                     t.timeUntilRegen = 0;
-                    t.damage(t.getDamageSources().generic(), 0.5f);
+                    t.damage(t.getDamageSources().generic(), 0.3f);
                 }
                 h.grip = MathHelper.clamp(h.grip, 0, 1);
                 if (h.grip >= 1) {
