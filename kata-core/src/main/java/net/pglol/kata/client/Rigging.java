@@ -983,8 +983,18 @@ public final class Rigging {
         Vec3d nb = new Vec3d(at.getX() + 0.5, lineY, at.getZ() + 0.5).add(u.multiply(next - coord(new Vec3d(at.getX() + 0.5, 0, at.getZ() + 0.5), axis)));
         BlockPos cb = BlockPos.ofFloored(nb.x, lineY, nb.z);
         if (line(w, cb, axis)) {
+            // Only as far as the body can go: a post or a wall under the line stops you at it (still hanging
+            // and moving as ever), never carried on through it.
+            double was = along;
+            BlockPos wasAt = at;
             along = next;
             at = cb;
+            Vec3d test = pivot().add(n.multiply(Math.sin(theta) * HANG_R)).add(0, -Math.cos(theta) * HANG_R, 0);
+            if (dropT <= 0 && !clear(w, p, test)) {
+                along = was;
+                at = wasAt;
+                alongV = 0;
+            }
         } else alongV = 0;
         // Where the body is on the swing.
         Vec3d feet = pivot().add(n.multiply(Math.sin(theta) * HANG_R)).add(0, -Math.cos(theta) * HANG_R, 0);
