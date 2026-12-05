@@ -109,10 +109,25 @@ public final class Grapple {
         if (heldIn(p) != null || t == null || t == p || !t.isAlive()) return;
         if (busy(t) || p.squaredDistanceTo(t) > 2.0 * 2.0 || Meditation.untouchable(t)) return;
         if (t instanceof ServerPlayerEntity tp && (tp.isCreative() || tp.isSpectator())) return;
-        if (t instanceof Dummy d && d.down() > 0) return;
-        // No grabbing again straight after a hold (either of them), nor someone just knocked down and
-        // getting up: a grab is an opening taken, not a lock kept on someone.
-        if (now < NO_GRAB.getOrDefault(p.getId(), 0) || now < NO_GRAB.getOrDefault(t.getId(), 0) || Fighting.justDowned(t, 60)) return;
+        // Down on the ground: picked up by the collar, limp, straight into a drag.
+        boolean downed = (t instanceof Dummy d && d.down() > 0) || Fighting.justDowned(t, 60);
+        if (downed) {
+            if (now < NO_GRAB.getOrDefault(p.getId(), 0)) return;
+            Hold hd = new Hold(p, t, 0.3f, now);
+            hd.phase = DRAG;
+            hd.drag = 1;
+            hd.since = now;
+            HOLDS.put(p.getId(), hd);
+            Fighting.knockdown(t, new Vec3d(0, 0.05, 0));
+            Meditation.combat(p);
+            Meditation.combat(t);
+            sound(t, SoundEvents.ITEM_ARMOR_EQUIP_LEATHER.value(), 1.0f);
+            announce(hd);
+            return;
+        }
+        // No grabbing again straight after a hold (either of them): a grab is an opening taken, not a
+        // lock kept on someone.
+        if (now < NO_GRAB.getOrDefault(p.getId(), 0) || now < NO_GRAB.getOrDefault(t.getId(), 0)) return;
         // A raised guard pushes a grab off: the reach is caught and shoved away, and you're left open.
         if (Fighting.guarding(t)) {
             Vec3d back = p.getPos().subtract(t.getPos()).multiply(1, 0, 1);
