@@ -115,7 +115,7 @@ public final class Move {
 
     private static boolean down(PlayerEntity p) {
         Parkour.Mode m = Parkour.view(p).mode();
-        return m == Parkour.Mode.RAGDOLL || m == Parkour.Mode.FACEPLANT || m == Parkour.Mode.LAND;
+        return m == Parkour.Mode.RAGDOLL || m == Parkour.Mode.FACEPLANT || (m == Parkour.Mode.LAND && !Parkour.bursting());
     }
 
     public static boolean winded() {

@@ -573,13 +573,40 @@ public final class Animator {
             float drive = MathHelper.sin(MathHelper.PI * rise) * w;
             out.set(Bone.CHEST, Pose.PITCH, out.get(Bone.CHEST, Pose.PITCH) + 28 * drive);
             out.set(Bone.ROOT, Pose.PITCH, out.get(Bone.ROOT, Pose.PITCH) + 14 * drive);
-            Bone bent = mirror ? Bone.RIGHT_LEG : Bone.LEFT_LEG, out2 = mirror ? Bone.LEFT_LEG : Bone.RIGHT_LEG;
-            out.set(bent, Pose.PITCH, out.get(bent, Pose.PITCH) + 40 * drive); // the bent leg drives back
-            out.set(out2, Pose.PITCH, out.get(out2, Pose.PITCH) - 50 * drive); // the other knee comes through
+            // (The legs are the run's already, underneath: only the lean and the arms drive out of it.)
             out.set(Bone.RIGHT_ARM, Pose.PITCH, out.get(Bone.RIGHT_ARM, Pose.PITCH) + (mirror ? -45 : 35) * drive);
             out.set(Bone.LEFT_ARM, Pose.PITCH, out.get(Bone.LEFT_ARM, Pose.PITCH) + (mirror ? 35 : -45) * drive);
         }
-        hug(out, w); // the feet (and the knee) on the floor, whatever the shape
+        hug(out, w); // the lowest of it (the bent leg) on the floor
+        // Both feet flat on the floor: the stretched leg reaches down to it too (as far as the leg goes),
+        // not left hanging where the shape put it.
+        float footW = w * (burst ? 1 - rise : 1);
+        if (footW > 0.01f) {
+            Matrix4f invRoot = Ragdoll.rootFrame(out).invert();
+            Vector3f[] jj = Ragdoll.joints(out);
+            int[] feet = {Ragdoll.RF, Ragdoll.LF};
+            Bone[] legs = {Bone.RIGHT_LEG, Bone.LEFT_LEG}, shins = {Bone.RIGHT_SHIN, Bone.LEFT_SHIN};
+            Vector3f[] hips = {new Vector3f(-1.9f, 12, 0), new Vector3f(1.9f, 12, 0)};
+            int[] knees = {Ragdoll.RK, Ragdoll.LK};
+            for (int i = 0; i < 2; i++) {
+                Vector3f target = new Vector3f(jj[feet[i]].x, Rig.FEET_Y - 0.3f, jj[feet[i]].z);
+                Vector3f kneeR = invRoot.transformPosition(new Vector3f(jj[knees[i]]));
+                Vector3f footR = invRoot.transformPosition(new Vector3f(jj[feet[i]]));
+                Vector3f pole = new Vector3f(kneeR).sub(new Vector3f(hips[i]).add(footR).mul(0.5f));
+                if (pole.lengthSquared() < 0.04f) pole.set(i == 0 ? -0.6f : 0.6f, 0, -1);
+                // Out of reach (the leg stretched too far for the floor): drawn in along the floor until it is.
+                Vector3f hipM = Ragdoll.rootFrame(out).transformPosition(new Vector3f(hips[i]));
+                Vector3f d = new Vector3f(target).sub(hipM);
+                if (d.length() > 11.6f) {
+                    float dy = target.y - hipM.y;
+                    float flat = (float) Math.sqrt(Math.max(0, 11.6f * 11.6f - dy * dy));
+                    Vector3f h = new Vector3f(d.x, 0, d.z);
+                    if (h.lengthSquared() > 1e-4f) h.normalize(flat);
+                    target.set(hipM.x + h.x, target.y, hipM.z + h.z);
+                }
+                kickLeg(out, legs[i], shins[i], hips[i], target, invRoot, footW, pole.normalize());
+            }
+        }
         // The planted hand, flat on the floor: between the feet going forward or sideways, behind going back.
         float plant = w * MathHelper.clamp(low * 1.4f, 0, 1);
         if (plant > 0.02f) {

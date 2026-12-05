@@ -174,7 +174,7 @@ public final class Parkour {
 
     /** Movement while landing: slowed through a caught landing, none while face down. */
     public static float speedScale() {
-        return mode == Mode.FACEPLANT || mode == Mode.RAGDOLL ? 0 : mode == Mode.LAND ? 0.45f : 1;
+        return mode == Mode.FACEPLANT || mode == Mode.RAGDOLL ? 0 : mode == Mode.LAND && (side & SPIDER_BURST) == 0 ? 0.45f : 1; // (bursting out of a catch: the run's own pace)
     }
 
     /** How fast a player was going as they hit the ground (blocks per second), for the ragdoll. */
@@ -1073,8 +1073,8 @@ public final class Parkour {
                     boolean move = Math.abs(fwd) > 0.1f || Math.abs(sw) > 0.1f || jumpEdge;
                     int set = Math.round(landTicks * SPIDER_SET);
                     if ((side & SPIDER_BURST) != 0) {
-                        // Bursting out: driven off the planted leg into the run, quick.
-                        p.setVelocity(landDir.x * landSpeed, v.y, landDir.z * landSpeed);
+                        // Bursting out: already running (the run moves you; the pose blends out over it).
+                        if (fwd > 0.1f) p.setSprinting(true);
                     } else if (ticks >= set && !move) {
                         // Settled low: it stays there, ready, until you move.
                         ticks = set;
@@ -1089,15 +1089,17 @@ public final class Parkour {
                         Vec3d wish = look.multiply(fwd).add(new Vec3d(look.z, 0, -look.x).multiply(sw));
                         if (wish.lengthSquared() < 1e-3) wish = look;
                         landDir = wish.normalize();
-                        landSpeed = 0.46;
                         side = (side & ~SPIDER_HOLD) | SPIDER_BURST;
                         ticks = set;
                         landTicks = set + BURST_TICKS;
                         started = System.nanoTime() - (long) (set / 20f * 1e9f);
-                        if (jumpEdge) p.setVelocity(landDir.x * 0.5, 0.42, landDir.z * 0.5); // straight up out of it into a leap
-                        else p.setVelocity(landDir.x * landSpeed, v.y, landDir.z * landSpeed);
+                        // Straight into the pace it's going to keep (no dash and stall before the run picks
+                        // up): the speed of the run (or the walk) it's going into, the way you're going.
+                        boolean run = fwd > 0.1f && Move.sprintHeld(MinecraftClient.getInstance()) && !Move.winded();
+                        double pace = run ? 0.42 : fwd > 0.1f ? 0.22 : 0.15;
+                        if (jumpEdge) p.setVelocity(landDir.x * Math.max(pace, 0.3), 0.42, landDir.z * Math.max(pace, 0.3)); // up out of it into a leap
+                        else p.setVelocity(landDir.x * pace, v.y, landDir.z * pace);
                         if (fwd > 0.1f) p.setSprinting(true);
-                        Fight.launched(0.6f);
                     } else {
                         // The little speed there was skids out under the wide stance and dies.
                         float k = ticks / (float) landTicks;
@@ -1313,7 +1315,12 @@ public final class Parkour {
     static final int SPIDER_HOLD = 16, SPIDER_BURST = 32;
     /** How far into the spider catch it settles and holds; how long the burst out of it takes. */
     static final float SPIDER_SET = 0.58f;
-    static final int BURST_TICKS = 5;
+    static final int BURST_TICKS = 7;
+
+    /** Bursting out of the spider catch: the legs are the run's already (the pose only blends out over it). */
+    public static boolean bursting() {
+        return mode == Mode.LAND && (side & SPIDER_BURST) != 0;
+    }
 
     static int landWay(int side) {
         return (side >> 2) & 3;
