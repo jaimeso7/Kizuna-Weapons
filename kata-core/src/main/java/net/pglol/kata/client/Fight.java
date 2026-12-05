@@ -750,6 +750,7 @@ public final class Fight {
             }
         }
         lungeTick(p);
+        pressTick(p);
         separate(p);
         // Held in a hit-stop: you don't drift on through it.
         if (frozen(p) && p.isOnGround()) {
@@ -951,7 +952,8 @@ public final class Fight {
                 if (early >= 0 || (drawn ? s > late : s >= c)) {
                     // Nothing touched by the drawn limb (a bent one, a hook or a knee, doesn't reach its full line): it
                     // still lands on whoever is right there along its line, in reach.
-                    int hit = early >= 0 ? early : drawn ? lineStruck(mc, p) : struck(mc, p);
+                    // (That line is only as long as the limb really got: no landing on someone it never came near.)
+                    int hit = early >= 0 ? early : drawn ? lineStruck(mc, p, limbReach(p)) : struck(mc, p);
                     // Slipping it in a dodge: the limb passes through nothing (no crack, no hold), as the
                     // server will have it.
                     if (hit >= 0) {
@@ -1000,6 +1002,7 @@ public final class Fight {
                         // the server has heard of it, not after the hold), so the impact reads as the impact.
                         freeze(p.getId(), stop);
                         lungeConnect(p);
+                        if (p.isOnGround() && cur.from() != Fighting.From.AIR) press(hit, cur, stop);
                         predictHit(mc, p, hit, packed, right, stop);
                         // The view kicks the way the strike went: a hook from the right swings it left, a
                         // straight or a kick drives it in.
@@ -1256,6 +1259,7 @@ public final class Fight {
                 // Whoever you were just hitting (flying on from it): them again.
                 if (tg == null && lastStruck >= 0 && secs(lastStruckAt) < 1.5f) tg = p.getWorld().getEntityById(lastStruck);
                 if (tg == null) tg = softTarget(p, m);
+                if (tg == null) tg = airTargetOf(p);
                 airTarget = tg != null ? tg.getId() : -1;
                 airPullTicks = (int) Math.ceil(m.length() * 20) + 1;
             }
@@ -1357,6 +1361,27 @@ public final class Fight {
         return best;
     }
 
+    /** In the air, nobody locked: whoever's ahead where you look (up or down too), within a few blocks. */
+    private static Entity airTargetOf(ClientPlayerEntity p) {
+        Vec3d look = p.getRotationVec(1), eye = p.getEyePos();
+        Entity best = null;
+        double bestScore = 1e9;
+        for (Entity e : p.getWorld().getOtherEntities(p, p.getBoundingBox().expand(5))) {
+            if (!(e instanceof LivingEntity) || !e.isAlive() || e instanceof ArmorStandEntity || e.isSpectator()) continue;
+            Vec3d to = e.getPos().add(0, e.getHeight() * 0.6, 0).subtract(eye);
+            double d = to.length();
+            if (d > 5 || d < 1e-3) continue;
+            double dot = to.dotProduct(look) / d;
+            if (dot < 0.55) continue; // within about 55 degrees of the look
+            double score = d * (2 - dot);
+            if (score < bestScore) {
+                bestScore = score;
+                best = e;
+            }
+        }
+        return best;
+    }
+
     /** An air strike's pull towards who it's at: where the velocity's going, and for how many more ticks. */
     private static int airPullTicks, airTarget = -1;
 
@@ -1373,6 +1398,10 @@ public final class Fight {
         if (tg == null) {
             tg = heldByMe(p);
             if (tg == null && lastStruck >= 0 && secs(lastStruckAt) < 1.5f && p.getWorld() != null) tg = p.getWorld().getEntityById(lastStruck);
+            if (tg != null) airTarget = tg.getId();
+        }
+        if (tg == null) {
+            tg = airTargetOf(p);
             if (tg != null) airTarget = tg.getId();
         }
         if (tg == null || !tg.isAlive() || tg.squaredDistanceTo(p) > 7 * 7) {
@@ -1399,14 +1428,14 @@ public final class Fight {
         boolean after = nextHit >= cur.hits() || left < 0;
         int ticks = after ? 3 : Math.max(1, Math.round(left * 20));
         Vec3d need = want.subtract(p.getPos()).multiply(1.0 / ticks);
-        double hs = Math.hypot(need.x, need.z), cap = 1.0; // (the strike's own drive carries you after them)
+        double hs = Math.hypot(need.x, need.z), cap = 0.6; // (fast enough to close, not to sail past them)
         if (hs > cap) need = new Vec3d(need.x * cap / hs, need.y, need.z * cap / hs);
         // Gravity takes some of each tick back: allowed for, so the height is met, not fallen short of.
         double vy = MathHelper.clamp(need.y + 0.04, -0.4, 0.38);
         if (after) vy = Math.max(vy, -0.06);
         // After it lands: the follow-through carries you on after them (the same way they went), ready for
         // the next, rather than stopping dead where you hit them.
-        if (after) need = need.add(new Vec3d(tgV.x, 0, tgV.z).multiply(0.7));
+        if (after) need = need.add(new Vec3d(tgV.x, 0, tgV.z).multiply(0.5));
         double k = after ? 0.45 : 0.75;
         p.setVelocity(MathHelper.lerp(k, v.x, need.x), MathHelper.lerp(k, v.y, vy), MathHelper.lerp(k, v.z, need.z));
         // Square up to them (a little each tick, never a snap), unless locked on (then the view is theirs).
@@ -1505,6 +1534,37 @@ public final class Fight {
             push = push.add(away.multiply((room - d) * 0.35));
         }
         if (push.lengthSquared() > 1e-6) p.addVelocity(push.x, 0, push.z);
+    }
+
+    // ---- pressing: a blow that lands on the ground takes ground: you step in after them as they give it ----
+
+    private static int pressAt = -1, pressTicks;
+    private static long pressFrom;
+    private static double pressGap;
+
+    /** After the hit-stop, for a few ticks: follow them in to where you hit them from. */
+    private static void press(int at, Move m, float stop) {
+        pressAt = at;
+        pressTicks = m.heavy() ? 7 : 5;
+        pressFrom = clock() + (long) (stop * 1e9);
+        pressGap = m.leg() ? 1.45 : 1.15;
+    }
+
+    private static void pressTick(ClientPlayerEntity p) {
+        if (pressTicks <= 0 || clock() < pressFrom) return;
+        pressTicks--;
+        Entity t = p.getWorld() == null ? null : p.getWorld().getEntityById(pressAt);
+        if (t == null || !p.isOnGround() || cur == null && pressTicks < 2 || Math.abs(t.getY() - p.getY()) > 1.2) {
+            pressTicks = 0;
+            return;
+        }
+        Vec3d to = t.getPos().subtract(p.getPos()).multiply(1, 0, 1);
+        double d = to.length(), over = d - pressGap;
+        if (over <= 0.02 || d < 1e-3) return;
+        // Their give, matched step for step (a little short of it: they're moved, you choose to follow).
+        double step = Math.min(0.32, over * 0.6);
+        Vec3d v = p.getVelocity();
+        p.setVelocity(v.x * 0.3 + to.x / d * step, v.y, v.z * 0.3 + to.z / d * step);
     }
 
     /** The lunge stops dead the moment the strike connects. */
@@ -1790,11 +1850,22 @@ public final class Fight {
 
     /** Along the strike's line: from the shoulder (the hip for a kick) to the one it's at, in reach. -1 for a miss. */
     private static int lineStruck(MinecraftClient mc, ClientPlayerEntity p) {
+        return lineStruck(mc, p, Fighting.REACH + (cur.leg() ? Fighting.KICK_EXTRA : 0));
+    }
+
+    /** How far the drawn limb got from where it starts (shoulder or hip), a fist's width more. */
+    private static double limbReach(ClientPlayerEntity p) {
+        double full = Fighting.REACH + (cur.leg() ? Fighting.KICK_EXTRA : 0);
+        if (limbNow == null) return full;
+        return Math.min(full, origin(p, limbTd, cur).distanceTo(limbNow) + 0.3);
+    }
+
+    private static int lineStruck(MinecraftClient mc, ClientPlayerEntity p, double reach) {
         Entity t = targetEntity(mc);
         if (t == null) t = softTarget(p, cur);
         if (t == null && mc.targetedEntity instanceof LivingEntity c) t = c;
         Vec3d want = t != null ? wanted(p, 1, cur, t) : p.getCameraPosVec(1).add(p.getRotationVec(1).multiply(2)).add(0, -0.2, 0);
-        Hitbox.Contact h = Hitbox.traceAll(nearby(p), 1, origin(p, 1, cur), want, Fighting.REACH + (cur.leg() ? Fighting.KICK_EXTRA : 0));
+        Hitbox.Contact h = Hitbox.traceAll(nearby(p), 1, origin(p, 1, cur), want, reach);
         if (h == null) return -1;
         lastPart = h.hit().part();
         return h.entity().getId();

@@ -1151,6 +1151,9 @@ public final class Fighting {
         // A body flying (knocked on through the air, juggled): the striker saw it a few ticks back along its way.
         Vec3d tv = t.getPos().subtract(t.prevX, t.prevY, t.prevZ);
         extra += Math.min(1.5, tv.length() * 3);
+        // ...and the striker flying too (the server has them where they were a ping ago, not where they struck from).
+        Vec3d pv = p.getPos().subtract(p.prevX, p.prevY, p.prevZ);
+        extra += Math.min(1.8, pv.length() * 3);
         if (eye.distanceTo(near) > (lying ? 7 : REACH + (m.leg() ? KICK_EXTRA : 0) + 0.6 + extra)) { // a little slack for lag
             dbg(p, 7, (int) Math.round(eye.distanceTo(near) * 100));
             return;
@@ -1326,11 +1329,11 @@ public final class Fighting {
             // back across the ground once the hit-stop lets go, harder the longer it was held. Only
             // knockdowns send anyone flying.
             Vec3d flat = new Vec3d(look.x, 0, look.z);
-            double k = m.heavy() ? 0.45 + 0.6 * power : 0.14; // a light: a step back, still in range
+            double k = m.heavy() ? 0.38 + 0.45 * power : 0.16; // a light: a step back, still in range (the striker follows in)
             float lift = m.lift() > 0 ? m.lift() * (m.heavy() ? 0.6f + 0.6f * power : 1) : 0;
             // Coming in at speed, the body takes some of it with the blow (a light carries them a step; a
             // heavy, a good way), on the line the striker was moving.
-            double carry = momH > 0.25 ? (momH - 0.15) * (m.heavy() ? 1.1 : 0.45) : 0;
+            double carry = momH > 0.25 ? (momH - 0.15) * (m.heavy() ? 0.7 : 0.3) : 0;
             Vec3d carryDir = momH > 1e-3 ? new Vec3d(mom.x / momH, 0, mom.z / momH) : Vec3d.ZERO;
             afterStop(t, stop, () -> {
                 if (flat.lengthSquared() > 1e-4) shove(t, flat.normalize(), sh * k);
