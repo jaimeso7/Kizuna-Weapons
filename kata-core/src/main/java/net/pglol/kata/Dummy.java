@@ -633,6 +633,8 @@ public class Dummy extends PathAwareEntity {
         Fighting.Move m = s.move(s.index(picks[random.nextInt(picks.length)]));
         if (m == null) return;
         swing = m;
+        // Strikes cost it breath as they cost a player (everyone sees it go down on its bar).
+        Fighting.setPoise(this, Fighting.poise(this) - (m.heavy() ? 0.14f : m.from() == Fighting.From.AIR ? 0.04f : 0.05f));
         // The lunge: carried in behind the strike through its startup, to just in front of them (never
         // into them), as a player's strike carries the player.
         if (!air && isOnGround()) {
@@ -719,6 +721,7 @@ public class Dummy extends PathAwareEntity {
     }
 
     private void dodgeNow() {
+        Fighting.setPoise(this, Fighting.poise(this) - 0.08f); // (a dodge costs breath too)
         LivingEntity f = foe;
         Vec3d fwd = f != null ? f.getPos().subtract(getPos()).multiply(1, 0, 1) : Vec3d.fromPolar(0, getYaw());
         fwd = fwd.lengthSquared() > 1e-4 ? fwd.normalize() : Vec3d.ZERO;

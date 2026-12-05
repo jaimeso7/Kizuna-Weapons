@@ -230,6 +230,7 @@ public final class DummyAnim {
         Grip.pose(d, out); // caught in a hold
         Bow.pose(d, out);
         Physique.apply(d, td, out); // its weight: sway, blows, contact
+        Animator.ground(d, td, dt, out, d.down() <= 0 && d.splatted() <= 0 && !Fight.kicking(d)); // its feet on the real ground under them
         Fluid.settle(d.getId(), out); // last: nothing jumps from one frame to the next
         Contact.record(d, out, td);
         Afterimages.record(d, out, td);

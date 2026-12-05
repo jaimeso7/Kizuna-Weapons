@@ -379,6 +379,9 @@ public final class Animator {
         boolean preview = Fight.previewing && p == MinecraftClient.getInstance().player;
         // The body's weight: sway, blows, contact (see Physique).
         if (!preview && Fight.previewFixed < 0) Physique.apply(p, td, out);
+        // The feet on the real ground under them (a step, a kerb, a ledge's edge): last on the legs, so it
+        // stays out of everything that owns them.
+        if (!preview) ground(p, td, dt, out, Parkour.view(p).mode() == Parkour.Mode.NONE && Rigging.of(p) == Rigging.Mode.NONE && !Fight.kicking(p));
         if (Fight.previewFixed < 0) Fluid.settle(preview ? ~p.getId() : p.getId(), out);
         if (!preview) Rigging.pinHands(p, td, out); // hands on a chain stay exactly on it, whatever's drawn over them
         if (!preview) Contact.record(p, out, td); // where its limbs are, for anything that has to meet them
@@ -1769,6 +1772,96 @@ public final class Animator {
             if (!p.getWorld().isSpaceEmpty(new net.minecraft.util.math.Box(cx - 0.02, y - 0.15, cz - 0.02, cx + 0.02, y + 0.15, cz + 0.02))) return d;
         }
         return -1;
+    }
+
+    // ---- the feet on the ground that's really under them ----
+
+    /** Per body: the ground under each foot (smoothed, blocks against the feet), the hips' drop, and how much of it shows. */
+    private static final java.util.Map<Integer, float[]> GROUND = new java.util.HashMap<>();
+    private static final float PX = 16 / 0.9375f; // model pixels to a block (the model is drawn at 15/16)
+
+    /**
+     * Standing or walking on ground that isn't flat (a step, a kerb, a stair, a slab, the edge of a
+     * ledge): each foot finds the real surface under it, the hips sink to let the lower foot reach its
+     * ground, and the other knee bends to keep its foot on the higher one. On flat ground it does nothing
+     * at all (every other layer's legs stay as they were drawn), and the knees keep pointing the way the
+     * pose had them. It stays out of anything that owns the legs (a climb, a ladder, a kick, a landing, a
+     * ragdoll, flying, swimming, a ride).
+     */
+    static void ground(net.minecraft.entity.LivingEntity e, float td, float dt, Pose out, boolean free) {
+        float[] g = GROUND.computeIfAbsent(e.getId(), k -> new float[4]);
+        if (GROUND.size() > 256) GROUND.clear();
+        boolean on = free && e.isOnGround() && !e.isClimbing() && !e.isSwimming() && !e.hasVehicle() && !e.isSleeping()
+            && Ragdoll.of(e) == null && !(e instanceof PlayerEntity pl && pl.getAbilities().flying);
+        g[3] += ((on ? 1 : 0) - g[3]) * Math.min(1, dt * (on ? 8 : 14));
+        if (g[3] < 0.01f) {
+            g[0] = g[1] = g[2] = 0;
+            return;
+        }
+        Vec3d pos = e.getLerpedPos(td);
+        float by = MathHelper.lerpAngleDegrees(td, e.prevBodyYaw, e.bodyYaw);
+        Vector3f[] j = Ragdoll.joints(out);
+        int[] feet = {Ragdoll.RF, Ragdoll.LF};
+        float[] lift = new float[2];
+        float k = 1 - (float) Math.exp(-dt * 14);
+        for (int i = 0; i < 2; i++) {
+            Vec3d fw = Ragdoll.toWorld(j[feet[i]], pos, by);
+            double top = groundAt(e.getWorld(), fw.x, fw.z, pos.y + 0.55, pos.y - 0.8);
+            // Nothing under it within reach (the foot out over an edge): it goes down a little for it.
+            float want = Double.isNaN(top) ? -0.3f : (float) MathHelper.clamp(top - pos.y, -0.55, 0.55);
+            g[i] += (want - g[i]) * k;
+            lift[i] = Rig.FEET_Y - j[feet[i]].y - out.offset[1]; // how far the foot is up off the ground in the pose
+        }
+        // The hips go down to let the lower foot stand on its ground (more for a foot carrying weight than one swinging).
+        float drop = 0;
+        for (int i = 0; i < 2; i++) {
+            float planted = MathHelper.clamp(1 - lift[i] / 3f, 0, 1);
+            drop = Math.max(drop, -g[i] * (0.45f + 0.55f * planted));
+        }
+        drop = Math.min(drop, 0.45f);
+        g[2] += (drop - g[2]) * k;
+        float w = g[3];
+        float flat = Math.abs(g[0]) + Math.abs(g[1]) + g[2];
+        if (flat < 0.02f) return; // flat ground: nothing to do, nothing touched
+        float sink = g[2] * PX * w;
+        out.offset[1] += sink;
+        Matrix4f inv = Ragdoll.rootFrame(out).invert();
+        Vector3f[] hips = {new Vector3f(-1.9f, 12, 0), new Vector3f(1.9f, 12, 0)};
+        Bone[] legs = {Bone.RIGHT_LEG, Bone.LEFT_LEG}, shins = {Bone.RIGHT_SHIN, Bone.LEFT_SHIN};
+        int[] knees = {Ragdoll.RK, Ragdoll.LK};
+        for (int i = 0; i < 2; i++) {
+            float lw = w * MathHelper.clamp((Math.abs(g[i]) + g[2]) / 0.06f, 0, 1);
+            if (lw < 0.01f) continue;
+            // Where the foot goes: as high over its own ground as the pose had it over flat ground.
+            Vector3f target = new Vector3f(j[feet[i]]).sub(0, g[i] * PX * w, 0);
+            // The knee points where the pose had it pointing (a stance, a side step), in the root's frame.
+            Vector3f kneeR = inv.transformPosition(new Vector3f(j[knees[i]]).add(0, sink, 0));
+            Vector3f footR = inv.transformPosition(new Vector3f(j[feet[i]]).add(0, sink, 0));
+            Vector3f pole = new Vector3f(kneeR).sub(new Vector3f(hips[i]).add(footR).mul(0.5f));
+            if (pole.lengthSquared() < 0.04f) pole.set(Math.signum(hips[i].x) * 0.15f, 0, -1);
+            solve(out, legs[i], shins[i], hips[i], target, inv, lw, 6, 6, 1, 0, pole.normalize());
+        }
+    }
+
+    /** The top of what a foot at (x, z) stands on, between top and bottom (blocks); NaN if nothing. */
+    private static double groundAt(net.minecraft.world.World w, double x, double z, double top, double bottom) {
+        net.minecraft.util.math.BlockPos.Mutable m = new net.minecraft.util.math.BlockPos.Mutable();
+        int bx = MathHelper.floor(x), bz = MathHelper.floor(z);
+        double fx = x - bx, fz = z - bz;
+        for (int yy = MathHelper.floor(top); yy >= MathHelper.floor(bottom); yy--) {
+            m.set(bx, yy, bz);
+            var st = w.getBlockState(m);
+            if (st.isAir()) continue;
+            double best = Double.NaN;
+            for (net.minecraft.util.math.Box b : st.getCollisionShape(w, m).getBoundingBoxes()) {
+                // (A foot is a few pixels wide: a hair of give round the edges of what it stands on.)
+                if (fx < b.minX - 0.06 || fx > b.maxX + 0.06 || fz < b.minZ - 0.06 || fz > b.maxZ + 0.06) continue;
+                double t = yy + b.maxY;
+                if (t <= top + 1e-3 && t >= bottom && (Double.isNaN(best) || t > best)) best = t;
+            }
+            if (!Double.isNaN(best)) return best;
+        }
+        return Double.NaN;
     }
 
     /** Two-bone IK for a leg (thigh and shin, 6 pixels each; the knee bends backwards). */

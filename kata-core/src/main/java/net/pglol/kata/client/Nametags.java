@@ -65,11 +65,14 @@ public final class Nametags {
             // Health: a two-pixel line, red over a darker track.
             float hp = MathHelper.clamp(e.getHealth() / Math.max(1, e.getMaxHealth()), 0, 1);
             float lx0 = x0 + 3, lx1 = x1 - 3, lw = lx1 - lx0;
-            quad(bg, m, lx0, 9, lx1, 10.6f, 0, argb(a * 0.45f, 0x2A0E0E));
-            quad(bg, m, lx0, 9, lx0 + lw * hp, 10.6f, 0, argb(a * 0.9f, hp < 0.25f ? 0xE8383C : 0xD23A34));
+            // (Each layer clearly in front of the one behind it: drawn at the same depth they flicker and swap
+            // with the angle, and under shaders the dark track can win outright.)
+            quad(bg, m, lx0, 9, lx1, 10.6f, -0.8f, argb(a * 0.45f, 0x2A0E0E));
+            quad(bg, m, lx0, 9, lx0 + lw * hp, 10.6f, -1.6f, argb(a * 0.95f, hp < 0.25f ? 0xFFE04A : hp < 0.5f ? 0xFF9A3C : 0xFF4F45));
             // Breath: a hairline under it, pale.
             float st = MathHelper.clamp(Fight.poise(e.getId()), 0, 1);
-            quad(bg, m, lx0, 11.6f, lx0 + lw * st, 12.3f, 0, argb(a * 0.7f, st < 0.2f ? 0x8A8A8A : 0xF3E7BE));
+            quad(bg, m, lx0, 11.4f, lx1, 12.6f, -0.8f, argb(a * 0.4f, 0x3A3A3A));
+            quad(bg, m, lx0, 11.4f, lx0 + lw * st, 12.6f, -1.6f, argb(a * 0.95f, st < 0.2f ? 0x9A9A9A : 0xFFF3CF));
             tr.draw(name, -tw / 2f, 0, argb(a * 0.92f, 0xF4ECE2), false, m, vcp, TextRenderer.TextLayerType.POLYGON_OFFSET, 0, LIGHT);
             ms.pop();
         }
@@ -120,11 +123,13 @@ public final class Nametags {
                 float hp = MathHelper.clamp(e.getHealth() / Math.max(1, e.getMaxHealth()), 0, 1);
                 // (Bright, so it reads under shaders and at dusk: a lit red, an orange, a hot yellow-red.)
                 quad(bg, m, -half - 1, 10, half + 1, 15.6f, 0, argb(ba * 0.55f, 0x0A0A0A));
-                quad(bg, m, -half, 11, half, 13.4f, -0.01f, argb(ba * 0.5f, 0x4A2222));
-                quad(bg, m, -half, 11, -half + 2 * half * hp, 13.4f, -0.02f, argb(ba, hp < 0.25f ? 0xFFE04A : hp < 0.5f ? 0xFF9A3C : 0xFF4F45));
+                // (Each layer clearly in front of the last: at hair-thin depth gaps they flicker and swap with the
+                // angle, and head-on under shaders the dark backing won.)
+                quad(bg, m, -half, 11, half, 13.4f, -0.8f, argb(ba * 0.5f, 0x4A2222));
+                quad(bg, m, -half, 11, -half + 2 * half * hp, 13.4f, -1.6f, argb(ba, hp < 0.25f ? 0xFFE04A : hp < 0.5f ? 0xFF9A3C : 0xFF4F45));
                 float st = MathHelper.clamp(Fight.poise(e.getId()), 0, 1);
-                quad(bg, m, -half, 13.9f, half, 15, -0.01f, argb(ba * 0.35f, 0x3A3A3A));
-                quad(bg, m, -half, 13.9f, -half + 2 * half * st, 15, -0.02f, argb(ba * 0.95f, st < 0.2f ? 0x9A9A9A : 0xFFF3CF));
+                quad(bg, m, -half, 13.9f, half, 15.2f, -0.8f, argb(ba * 0.45f, 0x3A3A3A));
+                quad(bg, m, -half, 13.9f, -half + 2 * half * st, 15.2f, -1.6f, argb(ba, st < 0.2f ? 0x9A9A9A : 0xFFF3CF));
             }
             ms.pop();
         }

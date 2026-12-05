@@ -156,6 +156,13 @@ public final class Fight {
     }
 
     /** Throwing a strike or winding one up. */
+    /** A kick (or a knee) in progress on this body: its legs are the kick's. */
+    static boolean kicking(net.minecraft.entity.LivingEntity e) {
+        if (e instanceof PlayerEntity p && mine(p)) return cur != null && cur.leg();
+        Act a = MOVES.get(e.getId());
+        return a != null && a.move.leg() && secs(a.start) < a.move.length();
+    }
+
     static boolean striking() {
         return cur != null || charging;
     }
