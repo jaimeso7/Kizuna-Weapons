@@ -68,9 +68,14 @@ public final class Cover {
      * runs each way before it ends (up to 1.5), how high its top is over the feet. Null if there's no wall.
      */
     static Feel feel(World w, Vec3d pos, Direction n) {
+        return feel(w, pos, n, 0.95);
+    }
+
+    /** As feel, finding the wall out to reach from the body's middle. */
+    static Feel feel(World w, Vec3d pos, Direction n, double reach) {
         Vec3d in = new Vec3d(-n.getOffsetX(), 0, -n.getOffsetZ());
         double gap = -1;
-        for (double s = 0.28; s <= 0.95; s += 0.03) {
+        for (double s = 0.28; s <= reach; s += 0.03) {
             Vec3d c = pos.add(in.multiply(s));
             if (solid(w, c.x, pos.y + 0.55, c.z)) {
                 gap = s - 0.3;
@@ -110,21 +115,28 @@ public final class Cover {
             return;
         }
         if (!p.isOnGround() || Parkour.view(p).mode() != Parkour.Mode.NONE || Rigging.active() || p.getAbilities().flying || p.isSwimming() || p.hasVehicle()) return;
-        // The nearest wall beside or behind you (in front too: you turn your back to it).
         Direction best = null;
         Feel bf = null;
-        for (Direction d : Direction.Type.HORIZONTAL) {
+        // The wall you're looking at (its side, within a couple of blocks): you step over to it.
+        MinecraftClient mc = MinecraftClient.getInstance();
+        if (mc.crosshairTarget instanceof net.minecraft.util.hit.BlockHitResult bh && bh.getType() == net.minecraft.util.hit.HitResult.Type.BLOCK
+            && bh.getSide().getAxis().isHorizontal() && bh.getPos().squaredDistanceTo(p.getPos().add(0, 1, 0)) < 2.6 * 2.6) {
+            Feel f = feel(p.getWorld(), p.getPos(), bh.getSide(), 2.3);
+            if (f != null && f.left + f.right >= 0.3) {
+                best = bh.getSide();
+                bf = f;
+            }
+        }
+        // Else the nearest wall right beside or behind you.
+        if (best == null) for (Direction d : Direction.Type.HORIZONTAL) {
             Feel f = feel(p.getWorld(), p.getPos(), d);
-            if (f == null || f.gap > 0.6 || f.left + f.right < 0.4) continue;
+            if (f == null || f.gap > 0.6 || f.left + f.right < 0.3) continue;
             if (bf == null || f.gap < bf.gap - 0.05) {
                 best = d;
                 bf = f;
             }
         }
-        if (best == null) {
-            Hud.pop("NO WALL TO PUT YOUR BACK TO", 0xFFA79F8E);
-            return;
-        }
+        if (best == null) return; // nowhere to put your back: nothing happens
         active = true;
         normal = best;
         low = bf.top < 1.45;
@@ -150,20 +162,21 @@ public final class Cover {
             exit(p);
             return false;
         }
-        Feel f = feel(p.getWorld(), p.getPos(), normal);
+        Feel f = feel(p.getWorld(), p.getPos(), normal, 2.3);
         if (f == null) {
             exit(p);
             return false;
         }
         low = f.top < 1.45;
+        boolean arriving = f.gap > 0.12; // still stepping over to the wall
         Vec3d n = new Vec3d(normal.getOffsetX(), 0, normal.getOffsetZ()), r = right(normal);
         float yaw = p.getYaw();
         Vec3d look = Vec3d.fromPolar(0, yaw);
         Vec3d wish = look.multiply(p.input.movementForward).add(new Vec3d(look.z, 0, -look.x).multiply(p.input.movementSideways));
         double along = wish.dotProduct(r), away = wish.dotProduct(n);
-        // Stepping away from it (and not along it): let go.
-        if (away > 0.7 && Math.abs(along) < 0.35) {
-            if (++awayTicks > 5) {
+        // Walking away from it (straight off or at an angle): let go, and walk on.
+        if (away > 0.45 && !arriving) {
+            if (++awayTicks >= 3) {
                 exit(p);
                 return false;
             }
@@ -174,8 +187,8 @@ public final class Cover {
         if (mv != 0) lastAlong = mv > 0 ? 1 : -1;
         double room = mv > 0 ? f.right : f.left;
         if (mv != 0 && room < 0.14) mv = 0;
-        // Back flush to it.
-        double pull = MathHelper.clamp(f.gap - 0.02, -0.04, 0.08);
+        // Back flush to it (stepping over to it first, if it was a little way off).
+        double pull = MathHelper.clamp(f.gap - 0.02, -0.04, arriving ? 0.22 : 0.08);
         Vec3d v = r.multiply(mv).subtract(n.multiply(pull));
         Vec3d vel = p.getVelocity();
         p.setVelocity(v.x, vel.y, v.z);
