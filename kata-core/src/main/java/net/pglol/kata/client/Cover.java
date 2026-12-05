@@ -37,6 +37,8 @@ public final class Cover {
     private static int peek; // 0 none, -1 / 1 round the end on that side (the body's left / right), 2 over the top
     private static int awayTicks, lastAlong = 1, sent = -1;
     private static float peekK;
+    /** How close the body's middle comes to the wall's end (its shoulder just short of the corner). */
+    static final double END = 0.36;
 
     /** What the body feels of a wall at its back. */
     record Feel(double gap, double left, double right, double top) { }
@@ -187,20 +189,30 @@ public final class Cover {
         double mv = Math.abs(along) > 0.2 ? Math.signum(along) * speed : 0;
         if (mv != 0) lastAlong = mv > 0 ? 1 : -1;
         double room = mv > 0 ? f.right : f.left;
-        if (mv != 0 && room < 0.14) mv = 0;
-        // Back flush to it (stepping over to it first, if it was a little way off).
-        double pull = MathHelper.clamp(f.gap - 0.02, -0.04, arriving ? 0.22 : 0.08);
+        // (Stops with the shoulder at the end: the body stays behind the wall, only a peek leans out.)
+        if (mv != 0) mv = Math.signum(mv) * Math.min(Math.abs(mv), Math.max(0, room - END));
+        // Back flush to it (stepping over to it first, if it was a little way off); settled, left alone,
+        // so it doesn't nudge in and out every tick (that's what ran the footsteps against the wall).
+        double off = f.gap - 0.02;
+        double pull = Math.abs(off) < 0.05 && !arriving ? 0 : MathHelper.clamp(off, -0.04, arriving ? 0.22 : 0.08);
         Vec3d v = r.multiply(mv).subtract(n.multiply(pull));
         Vec3d vel = p.getVelocity();
-        p.setVelocity(v.x, vel.y, v.z);
-        p.move(MovementType.SELF, p.getVelocity());
-        p.setVelocity(v.x * 0.5, (vel.y - 0.08) * 0.98, v.z * 0.5);
+        if (Math.abs(mv) < 1e-4 && pull == 0) {
+            // Still: nothing moves the feet (only gravity, straight down).
+            p.setVelocity(0, vel.y, 0);
+            if (!p.isOnGround()) p.move(MovementType.SELF, p.getVelocity());
+            p.setVelocity(0, (vel.y - 0.08) * 0.98, 0);
+        } else {
+            p.setVelocity(v.x, vel.y, v.z);
+            p.move(MovementType.SELF, p.getVelocity());
+            p.setVelocity(v.x * 0.5, (vel.y - 0.08) * 0.98, v.z * 0.5);
+        }
         p.fallDistance = 0;
         // Peeking (right click held): round the end you're at (or the way you last went), else over the top.
         boolean want = mc.options.useKey.isPressed() && mc.currentScreen == null;
         int pk = 0;
         if (want) {
-            int side = f.right < 0.35 && (f.left >= 0.35 || lastAlong > 0) ? 1 : f.left < 0.35 ? -1 : 0;
+            int side = f.right < END + 0.12 && (f.left >= END + 0.12 || lastAlong > 0) ? 1 : f.left < END + 0.12 ? -1 : 0;
             pk = side != 0 ? side : low ? 2 : 0;
         }
         if (pk != peek) peekK = 0;
@@ -289,7 +301,7 @@ public final class Cover {
         // The open side: where it peeks, else the end it's nearest (or the way it's going).
         int open = peekNow == 2 ? 1 : peekNow == 1 ? -1 : f == null ? lead : f.right < f.left - 0.05 ? 1 : f.left < f.right - 0.05 ? -1 : lead;
         double edge = f == null ? 9 : open > 0 ? f.right : f.left;
-        float atEnd = (float) MathHelper.clamp((0.45 - edge) / 0.3, 0, 1);
+        float atEnd = (float) MathHelper.clamp((END + 0.3 - edge) / 0.3, 0, 1);
         // Turned into the corner at an end (the shoulder leading round it), more peeking round it.
         float turnWant = (peekNow == 1 || peekNow == 2 ? 42 : 24 * atEnd) * open;
         st[6] += (turnWant - st[6]) * Math.min(1, dt * 7);
@@ -311,8 +323,8 @@ public final class Cover {
             Fluid.toward(out, Bone.LEFT_LEG, w, -70 + 30 * up - 8 * lLift, 0, -10 + lOut);
             Fluid.toward(out, Bone.RIGHT_SHIN, w, 118 - 40 * up + 10 * rLift, 0, 0);
             Fluid.toward(out, Bone.LEFT_SHIN, w, 112 - 40 * up + 10 * lLift, 0, 0);
-            Fluid.toward(out, Bone.CHEST, w, 14 + 10 * up, 0, 0);
-            out.offset[1] += (6.5f - 3.5f * up + 0.4f * Math.abs(sn) * moving) * w;
+            Fluid.toward(out, Bone.CHEST, w, 8 + 10 * up, 0, 0);
+            out.offset[1] += (5.2f - 3.0f * up + 0.4f * Math.abs(sn) * moving) * w;
         } else {
             Fluid.toward(out, Bone.RIGHT_LEG, w, -10 - 14 * rLift, 0, 4 + rOut);
             Fluid.toward(out, Bone.LEFT_LEG, w, -6 - 14 * lLift, 0, -4 + lOut);
@@ -323,8 +335,10 @@ public final class Cover {
         }
         // Peeking round an end: the shoulder and the body lean out past it.
         if (peekNow == 1 || peekNow == 2) {
-            out.offset[0] += -open * 4.5f * pkW; // (the model's +x is its left)
-            out.set(Bone.CHEST, Pose.ROLL, out.get(Bone.CHEST, Pose.ROLL) + open * 12 * pkW);
+            // Over the edge: the hips shift that way, the chest bends further out, the head goes past it.
+            out.offset[0] += -open * 5.5f * pkW; // (the model's +x is its left)
+            out.set(Bone.CHEST, Pose.ROLL, out.get(Bone.CHEST, Pose.ROLL) + open * 22 * pkW);
+            out.set(Bone.CHEST, Pose.YAW, out.get(Bone.CHEST, Pose.YAW) - open * 10 * pkW);
         }
         // (The head is yours: it looks wherever the camera does, over the body as it's turned to the wall.)
         // The arms are authored, not reached for: the wall is behind a turned body, and reaching back to it
@@ -342,8 +356,12 @@ public final class Cover {
         float lowK = isLow ? 1 : 0;
         // Leading arm: out along the wall, palm flat on it (a touch behind the body's line) -> on the corner -> up
         // on the edge by the face, peeking round it.
-        float lp = MathHelper.lerp(lowK, 8, -6), lr = MathHelper.lerp(lowK, 62, 48) + slide, lf = 18;
-        lp = MathHelper.lerp(corner, lp, -24); lr = MathHelper.lerp(corner, lr, 46); lf = MathHelper.lerp(corner, lf, 36);
+        // (Never past the end: out only as far as the wall runs beyond the shoulder, about 0.6 of arm.)
+        double room = lh > 0 ? (f == null ? 1.5 : f.right) : (f == null ? 1.5 : f.left);
+        float fit = (float) Math.toDegrees(Math.asin(MathHelper.clamp((room - 0.3) / 0.62, 0, 1)));
+        float lp = MathHelper.lerp(lowK, 8, -6), lr = Math.min(MathHelper.lerp(lowK, 62, 48) + slide, Math.max(12, fit)), lf = 18;
+        // At the end: the hand on the corner's edge, just at the shoulder, not out past it into the air.
+        lp = MathHelper.lerp(corner, lp, 4); lr = MathHelper.lerp(corner, lr, Math.max(14, fit + 8)); lf = MathHelper.lerp(corner, lf, 30);
         lp = MathHelper.lerp(round, lp, -62); lr = MathHelper.lerp(round, lr, 28); lf = MathHelper.lerp(round, lf, 62);
         arm(out, lh, w, lp, 0, lr, lf);
         // Trailing arm: flat on the wall behind the hip -> peeking, up by the chest, ready.
