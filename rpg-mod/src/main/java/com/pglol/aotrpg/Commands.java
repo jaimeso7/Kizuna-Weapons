@@ -269,6 +269,11 @@ final class Commands {
                     c.getSource().sendFeedback(() -> Text.literal("Restored " + (n - left) + " blocks" + (left > 0 ? " (" + left + " in unloaded chunks wait)." : ".")), true);
                     return 1;
                 }))
+                .then(CommandManager.literal("heal").then(CommandManager.argument("radius", IntegerArgumentType.integer(4, 96)).executes(c -> {
+                    int n = WorldCare.heal(c.getSource().getWorld(), net.minecraft.util.math.BlockPos.ofFloored(c.getSource().getPosition()), IntegerArgumentType.getInteger(c, "radius"));
+                    c.getSource().sendFeedback(() -> Text.literal("Healed " + n + " scorched blocks back to ground."), true);
+                    return 1;
+                })))
                 .then(CommandManager.literal("forget").executes(c -> {
                     int n = AotRpg.CARE.pending();
                     AotRpg.CARE.forgetAll();

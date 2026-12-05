@@ -185,6 +185,69 @@ public final class WorldCare {
     /** Fires lit on protected land (a shifter's rampage, burning titans): put out after a few seconds. */
     private final Map<Long, Long> fires = new java.util.HashMap<>();
 
+    /** What wrecked, burnt ground turns into (a shifter's steam and blast, a titan's stamp): never natural growth. */
+    private static boolean scorch(BlockState s) {
+        return s.isOf(Blocks.BLACKSTONE) || s.isOf(Blocks.BASALT) || s.isOf(Blocks.SMOOTH_BASALT) || s.isOf(Blocks.POLISHED_BASALT)
+            || s.isOf(Blocks.COBBLESTONE) || s.isOf(Blocks.MOSSY_COBBLESTONE) || s.isOf(Blocks.COBBLED_DEEPSLATE) || s.isOf(Blocks.GRAVEL)
+            || s.isOf(Blocks.COARSE_DIRT) || s.isOf(Blocks.ROOTED_DIRT) || s.isOf(Blocks.MAGMA_BLOCK) || s.isOf(Blocks.NETHERRACK)
+            || s.isOf(Blocks.OBSIDIAN) || s.isOf(Blocks.CRYING_OBSIDIAN) || s.isOf(Blocks.TUFF) || s.isOf(Blocks.SOUL_SOIL)
+            || s.isOf(Blocks.SOUL_SAND) || s.isOf(Blocks.GILDED_BLACKSTONE) || s.isOf(Blocks.DEEPSLATE) || s.isOf(Blocks.ANDESITE)
+            || s.isOf(Blocks.STONE) || s.isOf(Blocks.CRACKED_STONE_BRICKS) || s.isOf(Blocks.CRACKED_DEEPSLATE_BRICKS)
+            || s.isOf(Blocks.CRACKED_POLISHED_BLACKSTONE_BRICKS) || s.isOf(Blocks.COAL_BLOCK) || s.isOf(Blocks.BLACK_CONCRETE_POWDER)
+            || s.isOf(Blocks.GRAY_CONCRETE_POWDER);
+    }
+
+    /** Unmistakably burnt (what a blast leaves, never what the land was built from). */
+    private static boolean charred(BlockState s) {
+        return s.isOf(Blocks.BLACKSTONE) || s.isOf(Blocks.BASALT) || s.isOf(Blocks.SMOOTH_BASALT) || s.isOf(Blocks.POLISHED_BASALT)
+            || s.isOf(Blocks.COARSE_DIRT) || s.isOf(Blocks.MAGMA_BLOCK) || s.isOf(Blocks.NETHERRACK) || s.isOf(Blocks.SOUL_SOIL)
+            || s.isOf(Blocks.GILDED_BLACKSTONE) || s.isOf(Blocks.COAL_BLOCK);
+    }
+
+    /**
+     * Burnt ground that was never recorded (wrecked before regen knew to watch for it): within the radius,
+     * charred blocks (and cobble / gravel right beside them) become ground again: grass on top, dirt under;
+     * lone burnt stumps standing in the open go. Not recorded itself.
+     */
+    public static int heal(ServerWorld w, BlockPos at, int radius) {
+        int n = 0;
+        quiet(true);
+        try {
+            BlockPos.Mutable m = new BlockPos.Mutable();
+            for (int dx = -radius; dx <= radius; dx++) for (int dz = -radius; dz <= radius; dz++) {
+                if (dx * dx + dz * dz > radius * radius) continue;
+                int x = at.getX() + dx, z = at.getZ() + dz;
+                int top = w.getTopY(net.minecraft.world.Heightmap.Type.WORLD_SURFACE, x, z);
+                for (int y = top; y >= Math.max(w.getBottomY(), at.getY() - 24); y--) {
+                    m.set(x, y, z);
+                    BlockState s = w.getBlockState(m);
+                    boolean burnt = charred(s);
+                    if (!burnt && (s.isOf(Blocks.COBBLESTONE) || s.isOf(Blocks.GRAVEL) || s.isOf(Blocks.COBBLED_DEEPSLATE))) burnt = nearCharred(w, m);
+                    if (!burnt) {
+                        if (!s.isAir() && y < top - 6) break; // past the wreck: sound ground below
+                        continue;
+                    }
+                    int open = 0;
+                    for (var d : net.minecraft.util.math.Direction.Type.HORIZONTAL) if (w.getBlockState(m.offset(d)).isAir()) open++;
+                    BlockState to;
+                    if (open >= 3) to = Blocks.AIR.getDefaultState();
+                    else to = w.getBlockState(m.up()).isAir() ? Blocks.GRASS_BLOCK.getDefaultState() : Blocks.DIRT.getDefaultState();
+                    w.setBlockState(m, to, Block.NOTIFY_LISTENERS);
+                    n++;
+                }
+            }
+        } finally {
+            quiet(false);
+        }
+        return n;
+    }
+
+    private static boolean nearCharred(ServerWorld w, BlockPos p) {
+        for (int dx = -2; dx <= 2; dx++) for (int dy = -1; dy <= 1; dy++) for (int dz = -2; dz <= 2; dz++)
+            if (charred(w.getBlockState(p.add(dx, dy, dz)))) return true;
+        return false;
+    }
+
     /** Called from the World mixin before any block change on the server. */
     public void beforeChange(ServerWorld w, BlockPos pos, BlockState next) {
         if ((next.isOf(Blocks.FIRE) || next.isOf(Blocks.SOUL_FIRE)) && config.protect && w.getRegistryKey() == World.OVERWORLD
@@ -193,7 +256,8 @@ public final class WorldCare {
         }
         // Cheapest checks first: this runs for every block change on the server.
         boolean destroyed = next.isAir() || next.getBlock() instanceof FluidBlock || next.isOf(Blocks.FIRE) || next.isOf(Blocks.SOUL_FIRE);
-        if (!destroyed && mobTicking <= 0) return;
+        boolean burnt = !destroyed && scorch(next);
+        if (!destroyed && !burnt && mobTicking <= 0) return;
         if (!config.regen || full || w.getRegistryKey() != World.OVERWORLD || quiet.get() > 0) return;
         long key = pos.asLong();
         if (!destroyed) {
@@ -201,7 +265,22 @@ public final class WorldCare {
             // debris from titans and explosions (villager crops and saplings are left alone).
             if (next.getBlock() instanceof CropBlock || next.getBlock() instanceof StemBlock || next.getBlock() instanceof SaplingBlock) return;
             BlockState old = w.getBlockState(pos);
-            if (!transientBlock(old) || old.isOf(Blocks.MOVING_PISTON) || inBuildZone(pos.getX(), pos.getZ())) return;
+            if (old.isOf(Blocks.MOVING_PISTON) || inBuildZone(pos.getX(), pos.getZ())) return;
+            if (!transientBlock(old)) {
+                // Not dropped on open ground but made into something else: ground burnt and wrecked by a
+                // shifter (scorched stone, coarse dirt...), or anything a mob or titan turned. The original
+                // goes back over it, like debris.
+                if (old.getBlock() == next.getBlock() || changed.containsKey(key) || HomePlots.ownedAt(pos) && !burnt) return;
+                NbtCompound be = null;
+                BlockEntity ent = w.getBlockEntity(pos);
+                if (ent != null) {
+                    be = ent.createNbt(w.getRegistryManager());
+                    be.remove("Items");
+                }
+                changed.put(key, new Entry(old, be, w.getTime(), true));
+                if (changed.size() >= MAX_ENTRIES) full = true;
+                return;
+            }
             Entry e = changed.get(key);
             if (e != null) {
                 if (!e.debris()) changed.put(key, new Entry(e.state(), e.be(), e.at(), true));
