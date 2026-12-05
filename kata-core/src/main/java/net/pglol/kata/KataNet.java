@@ -75,12 +75,30 @@ public final class KataNet {
 
     /** Client -> server: a fighting action. kind GUARD (a: 1 on, 0 off), STRIKE (a: move, b: target entity or -1), STANCE (a: stance). */
     /** A player's own Kata gear slots (shoulder, elbow, gloves, belt, weapon I, weapon II). */
-    public record GearOf(java.util.List<net.minecraft.item.ItemStack> items, java.util.List<net.minecraft.item.ItemStack> pack, int packSize) implements CustomPayload {
+    /** ...and the pack, the crafting grid and what it makes, and flags (1: crafting is on, 2: building in creative with Minecraft's controls). */
+    public record GearOf(java.util.List<net.minecraft.item.ItemStack> items, java.util.List<net.minecraft.item.ItemStack> pack, int packSize,
+                         java.util.List<net.minecraft.item.ItemStack> grid, net.minecraft.item.ItemStack result, int flags) implements CustomPayload {
         public static final Id<GearOf> ID = new Id<>(Identifier.of(KataCore.ID, "gear_of"));
         public static final PacketCodec<RegistryByteBuf, GearOf> CODEC = PacketCodec.tuple(
             net.minecraft.item.ItemStack.OPTIONAL_PACKET_CODEC.collect(net.minecraft.network.codec.PacketCodecs.toList()), GearOf::items,
             net.minecraft.item.ItemStack.OPTIONAL_PACKET_CODEC.collect(net.minecraft.network.codec.PacketCodecs.toList()), GearOf::pack,
-            net.minecraft.network.codec.PacketCodecs.VAR_INT, GearOf::packSize, GearOf::new);
+            net.minecraft.network.codec.PacketCodecs.VAR_INT, GearOf::packSize,
+            net.minecraft.item.ItemStack.OPTIONAL_PACKET_CODEC.collect(net.minecraft.network.codec.PacketCodecs.toList()), GearOf::grid,
+            net.minecraft.item.ItemStack.OPTIONAL_PACKET_CODEC, GearOf::result,
+            net.minecraft.network.codec.PacketCodecs.VAR_INT, GearOf::flags, GearOf::new);
+
+        @Override
+        public Id<? extends CustomPayload> getId() {
+            return ID;
+        }
+    }
+
+    /** Client -> server: an item out of Creative+ (the stack, its count from the slider) to an address, or -1 for storage. */
+    public record Give(net.minecraft.item.ItemStack stack, int to) implements CustomPayload {
+        public static final Id<Give> ID = new Id<>(Identifier.of(KataCore.ID, "give"));
+        public static final PacketCodec<RegistryByteBuf, Give> CODEC = PacketCodec.tuple(
+            net.minecraft.item.ItemStack.OPTIONAL_PACKET_CODEC, Give::stack,
+            net.minecraft.network.codec.PacketCodecs.VAR_INT, Give::to, Give::new);
 
         @Override
         public Id<? extends CustomPayload> getId() {
@@ -182,6 +200,8 @@ public final class KataNet {
         PayloadTypeRegistry.playC2S().register(Rag.ID, Rag.CODEC);
         PayloadTypeRegistry.playS2C().register(RagOf.ID, RagOf.CODEC);
         PayloadTypeRegistry.playS2C().register(GearOf.ID, GearOf.CODEC);
+        PayloadTypeRegistry.playC2S().register(Give.ID, Give.CODEC);
+        ServerPlayNetworking.registerGlobalReceiver(Give.ID, (payload, ctx) -> Kit.give(ctx.player(), payload.stack(), payload.to()));
         ServerPlayNetworking.registerGlobalReceiver(Rag.ID, (payload, ctx) -> {
             ServerPlayerEntity p = ctx.player();
             Fighting.ragged(p); // lying there (or getting up off the ground): grabbable by the collar

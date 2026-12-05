@@ -51,6 +51,45 @@ public final class KitClient {
     /** The pack (storage past the inventory) and how many slots of it they have. */
     static List<ItemStack> pack = new ArrayList<>();
     static int packSize = Kit.PACK_START;
+    /** The crafting grid and what it makes, whether crafting is on here, and whether the server has us building. */
+    static List<ItemStack> grid = new ArrayList<>();
+    static ItemStack result = ItemStack.EMPTY;
+    static boolean craftingOn = true;
+
+    /** Creative: build with Minecraft's own controls (hotbar, its inventory) instead of the kit. Kept between games. */
+    static boolean builder = loadBuilder();
+    private static boolean prefSent;
+
+    private static java.nio.file.Path prefFile() {
+        return net.fabricmc.loader.api.FabricLoader.getInstance().getConfigDir().resolve("kata_core_kit.properties");
+    }
+
+    private static boolean loadBuilder() {
+        try {
+            var f = prefFile();
+            if (!java.nio.file.Files.exists(f)) return false;
+            var props = new java.util.Properties();
+            try (var in = java.nio.file.Files.newInputStream(f)) {
+                props.load(in);
+            }
+            return Boolean.parseBoolean(props.getProperty("creativeBuilder", "false"));
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** Switch creative between the kit and building with Minecraft's own controls. */
+    static void setBuilder(boolean on) {
+        builder = on;
+        try {
+            var props = new java.util.Properties();
+            props.setProperty("creativeBuilder", String.valueOf(on));
+            try (var out = java.nio.file.Files.newOutputStream(prefFile())) {
+                props.store(out, "Kata Core: the kit");
+            }
+        } catch (Exception ignored) { }
+        send(Kit.PREF, on ? 1 : 0, 0);
+    }
 
     static void init() {
         interactKey = KeyBindingHelper.registerKeyBinding(new KeyBinding("key.kata_core.interact", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_F, "category.kata_core"));
@@ -59,11 +98,14 @@ public final class KitClient {
             gear = new ArrayList<>(payload.items());
             pack = new ArrayList<>(payload.pack());
             packSize = payload.packSize();
+            grid = new ArrayList<>(payload.grid());
+            result = payload.result();
+            craftingOn = (payload.flags() & 1) != 0;
         });
     }
 
     public static boolean kata(PlayerEntity p) {
-        return p != null && !p.isCreative() && !p.isSpectator();
+        return p != null && !p.isSpectator() && (!p.isCreative() || !builder);
     }
 
     static ItemStack doll(PlayerEntity p, int d) {
@@ -81,9 +123,29 @@ public final class KitClient {
 
     /** A slot in the kit's numbering (0-35 the inventory, 100+ the pack), as this side knows it. */
     static ItemStack get(PlayerEntity p, int slot) {
+        if (slot >= Kit.DOLL_BASE && slot < Kit.DOLL_BASE + Kit.DOLL) return doll(p, slot - Kit.DOLL_BASE);
+        if (slot >= Kit.BOX_BASE && slot < Kit.BOX_BASE + 200) {
+            var b = box(p);
+            int i = slot - Kit.BOX_BASE;
+            return i < b.size() ? b.get(i).getStack() : ItemStack.EMPTY;
+        }
+        if (slot >= Kit.CRAFT_BASE && slot < Kit.CRAFT_BASE + 9) {
+            int i = slot - Kit.CRAFT_BASE;
+            return i < grid.size() ? grid.get(i) : ItemStack.EMPTY;
+        }
+        if (slot == Kit.RESULT) return result;
         if (slot >= 0 && slot < 36) return p.getInventory().getStack(slot);
         int i = slot - Kit.PACK_BASE;
         return i >= 0 && i < pack.size() ? pack.get(i) : ItemStack.EMPTY;
+    }
+
+    /** The open container's own slots (as the server numbers them: Kit.BOX_BASE + i). */
+    static List<net.minecraft.screen.slot.Slot> box(PlayerEntity p) {
+        List<net.minecraft.screen.slot.Slot> l = new ArrayList<>();
+        var h = p.currentScreenHandler;
+        if (h == null || h == p.playerScreenHandler) return l;
+        for (var s : h.slots) if (!(s.inventory instanceof net.minecraft.entity.player.PlayerInventory)) l.add(s);
+        return l;
     }
 
     static void send(int op, int arg, int slot) {
@@ -129,7 +191,15 @@ public final class KitClient {
 
     static void tick(MinecraftClient mc) {
         ClientPlayerEntity p = mc.player;
-        if (p == null) return;
+        if (p == null) {
+            prefSent = false;
+            return;
+        }
+        // Joined: tell the server how creative should play for us.
+        if (!prefSent && ClientPlayNetworking.canSend(KataNet.Fight.ID)) {
+            prefSent = true;
+            send(Kit.PREF, builder ? 1 : 0, 0);
+        }
         if (!kata(p)) {
             target = null;
             while (interactKey.wasPressed()) { }

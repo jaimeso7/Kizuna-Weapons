@@ -135,6 +135,7 @@ public final class KataCore implements ModInitializer {
         Meditation.register();
         Walls.register();
         Kit.GEAR.identifier(); // the gear attachment is registered with the player's data
+        Kit.register();
         ServerTickEvents.END_SERVER_TICK.register(Meditation::tick);
         ServerTickEvents.END_SERVER_TICK.register(Kit::tick);
         ServerTickEvents.END_SERVER_TICK.register(Grapple::tick);

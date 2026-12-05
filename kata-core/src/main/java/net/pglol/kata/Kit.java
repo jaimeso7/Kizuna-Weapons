@@ -130,8 +130,328 @@ public final class Kit {
     private static final Map<UUID, Integer> PLACING = new HashMap<>();
     private static final Map<UUID, Integer> DRAWN = new HashMap<>();
 
+    /** Crafting off (/gamerule kataCrafting false): crafting tables don't open for anyone but creative players either. */
+    static void register() {
+        net.fabricmc.fabric.api.event.player.UseBlockCallback.EVENT.register((player, world, hand, hit) -> {
+            if (world.isClient || !(player instanceof ServerPlayerEntity sp) || sp.isCreative()) return net.minecraft.util.ActionResult.PASS;
+            if (crafting(sp) || !(world.getBlockState(hit.getBlockPos()).getBlock() instanceof net.minecraft.block.CraftingTableBlock)) return net.minecraft.util.ActionResult.PASS;
+            sp.sendMessage(net.minecraft.text.Text.literal("Crafting is off on this server."), true);
+            return net.minecraft.util.ActionResult.FAIL;
+        });
+    }
+
+    /** Creative players who asked for Minecraft's own controls to build with (the rest play with the kit). */
+    private static final java.util.Set<UUID> BUILDERS = new java.util.HashSet<>();
+
     static boolean kata(ServerPlayerEntity p) {
-        return !p.isCreative() && !p.isSpectator();
+        return !p.isSpectator() && (!p.isCreative() || !BUILDERS.contains(p.getUuid()));
+    }
+
+    public static boolean builder(ServerPlayerEntity p) {
+        return p.isCreative() && BUILDERS.contains(p.getUuid());
+    }
+
+    // ---- crafting (on by default; a server turns it off with /gamerule kataCrafting false) ----
+
+    public static final net.minecraft.world.GameRules.Key<net.minecraft.world.GameRules.BooleanRule> CRAFTING =
+        net.fabricmc.fabric.api.gamerule.v1.GameRuleRegistry.register("kataCrafting", net.minecraft.world.GameRules.Category.PLAYER,
+            net.fabricmc.fabric.api.gamerule.v1.GameRuleFactory.createBooleanRule(true, (server, rule) -> server.getPlayerManager().getPlayerList().forEach(Kit::sync)));
+
+    public static boolean crafting(ServerPlayerEntity p) {
+        return p.getServer() != null && p.getServer().getGameRules().getBoolean(CRAFTING);
+    }
+
+    /** The 3x3 crafting grid in the storage menu (kept with the player, so nothing put down in it is lost). */
+    public static final AttachmentType<List<ItemStack>> GRID = AttachmentRegistry.<List<ItemStack>>builder()
+        .persistent(ItemStack.OPTIONAL_CODEC.listOf())
+        .copyOnDeath()
+        .initializer(ArrayList::new)
+        .buildAndRegister(Identifier.of(KataCore.ID, "craft_grid"));
+
+    private static List<ItemStack> grid(ServerPlayerEntity p) {
+        List<ItemStack> l = p.getAttachedOrCreate(GRID);
+        if (l.size() < 9) {
+            List<ItemStack> n = new ArrayList<>(l);
+            while (n.size() < 9) n.add(ItemStack.EMPTY);
+            p.setAttached(GRID, n);
+            return n;
+        }
+        return l;
+    }
+
+    private static void setGrid(ServerPlayerEntity p, int i, ItemStack s) {
+        List<ItemStack> n = new ArrayList<>(grid(p));
+        n.set(i, s);
+        p.setAttached(GRID, n);
+    }
+
+    /** What's laid out in the grid, cut to the box round it (recipes don't care where in the grid it sits). */
+    private record Laid(net.minecraft.recipe.input.CraftingRecipeInput input, int left, int top, int w, int h) { }
+
+    private static Laid laid(ServerPlayerEntity p) {
+        List<ItemStack> g = grid(p);
+        int x0 = 3, y0 = 3, x1 = -1, y1 = -1;
+        for (int i = 0; i < 9; i++) {
+            if (g.get(i).isEmpty()) continue;
+            int x = i % 3, y = i / 3;
+            x0 = Math.min(x0, x);
+            y0 = Math.min(y0, y);
+            x1 = Math.max(x1, x);
+            y1 = Math.max(y1, y);
+        }
+        if (x1 < 0) return null;
+        int w = x1 - x0 + 1, h = y1 - y0 + 1;
+        List<ItemStack> l = new ArrayList<>();
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) l.add(g.get((y0 + y) * 3 + x0 + x));
+        return new Laid(net.minecraft.recipe.input.CraftingRecipeInput.create(w, h, l), x0, y0, w, h);
+    }
+
+    private static java.util.Optional<net.minecraft.recipe.RecipeEntry<net.minecraft.recipe.CraftingRecipe>> recipe(ServerPlayerEntity p, Laid l) {
+        if (l == null || !crafting(p)) return java.util.Optional.empty();
+        return p.getServerWorld().getRecipeManager().getFirstMatch(net.minecraft.recipe.RecipeType.CRAFTING, l.input(), p.getServerWorld());
+    }
+
+    /** What the grid makes right now (empty if nothing, or crafting is off). */
+    public static ItemStack result(ServerPlayerEntity p) {
+        Laid l = laid(p);
+        return recipe(p, l).map(e -> e.value().craft(l.input(), p.getServerWorld().getRegistryManager())).orElse(ItemStack.EMPTY);
+    }
+
+    /** Make it once: the result to the address 'to' (or into storage), the ingredients used up, what's left of them (a bucket) kept. */
+    private static boolean craftOnce(ServerPlayerEntity p, int to) {
+        Laid l = laid(p);
+        var r = recipe(p, l);
+        if (r.isEmpty()) return false;
+        ItemStack out = r.get().value().craft(l.input(), p.getServerWorld().getRegistryManager());
+        if (out.isEmpty()) return false;
+        if (to >= 0) {
+            ItemStack there = at(p, to);
+            if (!there.isEmpty() && !(ItemStack.areItemsAndComponentsEqual(there, out) && there.getCount() + out.getCount() <= cap(p, to, out))) return false;
+            if (there.isEmpty() && cap(p, to, out) < out.getCount()) return false;
+        }
+        net.minecraft.util.collection.DefaultedList<ItemStack> left = r.get().value().getRemainder(l.input());
+        for (int y = 0; y < l.h(); y++)
+            for (int x = 0; x < l.w(); x++) {
+                int gi = (l.top() + y) * 3 + l.left() + x, li = y * l.w() + x;
+                ItemStack g = grid(p).get(gi).copy();
+                if (!g.isEmpty()) g.decrement(1);
+                ItemStack rem = li < left.size() ? left.get(li) : ItemStack.EMPTY;
+                if (!rem.isEmpty()) {
+                    if (g.isEmpty()) g = rem.copy();
+                    else store(p, rem.copy());
+                }
+                setGrid(p, gi, g.isEmpty() ? ItemStack.EMPTY : g);
+            }
+        if (to >= 0) {
+            ItemStack there = at(p, to);
+            put(p, to, there.isEmpty() ? out : there.copyWithCount(there.getCount() + out.getCount()));
+        } else store(p, out);
+        p.getWorld().playSound(null, p.getX(), p.getY(), p.getZ(), SoundEvents.UI_LOOM_TAKE_RESULT, SoundCategory.PLAYERS, 0.4f, 1.3f);
+        return true;
+    }
+
+    // ---- every slot by one number: the inventory, the pack, the body, an open container, the grid ----
+
+    /** Addresses past the inventory (0-35) and the pack (PACK_BASE+): the paper doll, the open container's
+     *  own slots, the crafting grid, and what it makes. */
+    public static final int DOLL_BASE = 200, BOX_BASE = 300, CRAFT_BASE = 400, RESULT = 500;
+    /** Ops for the storage menu's drag and drop (KIT: a = op | count << 8 | to << 16, b = from). */
+    public static final int MOVE = 9, QUICK_MOVE = 10, CRAFT = 11, CRAFT_CLEAR = 12, TAKE_ALL = 13, STORE_ALL = 14, SORT = 15, PREF = 16, TRASH = 17;
+
+    /** The open container's own slots (not the player's), in order; empty when none is open. */
+    private static List<net.minecraft.screen.slot.Slot> box(ServerPlayerEntity p) {
+        List<net.minecraft.screen.slot.Slot> l = new ArrayList<>();
+        var h = p.currentScreenHandler;
+        if (h == null || h == p.playerScreenHandler) return l;
+        for (var s : h.slots) if (!(s.inventory instanceof PlayerInventory)) l.add(s);
+        return l;
+    }
+
+    private static net.minecraft.screen.slot.Slot boxSlot(ServerPlayerEntity p, int a) {
+        List<net.minecraft.screen.slot.Slot> l = box(p);
+        int i = a - BOX_BASE;
+        return i >= 0 && i < l.size() ? l.get(i) : null;
+    }
+
+    private static boolean exists(ServerPlayerEntity p, int a) {
+        if (a == HAND) return false;
+        if (valid(p, a)) return true;
+        if (a >= DOLL_BASE && a < DOLL_BASE + DOLL) return true;
+        if (a >= BOX_BASE && a < BOX_BASE + 200) return boxSlot(p, a) != null;
+        if (a >= CRAFT_BASE && a < CRAFT_BASE + 9) return crafting(p);
+        return a == RESULT && crafting(p);
+    }
+
+    static ItemStack at(ServerPlayerEntity p, int a) {
+        if (a >= DOLL_BASE && a < DOLL_BASE + DOLL) return doll(p, a - DOLL_BASE);
+        if (a >= BOX_BASE && a < BOX_BASE + 200) {
+            var s = boxSlot(p, a);
+            return s == null ? ItemStack.EMPTY : s.getStack();
+        }
+        if (a >= CRAFT_BASE && a < CRAFT_BASE + 9) return grid(p).get(a - CRAFT_BASE);
+        if (a == RESULT) return result(p);
+        return get(p, a);
+    }
+
+    private static void put(ServerPlayerEntity p, int a, ItemStack s) {
+        if (s.isEmpty()) s = ItemStack.EMPTY;
+        if (a >= DOLL_BASE && a < DOLL_BASE + DOLL) setDoll(p, a - DOLL_BASE, s);
+        else if (a >= BOX_BASE && a < BOX_BASE + 200) {
+            var sl = boxSlot(p, a);
+            if (sl != null) {
+                sl.setStack(s);
+                sl.markDirty();
+            }
+        } else if (a >= CRAFT_BASE && a < CRAFT_BASE + 9) setGrid(p, a - CRAFT_BASE, s);
+        else if (a != RESULT) set(p, a, s);
+    }
+
+    /** How many of s this address holds (0: it doesn't take it). */
+    private static int cap(ServerPlayerEntity p, int a, ItemStack s) {
+        if (s.isEmpty()) return 0;
+        if (a >= DOLL_BASE && a < DOLL_BASE + DOLL) {
+            int d = a - DOLL_BASE, f = fits(p, s);
+            return f == d || (f == WEAPON_1 && d == WEAPON_2) ? 1 : 0;
+        }
+        if (a >= BOX_BASE && a < BOX_BASE + 200) {
+            var sl = boxSlot(p, a);
+            return sl != null && sl.canInsert(s) ? sl.getMaxItemCount(s) : 0;
+        }
+        if (a == RESULT || a == HAND) return 0;
+        return exists(p, a) ? s.getMaxCount() : 0;
+    }
+
+    private static boolean takeable(ServerPlayerEntity p, int a) {
+        if (a >= BOX_BASE && a < BOX_BASE + 200) {
+            var sl = boxSlot(p, a);
+            return sl != null && sl.canTakeItems(p);
+        }
+        return exists(p, a);
+    }
+
+    /** Storage, in the order things go into it: the inventory past the quick slots, then the pack. */
+    private static List<Integer> storageSlots(ServerPlayerEntity p) {
+        List<Integer> l = new ArrayList<>();
+        for (int i = 3; i < 36; i++) if (i != HAND) l.add(i);
+        for (int i = 0; i < packSize(p); i++) l.add(PACK_BASE + i);
+        return l;
+    }
+
+    /** Into these addresses (topping up stacks first, then empty ones); returns what didn't fit. */
+    private static ItemStack insert(ServerPlayerEntity p, ItemStack s, List<Integer> into) {
+        s = s.copy();
+        for (int a : into) {
+            if (s.isEmpty()) break;
+            ItemStack o = at(p, a);
+            if (o.isEmpty() || !ItemStack.areItemsAndComponentsEqual(o, s)) continue;
+            int room = cap(p, a, s) - o.getCount();
+            if (room <= 0) continue;
+            int k = Math.min(room, s.getCount());
+            put(p, a, o.copyWithCount(o.getCount() + k));
+            s.decrement(k);
+        }
+        for (int a : into) {
+            if (s.isEmpty()) break;
+            if (!at(p, a).isEmpty()) continue;
+            int k = Math.min(cap(p, a, s), s.getCount());
+            if (k <= 0) continue;
+            put(p, a, s.copyWithCount(k));
+            s.decrement(k);
+        }
+        return s;
+    }
+
+    /** Drag and drop: count of what's at 'from' onto 'to' (0: all of it); onto something else, they swap. */
+    private static void move(ServerPlayerEntity p, int from, int to, int count) {
+        if (from == to || !exists(p, from) || !exists(p, to) || !takeable(p, from)) return;
+        if (from == RESULT) {
+            craftOnce(p, to);
+            return;
+        }
+        ItemStack src = at(p, from).copy();
+        if (src.isEmpty()) return;
+        int n = count <= 0 ? src.getCount() : Math.min(count, src.getCount());
+        ItemStack dst = at(p, to).copy();
+        if (dst.isEmpty() || ItemStack.areItemsAndComponentsEqual(dst, src)) {
+            int room = cap(p, to, src) - dst.getCount();
+            int k = Math.min(n, room);
+            if (k <= 0) return;
+            put(p, to, dst.isEmpty() ? src.copyWithCount(k) : dst.copyWithCount(dst.getCount() + k));
+            put(p, from, src.getCount() - k > 0 ? src.copyWithCount(src.getCount() - k) : ItemStack.EMPTY);
+        } else if (n == src.getCount() && takeable(p, to)) {
+            // Something else there: they change places, if each fits where the other was.
+            if (cap(p, to, src) < src.getCount() || cap(p, from, dst) < dst.getCount()) return;
+            put(p, to, src);
+            put(p, from, dst);
+        }
+    }
+
+    /** Shift-click: to where it most likely belongs. */
+    private static void quickMove(ServerPlayerEntity p, int from) {
+        if (!exists(p, from) || !takeable(p, from)) return;
+        if (from == RESULT) {
+            for (int i = 0; i < 64 && craftOnce(p, -1); i++) { } // as many as it makes
+            return;
+        }
+        ItemStack s = at(p, from).copy();
+        if (s.isEmpty()) return;
+        boolean mine = from < 36 || (from >= PACK_BASE && from < PACK_BASE + PACK_MAX);
+        List<Integer> to = new ArrayList<>();
+        List<net.minecraft.screen.slot.Slot> bx = box(p);
+        if (mine && !bx.isEmpty()) {
+            for (int i = 0; i < bx.size(); i++) to.add(BOX_BASE + i); // into the open container
+        } else if (mine) {
+            int d = fits(p, s);
+            if (d >= 0) {
+                if (d == WEAPON_1 && !doll(p, WEAPON_1).isEmpty()) d = WEAPON_2;
+                if (doll(p, d).isEmpty()) to.add(DOLL_BASE + d); // wear it
+            }
+            if (to.isEmpty()) {
+                if (from < 3) to.addAll(storageSlots(p)); // a quick slot back to storage
+                else for (int q = 0; q < 3; q++) to.add(q); // storage up to the quick slots
+            }
+        } else to.addAll(storageSlots(p)); // the body, the grid, a container: into storage
+        ItemStack left = insert(p, s, to);
+        put(p, from, left);
+    }
+
+    private static void sortInto(ServerPlayerEntity p, List<Integer> slots) {
+        List<ItemStack> all = new ArrayList<>();
+        for (int a : slots) {
+            ItemStack s = at(p, a);
+            if (!s.isEmpty()) all.add(s.copy());
+            put(p, a, ItemStack.EMPTY);
+        }
+        all.sort(java.util.Comparator.comparing((ItemStack s) -> net.minecraft.registry.Registries.ITEM.getId(s.getItem()).toString()).thenComparing(s -> -s.getCount()));
+        for (ItemStack s : all) {
+            ItemStack left = insert(p, s, slots);
+            if (!left.isEmpty()) store(p, left);
+        }
+    }
+
+    /** Taken out of creative (Creative+ in the storage menu): to 'to' if it's room there, else into storage. */
+    public static void give(ServerPlayerEntity p, ItemStack s, int to) {
+        if (!p.isCreative() || s.isEmpty()) return;
+        s = s.copyWithCount(Math.max(1, Math.min(s.getCount(), s.getMaxCount())));
+        if (to >= 0 && exists(p, to) && to != RESULT) {
+            ItemStack there = at(p, to);
+            if (there.isEmpty() || ItemStack.areItemsAndComponentsEqual(there, s)) {
+                int k = Math.min(s.getCount(), cap(p, to, s) - there.getCount());
+                if (k > 0) {
+                    put(p, to, there.isEmpty() ? s.copyWithCount(k) : there.copyWithCount(there.getCount() + k));
+                    s.decrement(k);
+                }
+            }
+        }
+        if (!s.isEmpty()) insert(p, s, storageSlots(p)); // (creative: whatever doesn't fit isn't dropped)
+        after(p);
+    }
+
+    /** After the menu changed things: everyone's copy brought up to date. */
+    private static void after(ServerPlayerEntity p) {
+        sync(p);
+        if (p.currentScreenHandler != null) p.currentScreenHandler.sendContentUpdates();
+        p.playerScreenHandler.sendContentUpdates();
     }
 
     /** Which doll slot an item would go in, or -1. */
@@ -202,7 +522,8 @@ public final class Kit {
     /** Send the player their own gear slots (Kata's ones; armour syncs itself). */
     public static void sync(ServerPlayerEntity p) {
         if (ServerPlayNetworking.canSend(p, KataNet.GearOf.ID))
-            ServerPlayNetworking.send(p, new KataNet.GearOf(new ArrayList<>(gear(p)), new ArrayList<>(pack(p)), packSize(p)));
+            ServerPlayNetworking.send(p, new KataNet.GearOf(new ArrayList<>(gear(p)), new ArrayList<>(pack(p)), packSize(p),
+                new ArrayList<>(grid(p)), result(p), (crafting(p) ? 1 : 0) | (builder(p) ? 2 : 0)));
     }
 
     private static boolean storage(int slot) {
@@ -259,8 +580,88 @@ public final class Kit {
     }
 
     static void handle(ServerPlayerEntity p, int a, int slot) {
-        if (!kata(p)) return;
         int op = a & 0xFF, arg = a >> 8;
+        if (op == PREF) {
+            // Creative: the kit (default) or Minecraft's own controls to build with.
+            if (p.isCreative() && (arg & 1) != 0) BUILDERS.add(p.getUuid());
+            else BUILDERS.remove(p.getUuid());
+            if (!kata(p)) stow(p);
+            sync(p);
+            return;
+        }
+        if (!kata(p)) return;
+        switch (op) {
+            case MOVE -> {
+                move(p, slot, a >>> 16, (a >> 8) & 0xFF);
+                after(p);
+                return;
+            }
+            case QUICK_MOVE -> {
+                quickMove(p, slot);
+                after(p);
+                return;
+            }
+            case CRAFT -> {
+                int to = a >>> 16;
+                if ((arg & 0xFF) == 2) for (int i = 0; i < 64 && craftOnce(p, -1); i++) { }
+                else craftOnce(p, to == 0xFFFF ? -1 : to);
+                after(p);
+                return;
+            }
+            case CRAFT_CLEAR -> {
+                for (int i = 0; i < 9; i++) {
+                    ItemStack g = grid(p).get(i);
+                    if (g.isEmpty()) continue;
+                    setGrid(p, i, ItemStack.EMPTY);
+                    store(p, g.copy());
+                }
+                after(p);
+                return;
+            }
+            case TAKE_ALL -> {
+                List<net.minecraft.screen.slot.Slot> bx = box(p);
+                for (int i = 0; i < bx.size(); i++) {
+                    int ad = BOX_BASE + i;
+                    if (!takeable(p, ad) || at(p, ad).isEmpty()) continue;
+                    put(p, ad, insert(p, at(p, ad), storageSlots(p)));
+                }
+                after(p);
+                return;
+            }
+            case STORE_ALL -> {
+                List<net.minecraft.screen.slot.Slot> bx = box(p);
+                List<Integer> into = new ArrayList<>();
+                for (int i = 0; i < bx.size(); i++) into.add(BOX_BASE + i);
+                // (arg 1: only what the container already has some of)
+                for (int ad : storageSlots(p)) {
+                    ItemStack s = at(p, ad);
+                    if (s.isEmpty()) continue;
+                    if ((arg & 1) != 0) {
+                        boolean has = false;
+                        for (int b : into) if (ItemStack.areItemsAndComponentsEqual(at(p, b), s)) has = true;
+                        if (!has) continue;
+                    }
+                    put(p, ad, insert(p, s, into));
+                }
+                after(p);
+                return;
+            }
+            case SORT -> {
+                if ((arg & 1) != 0) {
+                    List<Integer> bs = new ArrayList<>();
+                    for (int i = 0; i < box(p).size(); i++) bs.add(BOX_BASE + i);
+                    sortInto(p, bs);
+                } else sortInto(p, storageSlots(p));
+                after(p);
+                return;
+            }
+            case TRASH -> {
+                if (p.isCreative() && exists(p, slot) && slot != RESULT) put(p, slot, ItemStack.EMPTY);
+                after(p);
+                return;
+            }
+            default -> { }
+        }
         PlayerInventory inv = p.getInventory();
         boolean okSlot = valid(p, slot);
         switch (op) {
@@ -312,11 +713,13 @@ public final class Kit {
                 store(p, was.copy());
             }
             case DROP -> {
-                if (!okSlot) return;
-                ItemStack s = get(p, slot);
+                if (!exists(p, slot) || !takeable(p, slot) || slot == RESULT) return;
+                ItemStack s = at(p, slot).copy();
                 if (s.isEmpty()) return;
-                set(p, slot, ItemStack.EMPTY);
-                p.dropItem(s, true, true);
+                int n = arg <= 0 ? s.getCount() : Math.min(arg, s.getCount());
+                put(p, slot, s.getCount() > n ? s.copyWithCount(s.getCount() - n) : ItemStack.EMPTY);
+                p.dropItem(s.copyWithCount(n), true, true);
+                after(p);
             }
             case DRAW -> {
                 if (!inv.getStack(HAND).isEmpty()) {
@@ -386,6 +789,11 @@ public final class Kit {
                 continue;
             }
             if (!h.isEmpty()) {
+                // Creative: a block picked (middle click) is in the hands ready to place, as if readied.
+                if (p.isCreative() && h.getItem() instanceof net.minecraft.item.BlockItem) {
+                    PLACING.put(p.getUuid(), h.getCount());
+                    continue;
+                }
                 p.getInventory().setStack(HAND, ItemStack.EMPTY);
                 store(p, h);
             }

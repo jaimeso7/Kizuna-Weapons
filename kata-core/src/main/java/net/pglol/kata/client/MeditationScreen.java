@@ -33,7 +33,7 @@ import java.util.Map;
  * all back out. Over the world, top left: the fighter's sheet (state, style, health, protection, weight,
  * mobility). Moving, jumping or a click out on the world ends it.
  */
-public class MeditationScreen extends Screen {
+public class MeditationScreen extends Screen implements Stash.Host {
     public static final int EQUIPMENT = 0, INVENTORY = 1, DECK = 2, ARTS = 3, SYSTEM = 4;
 
     private static final int VERMILION = 0xFFD9472B, GOLD = 0xFFE0A64A, PAPER = 0xFFF0E9DC, SOFT = 0xFFA79F8E, FAINT = 0xFF5F5A52;
@@ -104,6 +104,8 @@ public class MeditationScreen extends Screen {
     @Override
     public void removed() {
         lastTab = tab;
+        Stash.reset();
+        Stash.searching = false;
         if (keep) {
             keep = false;
             return;
@@ -167,8 +169,34 @@ public class MeditationScreen extends Screen {
         return mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + h && closingAt == 0;
     }
 
+    // ---- drag and drop (see Stash) ----
+
+    @Override
+    public boolean inside(double x, double y) {
+        return x >= panelX();
+    }
+
+    @Override
+    public void select(int address) {
+        if (address >= Kit.DOLL_BASE && address < Kit.DOLL_BASE + Kit.DOLL) selDoll = address - Kit.DOLL_BASE;
+        else if (tab == EQUIPMENT && address >= 0 && address < Kit.DOLL_BASE) KitClient.send(Kit.EQUIP, 0, address); // from storage: put it on
+        else selSlot = address;
+    }
+
+    private boolean stashTab() {
+        return tab == INVENTORY || tab == EQUIPMENT;
+    }
+
+    @Override
+    public boolean charTyped(char ch, int mods) {
+        if (tab == INVENTORY && Stash.searchChar(ch)) return true;
+        return super.charTyped(ch, mods);
+    }
+
     private void tabTo(int t) {
         if (t == tab) return;
+        Stash.reset();
+        Stash.searching = false;
         prevTab = tab;
         tab = t;
         tabAt = System.nanoTime();
@@ -179,6 +207,8 @@ public class MeditationScreen extends Screen {
 
     @Override
     public boolean keyPressed(int key, int scan, int mods) {
+        if (tab == INVENTORY && Stash.searchKey(key)) return true; // typing a search: every key is the search's
+        if (stashTab() && Stash.key(key)) return true;
         var o = MinecraftClient.getInstance().options;
         if (o.forwardKey.matchesKey(key, scan) || o.backKey.matchesKey(key, scan) || o.leftKey.matchesKey(key, scan) || o.rightKey.matchesKey(key, scan)
             || o.jumpKey.matchesKey(key, scan) || o.inventoryKey.matchesKey(key, scan)) {
@@ -196,6 +226,8 @@ public class MeditationScreen extends Screen {
     @Override
     public boolean mouseClicked(double mx, double my, int button) {
         if (closingAt != 0) return true;
+        if (tab == INVENTORY && pane == PANE_CREATIVE && !Stash.carrying() && Stash.creativePress(mx, my, button)) return true;
+        if (stashTab() && Stash.press(mx, my, button)) return true;
         if (tab == INVENTORY && barArea != null && button == 0 && mx >= barArea[0] - 2 && mx < barArea[0] + barArea[2] + 2 && my >= barArea[1] && my < barArea[1] + barArea[3]) {
             barDrag = true;
             dragBar(my);
@@ -257,6 +289,8 @@ public class MeditationScreen extends Screen {
         }
         super.render(c, mx, my, delta);
         hots.clear();
+        Stash.frame(this, mx, my);
+        Stash.creativeFrame();
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc.player == null) return;
         float o = open();
@@ -293,6 +327,10 @@ public class MeditationScreen extends Screen {
         }
         c.getMatrices().pop();
         c.disableScissor();
+        if (stashTab()) {
+            Stash.overlay(c);
+            Stash.creativeTip(c);
+        }
     }
 
     // ---- the sheet, top left over the world ----
@@ -424,8 +462,7 @@ public class MeditationScreen extends Screen {
             int shift = (int) (3 * hv + 10 * (1 - in));
             if (hv > 0.01f) c.fill(x, ry, x + (int) (listW * hv), ry + rowH - 2, Ui.alpha(sel ? 0xD9472B : 0xF0E9DC, (sel ? 0.22f : 0.06f) * in));
             if (sel) c.fill(x, ry, x + 2, ry + rowH - 2, Ui.alpha(VERMILION, in));
-            c.fill(x + 6 + shift, ry + 1, x + 23 + shift, ry + 18, Ui.alpha(0x000000, 0.35f * in));
-            if (!s.isEmpty() && in > 0.5f) c.drawItem(s, x + 7 + shift, ry + 2);
+            Stash.cell(c, Kit.DOLL_BASE + d, x + 5 + shift, ry, in, false, null);
             Ui.text(c, textRenderer, Kit.DOLL_NAMES[d].toUpperCase(), x + 29 + shift, ry + 3, 0.5f, Ui.alpha(SOFT, in));
             Ui.text(c, textRenderer, s.isEmpty() ? "—" : s.getName().getString(), x + 29 + shift, ry + 10, 0.75f, Ui.alpha(s.isEmpty() ? FAINT : PAPER, in));
             final int dd = d;
@@ -454,8 +491,7 @@ public class MeditationScreen extends Screen {
             int cols = Math.max(1, dw / 21);
             int cx = dx + (n % cols) * 21, cy = by + 14 + (n / cols) * 21;
             if (cy + 20 > y + h) break;
-            final int slot = i;
-            cell(c, "eq" + i, cx, cy, s, false, a, dt, () -> KitClient.send(Kit.EQUIP, 0, slot));
+            Stash.cell(c, i, cx, cy, a, false, null); // click to put it on, or drag it onto the body
             n++;
         }
     }
@@ -476,6 +512,7 @@ public class MeditationScreen extends Screen {
 
     @Override
     public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
+        if (stashTab() && (Stash.creativeDrag(mx) || Stash.drag(mx, my))) return true;
         if (barDrag) {
             dragBar(my);
             return true;
@@ -486,12 +523,15 @@ public class MeditationScreen extends Screen {
     @Override
     public boolean mouseReleased(double mx, double my, int button) {
         barDrag = false;
+        Stash.creativeRelease();
+        if (stashTab() && Stash.release(mx, my, button)) return true;
         return super.mouseReleased(mx, my, button);
     }
 
     @Override
     public boolean mouseScrolled(double mx, double my, double h, double v) {
         if (tab == INVENTORY) {
+            if (pane == PANE_CREATIVE && Stash.creativeScroll(mx, my, v)) return true;
             scrollWant = Math.max(0, scrollWant - (float) v * 21);
             return true;
         }
@@ -502,22 +542,31 @@ public class MeditationScreen extends Screen {
         return super.mouseScrolled(mx, my, h, v);
     }
 
+    /** The storage tab's right side: the picked item, the crafting grid, or (in creative) Creative+. */
+    private static final int PANE_ITEM = 0, PANE_CRAFT = 1, PANE_CREATIVE = 2;
+    private int pane = -1;
+
     private void inventory(DrawContext c, MinecraftClient mc, int x, int y, int w, int h, float a, float dt) {
-        var inv = mc.player.getInventory();
-        int gridW = Math.min(8 * 21, (int) (w * 0.56f));
+        var p = mc.player;
+        int cols = 8, gridW = cols * 21;
+        // The quick slots (keys 1, 2, 3), and sorting storage.
         title(c, x, y, "QUICK USE", "", a);
         for (int q = 0; q < 3; q++) {
-            int cx = x + q * 24, cy = y + 14;
-            final int s = q;
-            cell(c, "q" + q, cx, cy, inv.getStack(q), selSlot == q, a * stagger(0.3f, q, 0.04f), dt, () -> selSlot = s);
+            int cx = x + q * 23, cy = y + 13;
+            Stash.cell(c, q, cx, cy, a * stagger(0.3f, q, 0.04f), selSlot == q, null);
             Ui.text(c, textRenderer, String.valueOf(q + 1), cx + 2, cy + 2, 0.5f, Ui.alpha(GOLD, a));
         }
-        title(c, x, y + 40, "STORAGE", "", a);
-        // Every storage slot: the inventory's, then the pack's, then the next row still locked.
+        int sortX = x + gridW - 44;
+        button(c, sortX, y + 13, 44, "Sort", () -> KitClient.send(Kit.SORT, 0, 0), a, dt);
+        // Storage: the inventory's slots, then the pack's, then the next row still locked.
         List<Integer> slots = new ArrayList<>();
         for (int i = 3; i < 36; i++) if (i != Kit.HAND) slots.add(i);
         for (int i = 0; i < KitClient.packSize; i++) slots.add(Kit.PACK_BASE + i);
-        int cols = Math.max(4, gridW / 21);
+        int used = 0;
+        for (int sl : slots) if (!KitClient.get(p, sl).isEmpty()) used++;
+        title(c, x, y + 40, "STORAGE", "", a);
+        String count = used + " / " + slots.size();
+        Ui.text(c, textRenderer, count, x + gridW - Ui.width(textRenderer, count, 0.55f), y + 42, 0.55f, Ui.alpha(SOFT, a));
         int locked = KitClient.packSize < Kit.PACK_MAX ? cols : 0;
         int total = slots.size() + locked, rows = (total + cols - 1) / cols;
         int gy = y + 54, viewH = y + h - 6 - gy, contentH = rows * 21;
@@ -525,12 +574,13 @@ public class MeditationScreen extends Screen {
         scrollWant = Math.min(scrollWant, maxScroll);
         scroll += (scrollWant - scroll) * Math.min(1, dt * 14);
         c.enableScissor(x - 2, gy - 1, x + cols * 21 + 2, gy + viewH);
+        int mark = Stash.mark();
         for (int n = 0; n < total; n++) {
             int cx = x + (n % cols) * 21, cy = (int) (gy + (n / cols) * 21 - scroll);
             if (cy + 21 < gy || cy > gy + viewH) continue;
             if (n < slots.size()) {
-                final int s = slots.get(n);
-                cell(c, "s" + s, cx, cy, KitClient.get(mc.player, s), selSlot == s, a * stagger(0.35f, Math.min(n, 40), 0.012f), dt, () -> selSlot = s);
+                int sl = slots.get(n);
+                Stash.cell(c, sl, cx, cy, a * stagger(0.35f, Math.min(n, 40), 0.012f), selSlot == sl, null);
             } else {
                 // Locked: more room is bought in the game's shop (when there is one).
                 boolean on = over(cx, cy, 19, 19);
@@ -541,8 +591,8 @@ public class MeditationScreen extends Screen {
                 if (hasTab("SHOP")) hots.add(new Hot(cx, cy, 19, 19, () -> openTab("SHOP")));
             }
         }
+        Stash.clip(mark, gy, gy + viewH);
         c.disableScissor();
-        // The scroll bar, when it runs past.
         barArea = maxScroll > 0 ? new int[] {x + cols * 21, gy, 6, viewH} : null;
         barMax = maxScroll;
         if (maxScroll > 0) {
@@ -551,11 +601,49 @@ public class MeditationScreen extends Screen {
             c.fill(bx, gy, bx + 1, gy + viewH, Ui.alpha(0xF0E9DC, 0.08f * a));
             c.fill(bx - 1, by, bx + 2, by + bh, Ui.alpha(VERMILION, 0.8f * a));
         }
+        // The right side, under its own small tabs.
         int dx = x + gridW + 18, dw = w - gridW - 18;
         c.fill(dx - 7, y, dx - 6, y + h - 10, Ui.alpha(0xF0E9DC, 0.1f * a));
-        ItemStack s = selSlot >= 0 ? KitClient.get(mc.player, selSlot) : ItemStack.EMPTY;
+        if (dw < 60) return;
+        List<Integer> panes = new ArrayList<>();
+        panes.add(PANE_ITEM);
+        if (KitClient.craftingOn) panes.add(PANE_CRAFT);
+        if (p.isCreative()) panes.add(PANE_CREATIVE);
+        if (pane < 0 || !panes.contains(pane)) pane = p.isCreative() ? PANE_CREATIVE : PANE_ITEM;
+        int tx = dx;
+        for (int pn : panes) {
+            String nm = pn == PANE_ITEM ? "ITEM" : pn == PANE_CRAFT ? "CRAFT" : "CREATIVE+";
+            int tw = Ui.width(textRenderer, nm, 0.6f) + 12;
+            boolean sel = pane == pn, on = over(tx, y, tw, 13);
+            float hv = hover("pane" + pn, on, dt);
+            c.fill(tx, y, tx + tw, y + 13, Ui.alpha(sel ? 0xD9472B : 0xF0E9DC, (sel ? 0.45f : 0.05f + 0.07f * hv) * a));
+            c.fill(tx, y + 12, tx + tw, y + 13, Ui.alpha(sel ? VERMILION : 0xF0E9DC, (sel ? 1 : 0.2f) * a));
+            Ui.text(c, textRenderer, nm, tx + 6, y + 3, 0.6f, Ui.alpha(sel ? PAPER : SOFT, a));
+            final int pp = pn;
+            hots.add(new Hot(tx, y, tw, 13, () -> {
+                pane = pp;
+                Stash.searching = false;
+            }));
+            tx += tw + 4;
+        }
+        int py = y + 20, ph = h - 26;
+        switch (pane) {
+            case PANE_CRAFT -> craftPane(c, mc, dx, py, dw, ph, a, dt);
+            case PANE_CREATIVE -> Stash.creative(c, dx, py, dw, ph, a, () -> { });
+            default -> itemPane(c, mc, dx, py, dw, ph, a, dt);
+        }
+    }
+
+    /** The picked item: what it is, and what can be done with it. */
+    private void itemPane(DrawContext c, MinecraftClient mc, int dx, int y, int dw, int h, float a, float dt) {
+        ItemStack s = selSlot >= 0 ? Stash.shown(selSlot) : ItemStack.EMPTY;
+        if (s.isEmpty()) {
+            Ui.text(c, textRenderer, "Click something to see it.", dx, y + 2, 0.6f, Ui.alpha(FAINT, a));
+            Ui.text(c, textRenderer, "Drag to move  ·  right click: half", dx, y + 14, 0.5f, Ui.alpha(FAINT, a));
+            Ui.text(c, textRenderer, "Shift click: send it over  ·  Q: drop", dx, y + 23, 0.5f, Ui.alpha(FAINT, a));
+            return;
+        }
         int by = details(c, mc, s, dx, y, dw, a, "");
-        if (s.isEmpty() || dw < 70) return;
         final int slot = selSlot;
         var food = s.get(DataComponentTypes.FOOD);
         int bw = Math.min(dw, 130);
@@ -566,7 +654,7 @@ public class MeditationScreen extends Screen {
             close();
         }, a, dt);
         if (Kit.fits(mc.player, s) >= 0) by = button(c, dx, by, bw, "Equip", () -> KitClient.send(Kit.EQUIP, 0, slot), a, dt);
-        if (slot > 2) {
+        if (slot > 2 && slot < Kit.DOLL_BASE) {
             int qw = (bw - 8) / 3;
             for (int q = 0; q < 3; q++) {
                 final int qq = q;
@@ -575,6 +663,31 @@ public class MeditationScreen extends Screen {
             by += 22;
         }
         button(c, dx, by, bw, "Drop", () -> KitClient.send(Kit.DROP, 0, slot), a, dt);
+    }
+
+    /** The crafting grid: drag things in, take what it makes (drag it where you want it, or shift click for as many as it makes). */
+    private void craftPane(DrawContext c, MinecraftClient mc, int dx, int y, int dw, int h, float a, float dt) {
+        for (int i = 0; i < 9; i++) Stash.cell(c, Kit.CRAFT_BASE + i, dx + (i % 3) * 21, y + (i / 3) * 21, a, false, null);
+        int ax = dx + 3 * 21 + 8, ay = y + 21;
+        ItemStack r = KitClient.result;
+        float on = r.isEmpty() ? 0.25f : 1;
+        // The arrow to what it makes.
+        c.fill(ax, ay + 9, ax + 14, ay + 10, Ui.alpha(VERMILION, on * a));
+        Ui.tri(c, ax + 14, ay + 6, ax + 14, ay + 13, ax + 19, ay + 9.5f, Ui.alpha(VERMILION, on * a));
+        Stash.cell(c, Kit.RESULT, ax + 26, ay, a, false, null);
+        int by = y + 3 * 21 + 8, bw = Math.min(dw, 120);
+        if (!r.isEmpty()) {
+            Ui.text(c, textRenderer, r.getName().getString() + (r.getCount() > 1 ? "  x" + r.getCount() : ""), dx, by, 0.65f, Ui.alpha(PAPER, a));
+            by += 12;
+            by = button(c, dx, by, bw, "Make one", () -> KitClient.send(Kit.CRAFT, 1 | 0xFFFF << 8, 0), a, dt);
+            by = button(c, dx, by, bw, "Make all", () -> KitClient.send(Kit.CRAFT, 2 | 0xFFFF << 8, 0), a, dt);
+        } else {
+            Ui.text(c, textRenderer, "Drag ingredients into the grid.", dx, by, 0.55f, Ui.alpha(FAINT, a));
+            by += 12;
+        }
+        boolean any = false;
+        for (ItemStack g : KitClient.grid) any |= !g.isEmpty();
+        if (any) button(c, dx, by, bw, "Clear the grid", () -> KitClient.send(Kit.CRAFT_CLEAR, 0, 0), a, dt);
     }
 
     private void cell(DrawContext c, String key, int x, int y, ItemStack s, boolean sel, float a, float dt, Runnable run) {
@@ -875,6 +988,12 @@ public class MeditationScreen extends Screen {
         yy = sysButton(c, x, yy, bw, "Options", "", () -> child(new net.minecraft.client.gui.screen.option.OptionsScreen(this, mc.options)), a, dt, i++);
         yy = sysButton(c, x, yy, bw, "Controls", "", () -> child(new net.minecraft.client.gui.screen.option.KeybindsScreen(this, mc.options)), a, dt, i++);
         yy = sysButton(c, x, yy, bw, "Camera", "", () -> child(new KataCamScreen(this)), a, dt, i++);
+        if (mc.player.isCreative())
+            yy = sysButton(c, x, yy, bw, KitClient.builder ? "Creative: building" : "Creative: the kit",
+                KitClient.builder ? "Minecraft's hotbar and inventory" : "Kata's storage, Creative+ in it", () -> {
+                    KitClient.setBuilder(!KitClient.builder);
+                    if (KitClient.builder) close(); // (this menu is the kit's)
+                }, a, dt, i++);
         if (Replays.present()) yy = sysButton(c, x, yy, bw, "Recording", "", Replays::recordingMenu, a, dt, i++);
         if (mc.getNetworkHandler() != null)
             yy = sysButton(c, x, yy, bw, "Advancements", "", () -> child(new net.minecraft.client.gui.screen.advancement.AdvancementsScreen(mc.getNetworkHandler().getAdvancementHandler(), this)), a, dt, i++);

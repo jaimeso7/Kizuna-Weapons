@@ -11,7 +11,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class HudMixin {
     @Inject(method = "renderHotbar", at = @At("HEAD"), cancellable = true)
     private void kata$hotbar(CallbackInfo ci) {
-        ci.cancel();
+        // (Building in creative with Minecraft's controls: its hotbar is back.)
+        if (net.pglol.kata.client.KitClient.kata(net.minecraft.client.MinecraftClient.getInstance().player)) ci.cancel();
     }
 
     @Inject(method = "renderStatusBars", at = @At("HEAD"), cancellable = true)
