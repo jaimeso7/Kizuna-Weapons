@@ -2035,6 +2035,8 @@ public final class Fight {
         // An air string's tether (entity: the one held, a: the one holding them): everyone sees the link.
         if (kind == KataNet.TETHER) {
             TETHERS.put(entity, new long[] {a, clock() + Fighting.FLOAT_TICKS * 50_000_000L});
+            // Everyone sees the one taken up hang helpless (only them, not who's hitting them).
+            HANGS.put(entity, clock() + Fighting.FLOAT_TICKS * 50_000_000L);
             if (mc.player != null && a == mc.player.getId()) {
                 combo = clock() - comboAt < 1_200_000_000L ? combo + 1 : 1;
                 comboAt = clock();
@@ -2168,7 +2170,8 @@ public final class Fight {
                 case KataNet.AIR_HIT -> {
                     // An air hit, given or taken: hang there for the next.
                     long until = clock() + (a & 0xFFFF) * 50_000_000L;
-                    HANGS.put(entity, until);
+                    // (Only the one who took it hangs helpless; the striker just floats for the next one.)
+                    if ((a >> 16 & 1) != 0) HANGS.put(entity, until);
                     if ((a >> 16 & 1) != 0) {
                         // Taken: knocked up and held, helpless (limp in the air) until the string ends;
                         // whatever you were throwing is gone.
@@ -2245,7 +2248,9 @@ public final class Fight {
                 else CHARGES.remove(entity);
                 STANCE_AT.put(entity, clock());
             }
-            case KataNet.AIR_HIT -> HANGS.put(entity, clock() + (a & 0xFFFF) * 50_000_000L);
+            case KataNet.AIR_HIT -> {
+                if ((a >> 16 & 1) != 0) HANGS.put(entity, clock() + (a & 0xFFFF) * 50_000_000L);
+            }
             case KataNet.CONCUSS -> CONCUSSED.put(entity, clock() + a * 50_000_000L);
             case KataNet.STANCE -> {
                 STANCES.put(entity, MathHelper.clamp(a, 0, 3));
