@@ -245,6 +245,8 @@ public final class Fight {
         // Reeling from a hit, a dodge still gets you out (breaking out of their string costs a little
         // more breath); a strike being thrown is given up for it (its startup cancelled), not waited on.
         boolean breakOut = flinching();
+        // In the air, a strike once thrown is thrown: no flipping out of it, nor straight after it.
+        if (!p.isOnGround() && (cur != null || secs(lastBegin) < 0.45f)) return;
         if (cur != null && secs(curStart) < cur.contactOf(0)) {
             cur = null; // still winding up: the dodge wins
             lungeTicks = 0;
@@ -686,7 +688,8 @@ public final class Fight {
         // Down (not in water): space gets you up straight away, if you've the breath for it.
         if (jumpNow && !jumpWas && limp(p) && net.pglol.kata.client.Move.stamina >= 0.2f) {
             Ragdoll rd = Ragdoll.of(p);
-            if (rd != null && !rd.inWater() && (p.isOnGround() || rd.resting())) {
+            // (Once it's going, more presses are ignored: no cancelling it, no paying for it twice.)
+            if (rd != null && !rd.comeRound && !rd.inWater() && (p.isOnGround() || rd.resting())) {
                 rd.comeRound = true;
                 rd.quickUp = true;
                 net.pglol.kata.client.Move.stamina -= 0.2f; net.pglol.kata.client.Move.exert();
@@ -915,6 +918,12 @@ public final class Fight {
                     // Nothing touched by the drawn limb (a bent one, a hook or a knee, doesn't reach its full line): it
                     // still lands on whoever is right there along its line, in reach.
                     int hit = early >= 0 ? early : drawn ? lineStruck(mc, p) : struck(mc, p);
+                    // Slipping it in a dodge: the limb passes through nothing (no crack, no hold), as the
+                    // server will have it.
+                    if (hit >= 0) {
+                        React dg = DODGES.get(hit);
+                        if (dg != null && secs(dg.at()) < (net.pglol.kata.Fighting.DODGE_IFRAMES + 5) / 20f) hit = -1;
+                    }
                     boolean right = Fighting.rightLimb(cur, curStance, nextHit);
                     int packed = Fighting.id(cur) | (right ? 1 << 8 : 0) | (Math.round(curPower * 100) << 9) | (lastPart.ordinal() << 16);
                     // Which side of them the limb as drawn actually came in on (the server blocks by that).
@@ -1115,7 +1124,10 @@ public final class Fight {
     private static long thrustReadyAt;
     private static double runThrustSpeed;
 
+    private static long lastBegin;
+
     private static void begin(ClientPlayerEntity p, Move m, float power) {
+        lastBegin = clock();
         // Holding on to something: the strike that fits it (a swing kick hanging, nothing that leaves a rope).
         if (Rigging.active()) {
             m = Rigging.adapt(m);
@@ -2480,6 +2492,41 @@ public final class Fight {
      * chest turning through, weight shifting, leaning in or back), then the striking limb is solved so
      * the fist or foot travels its path from where it is to where it lands.
      */
+    /**
+     * The running thrust's legs, drawn over the run: the last strides carry on into it (the stride keeps
+     * its beat), the lead foot reaches out and plants as the fist goes out with the back leg driving long
+     * behind it, then the body comes up out of it into a stride again.
+     */
+    static void runLegs(PlayerEntity p, float td, Pose out) {
+        float s;
+        boolean right;
+        if (mine(p)) {
+            if (cur != Fighting.RUN_THRUST) return;
+            s = secs(curStart);
+            right = Fighting.rightLimb(cur, curStance, 0);
+        } else {
+            Act a = MOVES.get(p.getId());
+            if (a == null || a.move() != Fighting.RUN_THRUST || secs(a.start()) >= a.move().length()) return;
+            s = secs(a.start());
+            right = Fighting.rightLimb(a.move(), a.stance(), 0);
+        }
+        Move m = Fighting.RUN_THRUST;
+        float c = m.contact(), len = m.length();
+        Bone lead = right ? Bone.LEFT_LEG : Bone.RIGHT_LEG, back = right ? Bone.RIGHT_LEG : Bone.LEFT_LEG;
+        Bone leadS = right ? Bone.LEFT_SHIN : Bone.RIGHT_SHIN, backS = right ? Bone.RIGHT_SHIN : Bone.LEFT_SHIN;
+        // Into it (a stride and the plant), held through the hit, then up out of it.
+        float in = ease(MathHelper.clamp(s / c, 0, 1));
+        float outK = ease(MathHelper.clamp((s - c - 0.08f) / Math.max(0.05f, len - c - 0.08f), 0, 1));
+        float w = in * (1 - outK);
+        out.set(lead, MathHelper.lerp(w, out.get(lead, Pose.PITCH), -46), out.get(lead, Pose.YAW), out.get(lead, Pose.ROLL));
+        out.set(leadS, Pose.PITCH, MathHelper.lerp(w, out.get(leadS, Pose.PITCH), 34));
+        out.set(back, MathHelper.lerp(w, out.get(back, Pose.PITCH), 34), out.get(back, Pose.YAW), out.get(back, Pose.ROLL));
+        out.set(backS, Pose.PITCH, MathHelper.lerp(w, out.get(backS, Pose.PITCH), 26));
+        out.set(Bone.ROOT, Pose.PITCH, out.get(Bone.ROOT, Pose.PITCH) + 12 * w); // leaning into it, the run's weight behind the fist
+        out.offset[1] -= 1.6f * w; // down into the lunge
+        out.gait = false;
+    }
+
     static void apply(PlayerEntity p, float td, Pose out) {
         StrikeGlow.clear(p.getId());
         Move m;
@@ -2565,6 +2612,18 @@ public final class Fight {
         }
         // How loaded it is (0..1): the wind-up of a heavy, or the first part of any strike.
         float tell = k < 0 ? -k / 0.4f : 0;
+        boolean onTheRun = p.isOnGround() && Math.hypot(p.getX() - p.prevX, p.getZ() - p.prevZ) > 0.17;
+        if (tell > 0 && onTheRun && !m.leg()) {
+            // Loading it on the run: the legs keep running (nothing drawn over them), the striking shoulder
+            // drawn back and the fist cocked by the ribs, the other arm still pumping; it builds as it charges.
+            Bone arm = right ? Bone.RIGHT_ARM : Bone.LEFT_ARM, fore = right ? Bone.RIGHT_FOREARM : Bone.LEFT_FOREARM;
+            float g = ease(Math.min(1, tell));
+            out.set(arm, MathHelper.lerp(g, out.get(arm, Pose.PITCH), 38), MathHelper.lerp(g, out.get(arm, Pose.YAW), out_ * 10), MathHelper.lerp(g, out.get(arm, Pose.ROLL), -out_ * 6));
+            out.set(fore, Pose.PITCH, MathHelper.lerp(g, out.get(fore, Pose.PITCH), 110));
+            out.set(Bone.CHEST, Pose.YAW, out.get(Bone.CHEST, Pose.YAW) - sign * 16 * g);
+            out.set(Bone.CHEST, Pose.PITCH, out.get(Bone.CHEST, Pose.PITCH) + 6 * g);
+            tell = 0;
+        }
         if (tell > 0) {
             // The whole body says which side: weight onto the back foot of that side, the shoulder on the
             // striking side drawn back and dropped, the head tucked; a swinging strike's arm cocked out wide.

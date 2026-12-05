@@ -81,7 +81,7 @@ public final class Fighting {
      * flurry). Not in any deck: a left click while sprinting on the ground is always this.
      */
     public static final Move RUN_THRUST = new Move("core:run_thrust", "Running thrust", Path.STRAIGHT, false, false, From.FRONT, false,
-        0.2f, 0.62f, 4, 0.55f, 0.05f, 1, 0, false, false, Role.OPENER);
+        0.26f, 0.66f, 4, 0.55f, 0.05f, 1, 0, false, false, Role.OPENER);
 
     public record Move(String id, String name, Path path, boolean lead, boolean heavy, From from, boolean spin,
                        float contact, float length, float damage, float push, float lift,

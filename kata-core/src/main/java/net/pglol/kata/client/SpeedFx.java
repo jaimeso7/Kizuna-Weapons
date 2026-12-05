@@ -57,9 +57,9 @@ public final class SpeedFx {
 
     /** The air buffeting the camera at speed (yaw, pitch degrees), or null. */
     public static float[] buffet() {
-        if (rush < 0.15f) return null;
+        if (rush < 0.3f) return null;
         double t = Util.getMeasuringTimeMs() * 0.001;
-        float a = (rush - 0.15f) * 0.45f;
+        float a = (rush - 0.3f) * 0.07f; // the faintest tremor, never a shake
         return new float[] {
             (float) (Math.sin(t * 23.1) * 0.6 + Math.sin(t * 37.7) * 0.4) * a,
             (float) (Math.sin(t * 29.3) * 0.6 + Math.cos(t * 43.9) * 0.4) * a
@@ -126,7 +126,7 @@ public final class SpeedFx {
             this.x = 0;
             this.y = 0;
             this.z = 0;
-            this.volume = Math.max(0.0f, (rush - 0.12f) * (rush - 0.12f) * 0.45f); // a soft rise, quiet until really moving
+            this.volume = Math.max(0.0f, (rush - 0.2f) * (rush - 0.2f) * 0.09f); // barely there: a breath of air past the ears at a flat-out run
             this.pitch = 0.7f + rush * 0.35f;
             if (rush < 0.08f) setDone();
         }

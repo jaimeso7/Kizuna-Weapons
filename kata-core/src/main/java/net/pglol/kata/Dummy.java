@@ -731,7 +731,8 @@ public class Dummy extends PathAwareEntity {
         setVelocity(push.x, 0.02, push.z); // a step, on its feet (not a hop)
         velocityModified = true;
         Fighting.dodgeOf(this, dodgeDir);
-        cooldown = Math.max(cooldown, 4); // a counter right after
+        // A counter after it, but one you can see coming and get out of (sooner the better it is).
+        cooldown = Math.max(cooldown, 14 - 2 * skill);
     }
 
     private void hit(LivingEntity foe, Fighting.Move m) {
