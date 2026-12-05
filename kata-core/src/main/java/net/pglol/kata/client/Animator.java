@@ -1839,12 +1839,16 @@ public final class Animator {
         if (GROUND.size() > 256) GROUND.clear();
         boolean on = free && e.isOnGround() && !e.isClimbing() && !e.isSwimming() && !e.hasVehicle() && !e.isSleeping()
             && Ragdoll.of(e) == null && !(e instanceof PlayerEntity pl && pl.getAbilities().flying);
+        // A step taken in one go (up or down stairs): the body shown easing over it, the feet planted on the
+        // steps meanwhile (the ground below is judged from where the body is shown).
+        float step = e instanceof PlayerEntity pe ? Steps.offset(pe, td) : 0;
+        if (Math.abs(step) > 1e-3) out.offset[1] += step * PX;
         g[3] += ((on ? 1 : 0) - g[3]) * Math.min(1, dt * (on ? 8 : 14));
         if (g[3] < 0.01f) {
             g[0] = g[1] = g[2] = 0;
             return;
         }
-        Vec3d pos = e.getLerpedPos(td);
+        Vec3d pos = e.getLerpedPos(td).add(0, -step, 0);
         float by = MathHelper.lerpAngleDegrees(td, e.prevBodyYaw, e.bodyYaw);
         Vector3f[] j = Ragdoll.joints(out);
         int[] feet = {Ragdoll.RF, Ragdoll.LF};

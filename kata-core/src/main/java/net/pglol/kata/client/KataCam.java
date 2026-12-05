@@ -146,7 +146,7 @@ public final class KataCam {
         float eyeWant = Parkour.view(p).mode() == Parkour.Mode.SLIDE ? 0.95f : Cover.low() ? 1.05f + 0.45f * Cover.rise() : p.getStandingEyeHeight();
         if (Float.isNaN(eyeNow)) eyeNow = eyeWant;
         eyeNow += (eyeWant - eyeNow) * (1 - (float) Math.exp(-dt * 7));
-        Vec3d eye = p.getLerpedPos(td).add(0, eyeNow, 0);
+        Vec3d eye = p.getLerpedPos(td).add(0, eyeNow - Steps.offset(p, td), 0); // (eased over each step, not popped up it)
         // Holding on (a chain, bars, a rope): the view rides a calm average of the body, not every sway of
         // it back and forth under the hands.
         boolean holding = Rigging.active();
