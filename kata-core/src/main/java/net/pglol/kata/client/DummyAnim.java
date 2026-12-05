@@ -246,7 +246,9 @@ public final class DummyAnim {
         }
         // Hands up whenever it's in a fight (anyone it's after, seen from any distance), or squaring up to
         // you close by; otherwise at ease.
-        boolean near = d.inFight() || mc.player != null && mc.player.squaredDistanceTo(d) < 6 * 6;
+        // (Only squaring up to someone close who's squared up themselves, locked on, guarding or swinging:
+        // walking past isn't a challenge.)
+        boolean near = d.inFight() || mc.player != null && mc.player.squaredDistanceTo(d) < 6 * 6 && (Fight.locked() || Fight.guard || Fight.striking());
         Pose o;
         if (d.guarding()) {
             o = Presets.GUARD.copy();
@@ -265,6 +267,7 @@ public final class DummyAnim {
         } else if (near || d.move() >= 0) {
             o = Pose.lerp(new Pose(), Presets.GUARD, 0.65f);
             o.set(Bone.RIGHT_FOREARM, Pose.PITCH, 75).set(Bone.LEFT_FOREARM, Pose.PITCH, 80);
+            Fight.styleStance("taijutsu", o); // a sparring partner squares up the way it fights
         } else {
             // At ease: weight on one leg, arms loose, a slow breath.
             float t = (d.age + td) / 20f;

@@ -62,7 +62,7 @@ public final class Awareness {
     }
 
     public static void register() {
-        watch((e, p) -> e instanceof Dummy);
+        // (Not training partners or bystanders: only those set to watch, hostile ones, a guard on duty.)
         watch((e, p) -> e.getCommandTags().contains(TAG));
         ServerTickEvents.END_SERVER_TICK.register(Awareness::tick);
         ServerPlayConnectionEvents.DISCONNECT.register((h, s) -> {

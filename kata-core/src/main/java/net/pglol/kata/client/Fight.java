@@ -155,6 +155,11 @@ public final class Fight {
         return guard || charging;
     }
 
+    /** Throwing a strike or winding one up. */
+    static boolean striking() {
+        return cur != null || charging;
+    }
+
     public static boolean locked() {
         return target >= 0;
     }
@@ -2419,6 +2424,37 @@ public final class Fight {
         return c;
     }
 
+    /**
+     * Each style squares up its own way. Taijutsu: side-on, the lead hand out in front and the rear fist
+     * chambered at the hip. Tenkyaku (the kicks): hands low and loose, upright, light on the feet.
+     * Senpu: open hands wide, palms out, arms rounded. (The base guard otherwise: hands at the chin.)
+     */
+    static void styleStance(String style, Pose g) {
+        if (style == null) return;
+        switch (style.substring(style.indexOf(':') + 1)) {
+            case "taijutsu" -> {
+                g.set(Bone.CHEST, g.get(Bone.CHEST, Pose.PITCH), 18, 0);
+                g.set(Bone.LEFT_ARM, -72, 8, -8).set(Bone.LEFT_FOREARM, 38, 0, 0);
+                g.set(Bone.RIGHT_ARM, 18, -6, 10).set(Bone.RIGHT_FOREARM, 100, 0, 0);
+                g.set(Bone.LEFT_LEG, -14, 0, -4).set(Bone.LEFT_SHIN, 12, 0, 0);
+                g.set(Bone.RIGHT_LEG, 12, 0, 6).set(Bone.RIGHT_SHIN, 18, 0, 0);
+            }
+            case "tenkyaku" -> {
+                g.set(Bone.CHEST, -2, 26, 0);
+                g.set(Bone.LEFT_ARM, -38, 6, -14).set(Bone.LEFT_FOREARM, 64, 0, 0);
+                g.set(Bone.RIGHT_ARM, -26, -6, 14).set(Bone.RIGHT_FOREARM, 74, 0, 0);
+                g.set(Bone.LEFT_LEG, -8, 0, -3).set(Bone.LEFT_SHIN, 16, 0, 0);
+                g.set(Bone.RIGHT_LEG, 14, 0, 5).set(Bone.RIGHT_SHIN, 22, 0, 0);
+            }
+            case "senpu" -> {
+                g.set(Bone.CHEST, 4, 8, 0);
+                g.set(Bone.LEFT_ARM, -58, 12, -28).set(Bone.LEFT_FOREARM, 46, 0, 0);
+                g.set(Bone.RIGHT_ARM, -50, -12, 28).set(Bone.RIGHT_FOREARM, 52, 0, 0);
+            }
+            default -> { }
+        }
+    }
+
     /** Hands loose and low-ish when squared up; a tight high guard when blocking. weight[0]: how much (0..1). */
     public static Pose pose(PlayerEntity p, float[] weight) {
         weight[0] = 0;
@@ -2442,6 +2478,7 @@ public final class Fight {
             g.set(Bone.LEFT_ARM, Pose.PITCH, g.get(Bone.LEFT_ARM, Pose.PITCH) - 6);
             g.set(Bone.RIGHT_FOREARM, Pose.PITCH, 108);
             g.set(Bone.LEFT_FOREARM, Pose.PITCH, 112);
+            if (mine(p)) styleStance(Deck.style().id(), g);
         }
         if (guardUp(p)) {
             // Turned to a side: the body and guard face that way, the arm on that side higher and out.
@@ -2753,6 +2790,10 @@ public final class Fight {
         Bone arm = right ? Bone.RIGHT_ARM : Bone.LEFT_ARM, fore = right ? Bone.RIGHT_FOREARM : Bone.LEFT_FOREARM;
         Vector3f shoulder = new Vector3f(right ? -5 : 5, 2, 0);
         Vector3f guardFist = Ragdoll.joints(out)[right ? Ragdoll.RH : Ragdoll.LH];
+        // A straight from wherever the hand was (swinging low on the run, hanging loose): it starts up at
+        // the cheek, never from under the waist, so it travels level out to them.
+        if ((m.path() == Path.STRAIGHT || m.path() == Path.PALM || m.path() == Path.HOOK || m.path() == Path.OVERHAND) && guardFist.y > 3.5f)
+            guardFist = new Vector3f(out_ * 4f, 0.5f, -2.5f);
         Vector3f fist;
         if (m.path() == Path.BACKFIST) {
             // The arm swings out wide to its side and the spin carries it round into them, back of the fist first.

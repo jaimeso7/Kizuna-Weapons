@@ -179,7 +179,23 @@ public final class Grip {
             if (e instanceof LivingEntity && e.isAlive() && !(e instanceof net.minecraft.entity.decoration.ArmorStandEntity)) near.add(e);
         Hitbox.Contact c = Hitbox.sweep(near, 1, Ragdoll.toWorld(j[Ragdoll.RS], pos, yaw), Ragdoll.toWorld(j[Ragdoll.RH], pos, yaw), 0.2);
         if (c == null) c = Hitbox.sweep(near, 1, Ragdoll.toWorld(j[Ragdoll.LS], pos, yaw), Ragdoll.toWorld(j[Ragdoll.LH], pos, yaw), 0.2);
-        if (c != null) Fight.send(KataNet.CLINCH, c.entity().getId(), 0);
+        if (c != null) {
+            Fight.send(KataNet.CLINCH, c.entity().getId(), 0);
+            return;
+        }
+        // The hands went out and someone's right there in front within arm's length: that's them.
+        Vec3d face = Vec3d.fromPolar(0, p.getYaw());
+        Entity best = null;
+        double bd = 1.9 * 1.9;
+        for (Entity e : near) {
+            Vec3d to = e.getPos().subtract(pos).multiply(1, 0, 1);
+            double d2 = to.lengthSquared();
+            if (d2 < bd && d2 > 1e-4 && to.normalize().dotProduct(face) > 0.6) {
+                bd = d2;
+                best = e;
+            }
+        }
+        if (best != null) Fight.send(KataNet.CLINCH, best.getId(), 0);
     }
 
     private static boolean useWas = true;
