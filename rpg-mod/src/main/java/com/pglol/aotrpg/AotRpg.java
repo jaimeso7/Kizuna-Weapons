@@ -136,6 +136,16 @@ public final class AotRpg implements ModInitializer {
     public void onInitialize() {
         // Players carried over to a new world (/carry): Kata Core has the same, with these paths, if it's here too.
         if (!net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("kata_core")) Carry.init();
+        // Vanilla monsters that turn up anyway are taken out just after (never mid-load).
+        java.util.List<net.minecraft.entity.Entity> unwanted = new java.util.ArrayList<>();
+        net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents.ENTITY_LOAD.register((e, w) -> {
+            if (CARE.unwanted(e) && unwanted.size() < 4096) unwanted.add(e);
+        });
+        net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents.END_SERVER_TICK.register(s -> {
+            if (unwanted.isEmpty()) return;
+            for (var e : unwanted) if (!e.isRemoved()) e.discard();
+            unwanted.clear();
+        });
         Refueler.register();
         GiantTrees.register();
         AotParticles.register();
@@ -671,6 +681,7 @@ public final class AotRpg implements ModInitializer {
             AotItems.scan(server);
             COSMETICS.open(server);
             CARE.open(server);
+            CARE.spawnRules(server);
             MARKET.open(server);
             EXCHANGE.open(server);
             FACTIONS.open(server);

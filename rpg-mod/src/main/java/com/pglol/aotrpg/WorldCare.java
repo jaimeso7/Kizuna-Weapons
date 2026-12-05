@@ -61,6 +61,9 @@ public final class WorldCare {
         public int blocksPerSecond = 80;
         /** Vanilla loot tables in chests and barrels (off: loot comes from quests, bosses and drops). */
         public boolean vanillaChestLoot = false;
+        /** Vanilla monsters, patrols and wandering traders in this world (off: titans are the only monsters,
+         *  whatever world this is: a new one gets the same, nothing to set up). */
+        public boolean vanillaMobs = false;
         public List<Zone> buildZones = new ArrayList<>();
     }
 
@@ -112,6 +115,28 @@ public final class WorldCare {
         } catch (Exception e) {
             AotRpg.LOG.error("Could not read regen.nbt", e);
         }
+    }
+
+    private static final java.util.Set<String> BANNED = java.util.Set.of(
+        "zombie", "husk", "drowned", "zombie_villager", "skeleton", "stray", "bogged", "creeper", "spider",
+        "cave_spider", "enderman", "witch", "slime", "phantom", "silverfish", "pillager", "vindicator", "evoker",
+        "ravager", "vex", "wandering_trader", "trader_llama", "illusioner", "breeze");
+
+    /** At start: no vanilla natural spawning (the titan pack spawns animals and titans itself). */
+    public void spawnRules(MinecraftServer s) {
+        if (config.vanillaMobs) return;
+        var g = s.getGameRules();
+        g.get(net.minecraft.world.GameRules.DO_MOB_SPAWNING).set(false, s);
+        g.get(net.minecraft.world.GameRules.DO_PATROL_SPAWNING).set(false, s);
+        g.get(net.minecraft.world.GameRules.DO_TRADER_SPAWNING).set(false, s);
+        g.get(net.minecraft.world.GameRules.DO_INSOMNIA).set(false, s);
+    }
+
+    /** A vanilla monster turning up in the overworld anyway (old chunks, spawners): gone. */
+    public boolean unwanted(net.minecraft.entity.Entity e) {
+        if (config.vanillaMobs || e.hasCustomName() || e.getWorld().getRegistryKey() != World.OVERWORLD) return false;
+        var id = net.minecraft.registry.Registries.ENTITY_TYPE.getId(e.getType());
+        return id.getNamespace().equals("minecraft") && BANNED.contains(id.getPath());
     }
 
     public void saveConfig() {
