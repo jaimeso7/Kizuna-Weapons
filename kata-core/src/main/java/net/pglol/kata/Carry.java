@@ -52,6 +52,9 @@ public final class Carry {
     private static final Map<String, Kind> PATHS = new LinkedHashMap<>();
     private static final DateTimeFormatter STAMP = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss");
     private static boolean started;
+    /** The game rules (no mob spawning and so on) travel too: a new world starts with the defaults otherwise. */
+    private static final String RULES = "carry_gamerules.txt";
+    private static boolean packsCame;
 
     /** Something to carry: a file or a folder, relative to the world folder. */
     public static void add(String path, Kind kind) {
@@ -65,6 +68,8 @@ public final class Carry {
         add("stats", Kind.PLAYER);
         add("advancements", Kind.PLAYER);
         add("data/scoreboard.dat", Kind.PLAYER);
+        // The world's own setup: its data packs (and its game rules, written beside them; see RULES).
+        add("datapacks", Kind.PLAYER);
         // Kata: the players' (characters, ranks and ratings, seasons, regiments, mail, homes...)
         add("kata/profiles.json", Kind.PLAYER);
         add("kata_skills", Kind.PLAYER);
@@ -113,6 +118,7 @@ public final class Carry {
         started = true;
         // (Before any mod reads its data: the world folder is there, nothing's been loaded from it yet.)
         ServerLifecycleEvents.SERVER_STARTING.register(Carry::arrive);
+        ServerLifecycleEvents.SERVER_STARTED.register(Carry::settle);
         ServerLifecycleEvents.SERVER_STOPPED.register(s -> {
             try {
                 Path z = export(s, false, "latest-" + safe(world(s).getFileName().toString()) + ".zip");
@@ -215,6 +221,18 @@ public final class Carry {
                     n++;
                 }
             }
+            // The game rules, as they are now.
+            StringBuilder r = new StringBuilder();
+            net.minecraft.world.GameRules rules = s.getGameRules();
+            rules.accept(new net.minecraft.world.GameRules.Visitor() {
+                @Override
+                public <T extends net.minecraft.world.GameRules.Rule<T>> void visit(net.minecraft.world.GameRules.Key<T> key, net.minecraft.world.GameRules.Type<T> type) {
+                    r.append(key.getName()).append(' ').append(rules.get(key).serialize()).append('\n');
+                }
+            });
+            z.putNextEntry(new ZipEntry(RULES));
+            z.write(r.toString().getBytes(StandardCharsets.UTF_8));
+            z.closeEntry();
             m.append("],\"files\":").append(n).append('}');
             z.putNextEntry(new ZipEntry("carry.json"));
             z.write(m.toString().getBytes(StandardCharsets.UTF_8));
@@ -284,6 +302,7 @@ public final class Carry {
                 for (ZipEntry e; (e = z.getNextEntry()) != null; ) {
                     Path t = target(w, e);
                     if (t == null) continue;
+                    if (e.getName().startsWith("datapacks/")) packsCame = true;
                     Files.createDirectories(t.getParent());
                     try (OutputStream o = Files.newOutputStream(t)) {
                         z.transferTo(o);
@@ -295,6 +314,30 @@ public final class Carry {
             log("brought in " + n + " files from carry_import.zip");
         } catch (Exception e) {
             log("couldn't bring in carry_import.zip (nothing was changed after the error): " + e);
+        }
+    }
+
+    /** Once up: brought-in data packs switched on (they're read before the start), then the game rules set. */
+    private static void settle(MinecraftServer s) {
+        Path f = world(s).resolve(RULES);
+        var src = s.getCommandSource().withSilent();
+        if (packsCame) {
+            packsCame = false;
+            s.getCommandManager().executeWithPrefix(src, "reload");
+        }
+        if (!Files.isRegularFile(f)) return;
+        int n = 0;
+        try {
+            for (String line : Files.readAllLines(f, StandardCharsets.UTF_8)) {
+                String[] kv = line.trim().split(" ");
+                if (kv.length != 2 || !kv[0].matches("[A-Za-z0-9_.:-]+") || !kv[1].matches("[A-Za-z0-9_.-]+")) continue;
+                s.getCommandManager().executeWithPrefix(src, "gamerule " + kv[0] + " " + kv[1]);
+                n++;
+            }
+            Files.move(f, world(s).resolve(RULES + ".done"), StandardCopyOption.REPLACE_EXISTING);
+            log("set " + n + " game rules carried from the old world");
+        } catch (Exception e) {
+            log("couldn't set the carried game rules: " + e);
         }
     }
 
