@@ -2866,6 +2866,7 @@ public final class Fight {
 
         if (m.leg()) {
             kick(p, out, m, k, right, out_, sign, mass, aim, pos, bodyYaw);
+            if (mine(p) && cur != null) limbTd = td;
             return;
         }
 
@@ -3166,7 +3167,6 @@ public final class Fight {
         }
         if (mine(p) && cur != null) {
             limbPrev = limbNow;
-            limbTd = td;
             Vector3f[] j = Ragdoll.joints(out);
             limbNow = Ragdoll.toWorld(m.path() == Path.KNEE ? j[right ? Ragdoll.RK : Ragdoll.LK] : j[right ? Ragdoll.RF : Ragdoll.LF], pos, bodyYaw);
             limbMidPrev = limbMid;
