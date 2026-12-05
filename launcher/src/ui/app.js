@@ -998,7 +998,7 @@
   function hostButton() {
     const on = Object.values(hostStates).some((s) => s && s !== 'stopped');
     $('host-btn').textContent = on ? 'Server running' : 'Host server';
-    $('host-btn').classList.toggle('live', on);
+    $('host-btn').classList.toggle('hosting', on);
   }
   // Lines go in once a frame, all together (never a layout per line).
   let logQueue = [], logScheduled = false;

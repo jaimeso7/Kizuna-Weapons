@@ -460,6 +460,28 @@ public final class Parkour {
         return null;
     }
 
+    /**
+     * Where the body hangs from a hold on the lip at l: right up against the face, or, if something sticks
+     * out of the wall under the edge (a sill, a shutter, trim, the wall below standing proud), as little
+     * further out as clears it (the arms reaching a little more). The flush spot if nothing clears.
+     */
+    private static Vec3d hangAt(ClientPlayerEntity p, Vec3d hold, double l) {
+        Vec3d away = new Vec3d(-dir.getOffsetX(), 0, -dir.getOffsetZ());
+        for (double off = 0; off <= 0.33; off += 0.08) {
+            Vec3d h = new Vec3d(hold.x, l - HANG_H, hold.z).add(away.multiply(off));
+            if (empty(p, column(h.x, h.y, h.z, 1.8))) return h;
+        }
+        return new Vec3d(hold.x, l - HANG_H, hold.z);
+    }
+
+    /** Still a lip at the hands from a hang at 'at' (wherever off the face the body hangs). */
+    private static boolean stillHeld(ClientPlayerEntity p, Vec3d at) {
+        Vec3d f = new Vec3d(dir.getOffsetX(), 0, dir.getOffsetZ());
+        for (double k = 0; k <= 0.41; k += 0.1)
+            if (lip(p, at.add(f.multiply(k)), at.y, HANG_H - 0.15, HANG_H + 0.15) != null) return true;
+        return false;
+    }
+
     /** Where to hold on: centred 0.31 from the face of the block in front at height y. */
     private static Vec3d snap(Vec3d at, double y) {
         Vec3d a = ahead(at, 0.6);
@@ -772,7 +794,7 @@ public final class Parkour {
                         if (up != null) hop(p, at, up);
                         else startPath(p, Mode.PULL, ledgeY);
                     }
-                } else if (lip(p, at, at.y, HANG_H - 0.15, HANG_H + 0.15) == null) {
+                } else if (!stillHeld(p, at)) {
                     if (Rigging.trace) p.sendMessage(net.minecraft.text.Text.literal(String.format(java.util.Locale.ROOT, "hang: no lip at the hands (feet %.2f, ledge %.2f)", at.y, ledgeY)), false);
                     drop(p, 0); // the lip went (broken, or slid off the end)
                 }
@@ -813,12 +835,12 @@ public final class Parkour {
                 slideAir = ground ? 0 : slideAir + 1;
                 if (ground) slideGroundY = p.getY();
                 // Slid off an edge: spun round and caught by the hands on the edge just left.
-                if (slideAir >= 2 && slideAir <= 4 && sneak) {
+                if (slideAir >= 1 && slideAir <= 6 && sneak) {
                     if (slideCatch(p)) break;
                     if (Rigging.trace) p.sendMessage(net.minecraft.text.Text.literal("slide catch: no edge found behind (air tick " + slideAir + ")"), false);
                 }
                 // Off an edge: falling on with the speed; let go of crouch, or slowed right down: up.
-                if (slideAir > 5 || slideSpeed < 0.1 || (!sneak && ticks > 5)) {
+                if (slideAir > 7 || slideSpeed < 0.1 || (!sneak && ticks > 5)) {
                     set(Mode.NONE);
                     if (!ground) p.setVelocity(slideDir.x * slideSpeed, p.getVelocity().y, slideDir.z * slideSpeed);
                     else if (fwd > 0.1 && slideSpeed > 0.15) p.setSprinting(true); // up and running
@@ -975,7 +997,7 @@ public final class Parkour {
         }
         double fallen = peakY - p.getY();
         double total = below < 0 ? fallen + 16 : fallen + below;
-        boolean huge = total >= FACEPLANT_ALWAYS, caught = sneakAge <= CATCH_WINDOW;
+        boolean huge = total >= FACEPLANT_ALWAYS, caught = sneakAge <= CATCH_WINDOW || Rigging.carrying();
         // A big drop: the body gives up early, a few blocks into the fall, and you ride it all the way
         // down. A medium one you didn't brace for: limp a block or so before the ground.
         if ((huge && fallen >= 3.5) || (!caught && below >= 0 && total >= FACEPLANT_UNCAUGHT && below <= 1.2)) {
@@ -1000,7 +1022,8 @@ public final class Parkour {
     }
 
     private static void land(ClientPlayerEntity p, double h) {
-        boolean caught = sneakAge <= CATCH_WINDOW;
+        // (Off a swing with its speed: meant, and landed into a roll, not dropped limp.)
+        boolean caught = sneakAge <= CATCH_WINDOW || Rigging.carrying();
         if (h >= FACEPLANT_ALWAYS || (!caught && h >= FACEPLANT_UNCAUGHT)) {
             // Too high: the body goes limp on impact and lands how it lands.
             landRough = 1;
@@ -1202,7 +1225,7 @@ public final class Parkour {
                     Double l = lip(p, c, c.y, HANG_H - 0.4, HANG_H + 1.5);
                     if (l == null) continue;
                     Vec3d hold = snap(c, l - 0.03);
-                    Vec3d hang = new Vec3d(hold.x, l - HANG_H, hold.z);
+                    Vec3d hang = hangAt(p, hold, l);
                     if (!empty(p, column(hang.x, hang.y, hang.z, 1.8))) continue;
                     // Nearer is better; the way you want to go (look or keys) better still; up better than across.
                     double cost = hang.distanceTo(from) - 0.6 * Math.max(0, want.dotProduct(hang.subtract(from).normalize())) - 0.3 * Math.max(0, hang.y - from.y);
@@ -1247,12 +1270,12 @@ public final class Parkour {
         Direction keep = dir;
         dir = back;
         Vec3d from = p.getPos();
-        for (double k = 0; k <= 2.2; k += 0.1) {
+        for (double k = 0; k <= 2.4; k += 0.05) {
             Vec3d c = from.subtract(slideDir.multiply(k));
             Double l = lip(p, new Vec3d(c.x, slideGroundY - HANG_H, c.z), slideGroundY - HANG_H, HANG_H - 0.35, HANG_H + 0.25);
             if (l == null) continue;
             Vec3d hold = snap(new Vec3d(c.x, l - HANG_H, c.z), l - 0.03);
-            Vec3d hang = new Vec3d(hold.x, l - HANG_H, hold.z);
+            Vec3d hang = hangAt(p, hold, l);
             if (!empty(p, column(hang.x, hang.y, hang.z, 1.8))) continue;
             Direction faced = Direction.getFacing(slideDir.x, 0, slideDir.z);
             hopHands = null;
@@ -1299,7 +1322,7 @@ public final class Parkour {
             Double l = lip(p, c, c.y, 0.9, maxUp);
             if (l == null || l > peakY + HANG_H + 1.2) return false;
             Vec3d hold = snap(c, l - 0.03);
-            Vec3d hang = new Vec3d(hold.x, l - HANG_H, hold.z);
+            Vec3d hang = hangAt(p, hold, l);
             if (!empty(p, column(hang.x, hang.y, hang.z, 1.8))) return false;
             Vec3d r = new Vec3d(-d.getOffsetZ(), 0, d.getOffsetX());
             double along = vel.dotProduct(r);
@@ -1349,7 +1372,7 @@ public final class Parkour {
     /** Catch the lip whose top is at l: hands on it, body hanging below. */
     private static boolean grab(ClientPlayerEntity p, Vec3d at, double l) {
         Vec3d hold = snap(at, l - 0.03);
-        Vec3d hang = new Vec3d(hold.x, l - HANG_H, hold.z);
+        Vec3d hang = hangAt(p, hold, l);
         if (!empty(p, column(hang.x, hang.y, hang.z, 1.8))) return false;
         ledgeY = l;
         p.setPosition(hang);
@@ -1363,14 +1386,24 @@ public final class Parkour {
     /** Spring up from a hang to the lip at l above. */
     private static void hop(ClientPlayerEntity p, Vec3d at, double l) {
         Vec3d hold = snap(at, l - 0.03);
-        Vec3d hang = new Vec3d(hold.x, l - HANG_H, hold.z);
-        if (!empty(p, column(at.x, at.y, at.z, hang.y + 1.8 - at.y)) || !empty(p, column(hang.x, hang.y, hang.z, 1.8))) return;
-        hopHands = handPoints(p.getWorld(), at, dir, ledgeY);
+        Vec3d hang = hangAt(p, hold, l);
+        if (!empty(p, column(hang.x, hang.y, hang.z, 1.8))) {
+            if (Rigging.trace) p.sendMessage(net.minecraft.text.Text.literal("leap up: no room to hang at the lip above"), false);
+            return;
+        }
+        Vec3d keepFrom = from, keepTo = to;
         from = at;
         to = hang;
+        // A clear way up to it (out round a sill on the way if need be), or no leap.
+        if (!planArc(p)) {
+            if (Rigging.trace) p.sendMessage(net.minecraft.text.Text.literal("leap up: no clear way to the lip above"), false);
+            from = keepFrom;
+            to = keepTo;
+            return;
+        }
+        hopHands = handPoints(p.getWorld(), at, dir, ledgeY);
         ledgeY = l;
         hopWind = 4;
-        planArc(p);
         set(Mode.HOP);
     }
 
@@ -1385,7 +1418,7 @@ public final class Parkour {
                 Double l = lip(p, c, c.y, HANG_H - 0.2, HANG_H + 0.2);
                 if (l == null) continue;
                 Vec3d hold = snap(c, l - 0.03);
-                Vec3d hang = new Vec3d(hold.x, l - HANG_H, hold.z);
+                Vec3d hang = hangAt(p, hold, l);
                 if (!empty(p, column(hang.x, hang.y, hang.z, 1.8))) continue;
                 hopHands = handPoints(p.getWorld(), at, dir, ledgeY);
                 from = at;
@@ -1585,7 +1618,7 @@ public final class Parkour {
                 // Limp: the hands catch it, the body hangs from them; no grip taken yet.
                 Ragdoll r = Ragdoll.of(p);
                 Vec3d hold = snap(at, l - 0.03);
-                Vec3d hang = new Vec3d(hold.x, l - HANG_H, hold.z);
+                Vec3d hang = hangAt(p, hold, l);
                 if (r == null || !empty(p, column(hang.x, hang.y, hang.z, 1.8))) continue;
                 Vec3d[] hands = handPoints(p.getWorld(), hang, d, l);
                 if (!holdable(p.getWorld(), hands[0]) || !holdable(p.getWorld(), hands[1]) || hands[0].squaredDistanceTo(hands[1]) < 0.09) continue;
@@ -1650,6 +1683,9 @@ public final class Parkour {
     }
     // The run slide: which way, how fast (blocks a tick), and ticks off the ground.
     private static boolean sneakLatch, slideCatching;
+    /** A leap's swing out from the wall at its middle (blocks), and which way is out. */
+    private static double hopOut;
+    private static Vec3d hopAway = Vec3d.ZERO;
     private static Vec3d slideDir = Vec3d.ZERO;
     private static double slideSpeed, slideGroundY;
     private static int slideAir;
@@ -1698,7 +1734,9 @@ public final class Parkour {
         // is that speed carrying on, from the very moment it closes.)
         float u = airCatching ? k * (0.6f + 0.4f * k) : 1 - (1 - k) * (1 - k);
         double up = lift * MathHelper.sin(MathHelper.PI * k);
-        return new Vec3d(MathHelper.lerp(u, from.x, to.x), MathHelper.lerp(u, from.y, to.y) + up, MathHelper.lerp(u, from.z, to.z));
+        // Swung out from the wall on the way (round something standing out of it), back in to the hold.
+        double out = hopOut * MathHelper.sin(MathHelper.PI * k);
+        return new Vec3d(MathHelper.lerp(u, from.x, to.x) + hopAway.x * out, MathHelper.lerp(u, from.y, to.y) + up, MathHelper.lerp(u, from.z, to.z) + hopAway.z * out);
     }
 
     /**
@@ -1709,19 +1747,23 @@ public final class Parkour {
         double across = Math.hypot(to.x - from.x, to.z - from.z);
         hopTicks = MathHelper.clamp((int) Math.round(5 + across * 2.2), HOP_TICKS, 14);
         double base = Math.min(0.5, across * 0.25);
-        for (double extra : new double[] {0, 0.25, 0.5, 0.8, 1.1}) {
-            boolean clear = true;
-            for (int i = 1; i < 16 && clear; i++) {
-                Vec3d c = arc(i / 16f, base + extra);
-                // A touch slimmer than the body: grazing an edge is fine, going through a block isn't.
-                clear = empty(p, new Box(c.x - 0.25, c.y + 0.05, c.z - 0.25, c.x + 0.25, c.y + 1.75, c.z + 0.25));
+        hopAway = new Vec3d(-dir.getOffsetX(), 0, -dir.getOffsetZ());
+        for (double outB : slideCatching ? new double[] {0} : new double[] {0, 0.35, 0.7})
+            for (double extra : new double[] {0, 0.25, 0.5, 0.8, 1.1}) {
+                hopOut = outB;
+                boolean clear = true;
+                for (int i = 1; i < 16 && clear; i++) {
+                    Vec3d c = arc(i / 16f, base + extra);
+                    // A touch slimmer than the body: grazing an edge is fine, going through a block isn't.
+                    clear = empty(p, new Box(c.x - 0.25, c.y + 0.05, c.z - 0.25, c.x + 0.25, c.y + 1.75, c.z + 0.25));
+                }
+                if (clear) {
+                    hopLift = base + extra;
+                    return true;
+                }
             }
-            if (clear) {
-                hopLift = base + extra;
-                return true;
-            }
-        }
         hopLift = base;
+        hopOut = 0;
         return false;
     }
 
@@ -1739,7 +1781,7 @@ public final class Parkour {
                     Double l = lip(p, c, c.y, HANG_H - 0.2, HANG_H + 0.2);
                     if (l == null) continue;
                     Vec3d hold = snap(c, l - 0.03);
-                    Vec3d hang = new Vec3d(hold.x, l - HANG_H, hold.z);
+                    Vec3d hang = hangAt(p, hold, l);
                     if (!empty(p, column(hang.x, hang.y, hang.z, 1.8))) continue;
                     from = at;
                     to = hang;
@@ -1812,6 +1854,21 @@ public final class Parkour {
         return Math.abs(MathHelper.wrapDegrees(p.getYaw() - dir.asRotation())) > 110;
     }
 
+    /**
+     * At the top of a ladder (facing the wall it's on): hands up onto the edge and pulled up over it onto
+     * the top (a step over if it's low). False if there's no top to get onto here.
+     */
+    static boolean ladderTop(ClientPlayerEntity p, Direction face) {
+        if (mode != Mode.NONE || cooldown > 0) return false;
+        Direction keep = dir;
+        dir = face;
+        Vec3d at = p.getPos();
+        Double top = ledge(p, at, at.y, 0.25, 1.7);
+        if (top != null && startPath(p, top - at.y > 1.05 ? Mode.PULL : Mode.MANTLE, top)) return true;
+        dir = keep;
+        return false;
+    }
+
     /** Where the marker goes: the lip you're holding, or the nearest one in front you could catch. */
     private static void updateMarker(ClientPlayerEntity p, boolean ground) {
         if (mode == Mode.HANG) {
@@ -1859,7 +1916,7 @@ public final class Parkour {
 
     private static void drop(ClientPlayerEntity p, double push) {
         set(Mode.NONE);
-        cooldown = 10;
+        cooldown = 5;
         intent = Intent.NONE;
         p.setVelocity(-dir.getOffsetX() * push, 0, -dir.getOffsetZ() * push);
     }
@@ -1993,7 +2050,7 @@ public final class Parkour {
                     Vec3d next = null;
                     for (double d = quick ? STEP * 1.4 : STEP; d > 0.05; d -= 0.1) {
                         Vec3d n = at.add(r.multiply(d));
-                        if (empty(p, column(n.x, n.y, n.z, 1.8)) && lip(p, n, n.y, HANG_H - 0.15, HANG_H + 0.15) != null) {
+                        if (empty(p, column(n.x, n.y, n.z, 1.8)) && stillHeld(p, n)) {
                             next = n;
                             break;
                         }
@@ -2200,7 +2257,10 @@ public final class Parkour {
                 p.move(MovementType.SELF, target.subtract(was));
                 // The body really moves at the speed of the path, so whatever happens next, it carries.
                 p.setVelocity(p.getPos().subtract(was));
-                if (p.getPos().squaredDistanceTo(target) > 0.04) {
+                // Arrived (k at the end): the hands are on it, whatever the body brushed on the last step.
+                boolean arrived = mode == Mode.HOP && k >= 1 && empty(p, new Box(to.x - 0.25, to.y + 0.05, to.z - 0.25, to.x + 0.25, to.y + 1.75, to.z + 0.25));
+                if (arrived) p.setPosition(to);
+                if (!arrived && p.getPos().squaredDistanceTo(target) > 0.04) {
                     // Brushed something on the way: a leap slides past an edge it only grazes (the path
                     // was checked clear before it started); a real block in the way turns it into a free
                     // flight that keeps its speed and still catches the lip it was aimed at.

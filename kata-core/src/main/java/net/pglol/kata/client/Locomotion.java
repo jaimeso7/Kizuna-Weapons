@@ -91,6 +91,11 @@ public final class Locomotion {
         }
         if (slide(p)) return true;
         float fwd = p.input.movementForward;
+        // At the top: the hands go up onto the edge and pull you over onto it.
+        if (fwd > 0.1f && Parkour.ladderTop(p, fd.getOpposite())) {
+            p.setVelocity(Vec3d.ZERO);
+            return true;
+        }
         double vy = fwd > 0.1f ? 0.12 : 0;
         // Held to the rungs: right up against the wall, centred on the ladder (eased, never a snap).
         // A and D lean the body out to that side on the rails (a little, the hands staying on).

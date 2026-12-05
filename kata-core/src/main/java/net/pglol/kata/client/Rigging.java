@@ -334,6 +334,17 @@ public final class Rigging {
         }
         side = out;
         prevSide = out;
+        // Caught at speed (a chain, not a wall of bars): one hand takes it and the body swings on round it
+        // with the speed it came in with (to let go at the far side of the swing, on to the next).
+        double hs0 = Math.hypot(v.x, v.z);
+        orbitW = 0;
+        if (!lattice && hs0 > 0.22) {
+            double turnSign = Math.signum(out.x * v.z - out.z * v.x);
+            if (turnSign == 0) turnSign = 1;
+            orbitW = turnSign * Math.min(0.42, hs0 / 0.36);
+            orbitSpeed = Math.min(0.9, hs0);
+            p.getWorld().playSound(p.getX(), p.getY() + 1.6, p.getZ(), net.minecraft.sound.SoundEvents.BLOCK_CHAIN_HIT, net.minecraft.sound.SoundCategory.PLAYERS, 0.6f, 1.1f, false);
+        }
         p.setVelocity(Vec3d.ZERO);
         hopT = -1;
         gripR = pos.y + 1.95;
@@ -465,8 +476,13 @@ public final class Rigging {
      * From climbing, hanging, a rope or a wall. True if leapt.
      */
     public static boolean leap(ClientPlayerEntity p) {
+        return leap(p, null, 0);
+    }
+
+    /** A leap the way of 'want' (null: where you mean to go) keeping at least about minAcross of speed. */
+    static boolean leap(ClientPlayerEntity p, Vec3d want, double minAcross) {
         World w = p.getWorld();
-        Vec3d dir = wantDir(p), hands = p.getPos().add(0, HANG_R, 0);
+        Vec3d dir = want != null ? want : wantDir(p), hands = p.getPos().add(0, HANG_R, 0);
         BlockPos.Mutable m = new BlockPos.Mutable();
         Vec3d best = null;
         double bestScore = 99, bestFeet = 0;
@@ -512,11 +528,19 @@ public final class Rigging {
             // Air drag (0.91 a tick across, 0.98 down) over T ticks, then gravity (0.08 a tick).
             double across = horiz * 0.09 / (1 - Math.pow(0.91, T));
             double vy = (dy + 0.04 * T * T) / T * 1.05;
-            if (vy > 0.8 || across > 0.7) continue;
+            if (vy > 0.8 || across > (minAcross > 0 ? 0.95 : 0.7)) continue;
+            if (across < minAcross * 0.8 && T > 6) continue; // carrying the swing's speed: the flatter, faster arc
             Vec3d flat = new Vec3d(to.x, 0, to.z).normalize().multiply(across);
             if (mode != Mode.NONE) leave(p, Vec3d.ZERO);
             p.setVelocity(flat.x, vy, flat.z);
             p.setSprinting(true);
+            // Meant: a flight with its speed, no tumble for it, and the speed carried on into a catch or a run.
+            Fight.launched(2.0f);
+            if (across > 0.2) {
+                carryDir = new Vec3d(flat.x, 0, flat.z).normalize();
+                carrySpeed = across;
+                carryT = 60;
+            }
             cooldown = 3;
             lastLine = null;
             aimTicks = T + 8;
@@ -531,6 +555,33 @@ public final class Rigging {
     private static boolean climb(ClientPlayerEntity p, MinecraftClient mc, boolean jumpEdge, boolean sneak) {
         World w = p.getWorld();
         float fwd = p.input.movementForward, sw = p.input.movementSideways;
+        if (orbitW != 0) {
+            // Swinging round it on one hand: jump lets go along the swing with its speed (for the next chain
+            // ahead if there is one, Tarzan-like); otherwise the swing dies and the other hand comes on.
+            Vec3d tangent = new Vec3d(-side.z, 0, side.x).multiply(Math.signum(orbitW));
+            if (jumpEdge) {
+                double sp = Math.max(orbitSpeed, Math.abs(orbitW) * 0.36 * 2.2);
+                orbitW = 0;
+                if (leap(p, tangent, sp)) return true;
+                leave(p, tangent.multiply(Math.max(0.42, sp)).add(0, 0.42, 0));
+                return true;
+            }
+            double turn = orbitW;
+            Vec3d next = new Vec3d(side.x * Math.cos(turn) - side.z * Math.sin(turn), 0, side.x * Math.sin(turn) + side.z * Math.cos(turn)).normalize();
+            Vec3d spot = new Vec3d(at.getX() + 0.5, p.getY(), at.getZ() + 0.5).add(next.multiply(0.36));
+            if (clear(w, p, spot)) {
+                prevSide = side;
+                side = next;
+                p.setPosition(spot);
+            } else orbitW = 0;
+            orbitW *= 0.9;
+            orbitSpeed *= 0.94;
+            if (Math.abs(orbitW) < 0.06) orbitW = 0;
+            p.setVelocity(Vec3d.ZERO);
+            p.fallDistance = 0;
+            p.setBodyYaw((float) Math.toDegrees(Math.atan2(side.x, -side.z)));
+            return true;
+        }
         if (jumpEdge && leap(p)) return true;
         if (jumpEdge && ledgeJump(p)) return true; // a ledge in a jump of it (above, behind, across): for it
         if (jumpEdge) {
@@ -660,7 +711,14 @@ public final class Rigging {
             mx = side.x * out;
             mz = side.z * out;
         }
-        p.move(MovementType.SELF, new Vec3d(mx * 0.5, dy, mz * 0.5));
+        if (!lattice) {
+            // Round a chain: the body stays on its circle round it (eased along the circle, never cutting
+            // across through the chain).
+            p.move(MovementType.SELF, new Vec3d(0, dy, 0));
+            Vec3d onCircle = new Vec3d(want.x, p.getY(), want.z);
+            if (clear(w, p, onCircle)) p.setPosition(onCircle);
+            else p.move(MovementType.SELF, new Vec3d(mx * 0.5, 0, mz * 0.5));
+        } else p.move(MovementType.SELF, new Vec3d(mx * 0.5, dy, mz * 0.5));
         p.setVelocity(Vec3d.ZERO);
         if (p.isOnGround() && dy < 0) leave(p, Vec3d.ZERO);
         // Face it.
@@ -772,6 +830,15 @@ public final class Rigging {
     private static boolean hopRight;
     // Last tick's side of the column (the body is drawn between the two, so going round it is smooth).
     private static Vec3d prevSide = new Vec3d(0, 0, 1);
+    /** Swinging round a chain on one hand after catching it at speed: turn a tick (signed), and the speed. */
+    private static double orbitW, orbitSpeed;
+
+    /** Swinging round on one hand: which hand has let go (1 right, -1 left, 0 both on). */
+    static int orbitFree() {
+        if (orbitW == 0 || mode != Mode.CLIMB) return 0;
+        return orbitW > 0 ? 1 : -1;
+    }
+
     /** Going round the corner of a wall of bars: the face being turned to (null when not). */
     private static Vec3d cornerTo;
 
@@ -844,7 +911,7 @@ public final class Rigging {
         if (jumpEdge && Math.abs(omega) < 0.08 && ledgeJump(p)) return true;
         if (jumpEdge || fling) {
             boolean front = theta * Math.signum(omega) > 0.2;
-            Vec3d v = swingV.multiply(front ? 1.25 : 1.0).add(u.multiply(alongV)).add(0, front ? 0.18 : 0.1, 0);
+            Vec3d v = swingV.multiply(front ? 1.6 : 1.15).add(u.multiply(alongV)).add(0, front ? 0.2 : 0.1, 0);
             if (Math.abs(omega) < 0.03) v = v.add(n.multiply(faceSign * 0.25)).add(0, 0.25, 0); // from still: a hop off the way you face
             leave(p, v);
             return true;
@@ -1554,7 +1621,7 @@ public final class Rigging {
                 Long lastC = CLIMB_N.put(p.getId(), nowC);
                 float dtC = lastC == null ? 0 : MathHelper.clamp((nowC - lastC) / 1e9f, 0, 0.1f);
                 float face = CLIMB_FACE.getOrDefault(p.getId(), bodyYaw);
-                face += MathHelper.wrapDegrees(faceWant - face) * Math.min(1, dtC * 12);
+                face += MathHelper.wrapDegrees(faceWant - face) * Math.min(1, dtC * (local ? 40 : 12));
                 CLIMB_FACE.put(p.getId(), face);
                 out.set(Bone.ROOT, -4, MathHelper.wrapDegrees(face - bodyYaw), 0);
                 out.set(Bone.CHEST, 10, 0, 0).set(Bone.HEAD, -20, 0, 0);
@@ -1624,6 +1691,11 @@ public final class Rigging {
                 }
                 Vec3d rh = c.add(out_.multiply(hx + (bulgeR ? bulge : 0))).add(right.multiply(spread + shR)).add(0, yr + upR, 0);
                 Vec3d lh = c.add(out_.multiply(hx + (bulgeL ? bulge : 0))).add(right.multiply(-spread + shL)).add(0, yl + upL, 0);
+                if (local && orbitFree() != 0) {
+                    // One hand on, swinging round it: the other arm flung out to the side for balance.
+                    if (orbitFree() > 0) rh = c.add(out_.multiply(0.3)).add(right.multiply(0.62)).add(0, yr - 0.55, 0);
+                    else lh = c.add(out_.multiply(0.3)).add(right.multiply(-0.62)).add(0, yl - 0.55, 0);
+                }
                 if (lat) {
                     // Only on bar that's there: at the end of a run, a gap or a corner, a hand comes in.
                     Vec3d mid = c.add(out_.multiply(hx));
