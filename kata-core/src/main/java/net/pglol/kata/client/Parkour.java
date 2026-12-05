@@ -477,7 +477,7 @@ public final class Parkour {
         boolean lasting = r.mode == Mode.HANG || r.mode == Mode.RAGDOLL;
         if (lasting ? (System.nanoTime() - r.heard) / 1e9f > 4 : secs > (r.mode == Mode.SPLAT ? 3.2f : 2)) return View.NONE; // lasting: until their heartbeat stops
         float moved = (float) Math.sqrt(p.squaredDistanceTo(p.prevX, p.prevY, p.prevZ));
-        float prog = r.mode == Mode.LAND ? Math.min(1, secs / (landTicksOf(r.side, 0.5f) / 20f))
+        float prog = r.mode == Mode.LAND ? Math.min(1, secs / (landTicksOf(landKind(r.side), 0.5f) / 20f))
             : (r.mode == Mode.PULL || r.mode == Mode.MANTLE) && r.side == OVER ? Math.min(1, secs / ((r.mode == Mode.PULL ? OVER_TICKS : OVER_MANTLE_TICKS) / 20f))
             : progress(r.mode, secs);
         return new View(r.mode, prog, r.side, secs * 9 * Math.min(1, moved * 12), secs, 0.5f);
@@ -1029,16 +1029,23 @@ public final class Parkour {
             case LAND -> {
                 // Rolling: carried on through it at the speed you came down with. Scrambling: slowed to a
                 // crawl, then picking up into the run.
-                if (side == LAND_ROLL || side == LAND_SCRAMBLE) {
+                int lk = landKind(side);
+                if (lk == LAND_ROLL || lk == LAND_SCRAMBLE) {
                     float k = ticks / (float) landTicks;
-                    double sp = side == LAND_ROLL ? Math.max(0.2, landSpeed * 0.92) : landSpeed * (k < 0.55f ? 0.35 : MathHelper.lerp((k - 0.55f) / 0.45f, 0.35f, 0.8f));
+                    double sp = lk == LAND_ROLL ? Math.max(0.2, landSpeed * 0.92) : landSpeed * (k < 0.55f ? 0.35 : MathHelper.lerp((k - 0.55f) / 0.45f, 0.35f, 0.8f));
                     Vec3d look = Vec3d.fromPolar(0, p.getYaw());
-                    if (k > 0.5f && fwd > 0.1) landDir = landDir.lerp(look, 0.15).normalize();
+                    if (k > 0.5f && fwd > 0.1 && landWay(side) == WAY_FWD) landDir = landDir.lerp(look, 0.15).normalize();
+                    Vec3d v = p.getVelocity();
+                    p.setVelocity(landDir.x * sp, v.y, landDir.z * sp);
+                } else if (lk == LAND_SPIDER) {
+                    // The little speed there was skids out under the wide stance and dies.
+                    float k = ticks / (float) landTicks;
+                    double sp = landSpeed * Math.max(0, 0.7 - k * 2.2);
                     Vec3d v = p.getVelocity();
                     p.setVelocity(landDir.x * sp, v.y, landDir.z * sp);
                 }
                 if (++ticks >= landTicks) {
-                    if (side != LAND_CAUGHT && fwd > 0.1) p.setSprinting(true); // up and running
+                    if ((lk == LAND_ROLL || lk == LAND_SCRAMBLE) && fwd > 0.1) p.setSprinting(true); // up and running
                     set(Mode.NONE);
                 }
             }
@@ -1232,14 +1239,26 @@ public final class Parkour {
     }
 
     /** Kinds of caught landing (sent as the LAND act's side). */
-    static final int LAND_CAUGHT = 0, LAND_ROLL = 1, LAND_SCRAMBLE = 2;
+    static final int LAND_CAUGHT = 0, LAND_ROLL = 1, LAND_SCRAMBLE = 2, LAND_SPIDER = 3;
+    /** Which way the body was going as it came down, against where it faced (sent in the side's top bits). */
+    static final int WAY_FWD = 0, WAY_BACK = 1, WAY_LEFT = 2, WAY_RIGHT = 3;
+
+    /** A landing's kind and way, from the LAND act's side. */
+    static int landKind(int side) {
+        return side & 3;
+    }
+
+    static int landWay(int side) {
+        return (side >> 2) & 3;
+    }
     private static double landSpeed;
     private static Vec3d landDir = Vec3d.ZERO;
 
     static int landTicksOf(int kind, float rough) {
         return switch (kind) {
-            case LAND_ROLL -> 14;
+            case LAND_ROLL -> 15;
             case LAND_SCRAMBLE -> 24;
+            case LAND_SPIDER -> 15 + Math.round(rough * 8);
             default -> 9 + Math.round(rough * 10);
         };
     }
@@ -1260,12 +1279,21 @@ public final class Parkour {
             // roll over the shoulder, the speed carried through it; from higher, too much to roll clean,
             // down onto the hands, a scramble on all fours, and up into the run.
             double hs = Math.hypot(lastVel.x, lastVel.z);
-            int kind = hs < 0.15 ? LAND_CAUGHT : h < 8.5 ? LAND_ROLL : LAND_SCRAMBLE;
+            // Dropping straight down off something low: caught on the knees. Stepping off at a walk (up to a
+            // normal walk's pace): the spider catch, low and wide, a leg out and a hand down. Any faster: the
+            // speed goes into a roll; from high up, too much to roll clean, a scramble.
+            int kind = hs < 0.05 && h < 4.5 ? LAND_CAUGHT : hs < 0.235 ? LAND_SPIDER : h < 8.5 ? LAND_ROLL : LAND_SCRAMBLE;
             landTicks = landTicksOf(kind, landRough);
             landSpeed = hs;
             landDir = hs > 1e-3 ? new Vec3d(lastVel.x / hs, 0, lastVel.z / hs) : Vec3d.fromPolar(0, p.getYaw());
+            // Which way that was against where the body faces (a roll goes the way you were going).
+            int way = WAY_FWD;
+            if (hs > 0.05) {
+                float rel = MathHelper.wrapDegrees((float) Math.toDegrees(Math.atan2(-landDir.x, landDir.z)) - p.getBodyYaw());
+                way = Math.abs(rel) < 55 ? WAY_FWD : Math.abs(rel) > 125 ? WAY_BACK : rel > 0 ? WAY_LEFT : WAY_RIGHT;
+            }
             set(Mode.LAND);
-            side = kind; // (sent with it: everyone sees the same landing)
+            side = kind | way << 2; // (sent with it: everyone sees the same landing, the same way)
         }
     }
 

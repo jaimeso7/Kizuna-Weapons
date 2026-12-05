@@ -418,31 +418,48 @@ public final class Animator {
      */
     private static void landing(PlayerEntity p, Pose out) {
         Parkour.View v = Parkour.view(p);
-        if (v.mode() != Parkour.Mode.LAND || v.side() == Parkour.LAND_CAUGHT) return;
+        if (v.mode() != Parkour.Mode.LAND) return;
+        int kind = Parkour.landKind(v.side()), way = Parkour.landWay(v.side());
+        if (kind == Parkour.LAND_CAUGHT) return;
         float k = v.progress();
         // In and out of whatever the body was doing (the run carries on after).
         float w = Math.min(1, k / 0.08f) * (1 - smooth(MathHelper.clamp((k - 0.88f) / 0.12f, 0, 1)));
         if (w <= 0) return;
-        if (v.side() == Parkour.LAND_ROLL) {
-            float ball = MathHelper.sin(MathHelper.PI * MathHelper.clamp(k * 1.1f, 0, 1));
-            Fluid.toward(out, Bone.RIGHT_LEG, w, -105 * ball - 10, 0, 6);
-            Fluid.toward(out, Bone.LEFT_LEG, w, -95 * ball - 25 * (1 - ball), 0, -6);
-            Fluid.toward(out, Bone.RIGHT_SHIN, w, 125 * ball + 20, 0, 0);
-            Fluid.toward(out, Bone.LEFT_SHIN, w, 120 * ball + 40 * (1 - ball), 0, 0);
-            // The arms: reaching down to take the ground first, then tucked in, then out to come up.
-            float reach = 1 - smooth(MathHelper.clamp(k / 0.25f, 0, 1));
-            Fluid.toward(out, Bone.RIGHT_ARM, w, -100 * reach - 60 * ball * (1 - reach), 0, 14);
-            Fluid.toward(out, Bone.LEFT_ARM, w, -85 * reach - 55 * ball * (1 - reach), 0, -18);
-            Fluid.toward(out, Bone.RIGHT_FOREARM, w, 20 + 70 * ball, 0, 0);
-            Fluid.toward(out, Bone.LEFT_FOREARM, w, 20 + 70 * ball, 0, 0);
-            Fluid.toward(out, Bone.CHEST, w, 45 * ball, 0, 8 * ball);
-            Fluid.toward(out, Bone.HEAD, w, 35 * ball, 0, 0);
-            // Over the right shoulder: the turn's axis tipped a little across the body. The whole turn,
-            // always finished (only the shape of the body fades back out at the end, never the turn).
+        if (kind == Parkour.LAND_SPIDER) {
+            spiderCatch(out, k, w, way, v.rough());
+            return;
+        }
+        // Rolls and scrambles go the way the body was going: sideways, it turns into it (and back out to
+        // where it faced as it comes up); backwards, a back roll, or a scramble sat back on the hands.
+        float side = way == Parkour.WAY_LEFT ? -1 : way == Parkour.WAY_RIGHT ? 1 : 0;
+        if (side != 0) {
+            float turnIn = smooth(MathHelper.clamp(k / 0.14f, 0, 1)) * (1 - smooth(MathHelper.clamp((k - 0.78f) / 0.2f, 0, 1)));
+            out.set(Bone.ROOT, Pose.YAW, out.get(Bone.ROOT, Pose.YAW) + 90 * side * turnIn);
+        }
+        boolean back = way == Parkour.WAY_BACK;
+        if (kind == Parkour.LAND_ROLL) {
+            // A tight ball: knees to the chest, chin tucked, arms wrapped in, so it rolls on its back and
+            // shoulders, round, not a stiff body turned over.
+            float ball = MathHelper.sin(MathHelper.PI * MathHelper.clamp(k * 1.12f, 0, 1));
+            Fluid.toward(out, Bone.RIGHT_LEG, w, -128 * ball - 12, 0, 8);
+            Fluid.toward(out, Bone.LEFT_LEG, w, -118 * ball - 22 * (1 - ball), 0, -8);
+            Fluid.toward(out, Bone.RIGHT_SHIN, w, 138 * ball + 18, 0, 0);
+            Fluid.toward(out, Bone.LEFT_SHIN, w, 132 * ball + 36 * (1 - ball), 0, 0);
+            // The arms: reaching down to take the ground first (behind, going back), then tucked in, then out to come up.
+            float reach = 1 - smooth(MathHelper.clamp(k / 0.22f, 0, 1));
+            float armR = back ? 40 * reach : -100 * reach, armL = back ? 34 * reach : -86 * reach;
+            Fluid.toward(out, Bone.RIGHT_ARM, w, armR - 70 * ball * (1 - reach), 0, 18);
+            Fluid.toward(out, Bone.LEFT_ARM, w, armL - 66 * ball * (1 - reach), 0, -22);
+            Fluid.toward(out, Bone.RIGHT_FOREARM, w, 24 + 86 * ball, 0, 0);
+            Fluid.toward(out, Bone.LEFT_FOREARM, w, 24 + 86 * ball, 0, 0);
+            Fluid.toward(out, Bone.CHEST, w, 62 * ball, 0, 10 * ball);
+            Fluid.toward(out, Bone.HEAD, w, 48 * ball, 0, 0);
+            // Over the shoulder: the turn's axis runs diagonally across the back (shoulder to the other
+            // hip), forwards or, going back, the other way round. Always finished (only the shape fades).
             float turn = 360 * smooth(MathHelper.clamp((k - 0.04f) / 0.8f, 0, 1));
-            Vector3f axis = new Quaternionf().rotationY((float) Math.toRadians(out.get(Bone.ROOT, Pose.YAW))).transform(new Vector3f(1, 0, -0.25f).normalize());
-            Fight.tip(out, axis, turn);
-            hug(out, w); // rolling on the ground: whatever's lowest is on it
+            Vector3f axis = new Quaternionf().rotationY((float) Math.toRadians(out.get(Bone.ROOT, Pose.YAW))).transform(new Vector3f(1, 0, back ? 0.42f : -0.42f).normalize());
+            Fight.tip(out, axis, back ? -turn : turn);
+            hug(out, w); // rolling over the ground on the round of the back: never into it
             return;
         }
         // The scramble.
@@ -450,6 +467,32 @@ public final class Animator {
         float low = down * (1 - up);
         float ph = MathHelper.clamp((k - 0.1f) / 0.5f, 0, 1) * MathHelper.PI * 4; // two strides on all fours
         float s = MathHelper.sin(ph) * low;
+        if (back) {
+            // Sat back: hands down behind, heels digging in, scooting back with the speed, then up off the hands.
+            Fluid.toward(out, Bone.RIGHT_ARM, w, MathHelper.lerp(low, -20, 38 + 12 * s), 0, 16);
+            Fluid.toward(out, Bone.LEFT_ARM, w, MathHelper.lerp(low, -20, 38 - 12 * s), 0, -16);
+            Fluid.toward(out, Bone.RIGHT_FOREARM, w, 10, 0, 0);
+            Fluid.toward(out, Bone.LEFT_FOREARM, w, 10, 0, 0);
+            Fluid.toward(out, Bone.RIGHT_LEG, w, MathHelper.lerp(low, -30, -88 - 14 * s), 0, 8);
+            Fluid.toward(out, Bone.LEFT_LEG, w, MathHelper.lerp(low, -10, -80 + 14 * s), 0, -8);
+            Fluid.toward(out, Bone.RIGHT_SHIN, w, MathHelper.lerp(low, 35, 96 + 10 * s), 0, 0);
+            Fluid.toward(out, Bone.LEFT_SHIN, w, MathHelper.lerp(low, 25, 90 - 10 * s), 0, 0);
+            Fluid.toward(out, Bone.CHEST, w, 30 * low, 0, 3 * s);
+            Fluid.toward(out, Bone.HEAD, w, 26 * low, 0, 0);
+            Fight.tip(out, new Quaternionf().rotationY((float) Math.toRadians(out.get(Bone.ROOT, Pose.YAW))).transform(new Vector3f(1, 0, 0)), -34 * low * w);
+            hug(out, w);
+            float plant = low * w;
+            if (plant > 0.02f) {
+                Matrix4f inv = armFrame(out).invert();
+                Quaternionf yr = new Quaternionf().rotationY((float) Math.toRadians(out.get(Bone.ROOT, Pose.YAW)));
+                for (int sd = 0; sd < 2; sd++) {
+                    Vector3f hand = yr.transform(new Vector3f(sd == 0 ? -5.5f : 5.5f, 0, 7 + 1.5f * MathHelper.cos(ph + sd * MathHelper.PI))).add(0, Rig.FEET_Y - 0.5f, 0);
+                    reach(out, sd == 0 ? Bone.RIGHT_ARM : Bone.LEFT_ARM, sd == 0 ? Bone.RIGHT_FOREARM : Bone.LEFT_FOREARM,
+                        sd == 0 ? new Vector3f(-5, 2, 0) : new Vector3f(5, 2, 0), hand, inv, plant, new Vector3f(sd == 0 ? -1 : 1, 0, -0.4f));
+                }
+            }
+            return;
+        }
         Fluid.toward(out, Bone.RIGHT_ARM, w, MathHelper.lerp(low, -40, -95 + 30 * s), 0, 10);
         Fluid.toward(out, Bone.LEFT_ARM, w, MathHelper.lerp(low, -25, -95 - 30 * s), 0, -10);
         Fluid.toward(out, Bone.RIGHT_FOREARM, w, 15 + 15 * low, 0, 0);
@@ -470,13 +513,13 @@ public final class Animator {
             Matrix4f inv = armFrame(out).invert();
             float yaw = out.get(Bone.ROOT, Pose.YAW);
             Quaternionf yr = new Quaternionf().rotationY((float) Math.toRadians(yaw));
-            for (int side = 0; side < 2; side++) {
-                float ph2 = ph + (side == 0 ? 0 : MathHelper.PI);
+            for (int sd = 0; sd < 2; sd++) {
+                float ph2 = ph + (sd == 0 ? 0 : MathHelper.PI);
                 float fwdZ = -9 - 5 * MathHelper.cos(ph2); // ahead of the shoulders, sliding back while planted
                 float lift = 3.5f * Math.max(0, MathHelper.sin(ph2));
-                Vector3f hand = yr.transform(new Vector3f(side == 0 ? -4.5f : 4.5f, 0, fwdZ)).add(0, Rig.FEET_Y - 0.5f - lift, 0);
-                reach(out, side == 0 ? Bone.RIGHT_ARM : Bone.LEFT_ARM, side == 0 ? Bone.RIGHT_FOREARM : Bone.LEFT_FOREARM,
-                    side == 0 ? new Vector3f(-5, 2, 0) : new Vector3f(5, 2, 0), hand, inv, plant, new Vector3f(side == 0 ? -1 : 1, 0, 0.6f));
+                Vector3f hand = yr.transform(new Vector3f(sd == 0 ? -4.5f : 4.5f, 0, fwdZ)).add(0, Rig.FEET_Y - 0.5f - lift, 0);
+                reach(out, sd == 0 ? Bone.RIGHT_ARM : Bone.LEFT_ARM, sd == 0 ? Bone.RIGHT_FOREARM : Bone.LEFT_FOREARM,
+                    sd == 0 ? new Vector3f(-5, 2, 0) : new Vector3f(5, 2, 0), hand, inv, plant, new Vector3f(sd == 0 ? -1 : 1, 0, 0.6f));
             }
         }
         if (up > 0.01f && up < 0.99f) {
@@ -489,6 +532,46 @@ public final class Animator {
     }
 
     /**
+     * The spider catch (stepping off at a walk): dropped into a low, wide crouch, the weight down on one
+     * deeply bent leg with the other stretched out to the side, a hand planted on the ground between the
+     * feet and the other out behind for balance; it gives with the impact (deeper the higher the drop),
+     * holds a breath, and rises. Coming down going sideways the leg goes out the way it was going (it
+     * takes the speed); going backwards the planted hand is behind, sat back over it.
+     */
+    private static void spiderCatch(Pose out, float k, float w, int way, float rough) {
+        boolean mirror = way == Parkour.WAY_LEFT; // the stretched leg (and the planted hand) on the left
+        boolean back = way == Parkour.WAY_BACK;
+        float give = smooth(MathHelper.clamp(k / 0.1f, 0, 1)) - 0.18f * MathHelper.sin(MathHelper.PI * MathHelper.clamp((k - 0.06f) / 0.16f, 0, 1));
+        float rise = smooth(MathHelper.clamp((k - 0.62f) / 0.34f, 0, 1));
+        float low = MathHelper.clamp(give, 0, 1.2f) * (1 - rise);
+        float deep = 1 + 0.25f * rough;
+        Pose c = new Pose();
+        // (Built with the right leg out; mirrored for the left.)
+        c.set(Bone.ROOT, back ? -6 : 10, mirror ? -14 : 14, 0);
+        c.set(Bone.CHEST, back ? 18 : 44 * deep, 0, 0).set(Bone.HEAD, back ? -6 : -38, 0, 0);
+        c.set(Bone.LEFT_LEG, -100 * deep, 0, -14).set(Bone.LEFT_SHIN, 138, 0, 0);
+        c.set(Bone.RIGHT_LEG, -30, 0, 58).set(Bone.RIGHT_SHIN, 22, 0, 0);
+        c.set(Bone.RIGHT_ARM, back ? 44 : -60, 0, 10).set(Bone.RIGHT_FOREARM, 16, 0, 0);
+        c.set(Bone.LEFT_ARM, back ? -30 : 42, 0, -58).set(Bone.LEFT_FOREARM, 22, 0, 0);
+        if (mirror) c = mirror(c);
+        for (Bone b : new Bone[] {Bone.CHEST, Bone.HEAD, Bone.LEFT_LEG, Bone.LEFT_SHIN, Bone.RIGHT_LEG, Bone.RIGHT_SHIN, Bone.RIGHT_ARM, Bone.RIGHT_FOREARM, Bone.LEFT_ARM, Bone.LEFT_FOREARM})
+            Fluid.toward(out, b, w * low, c.get(b, Pose.PITCH), c.get(b, Pose.YAW), c.get(b, Pose.ROLL));
+        out.set(Bone.ROOT, Pose.PITCH, out.get(Bone.ROOT, Pose.PITCH) + c.get(Bone.ROOT, Pose.PITCH) * w * low);
+        out.set(Bone.ROOT, Pose.YAW, out.get(Bone.ROOT, Pose.YAW) + c.get(Bone.ROOT, Pose.YAW) * w * low);
+        hug(out, w); // the feet (and the knee) on the floor, whatever the shape
+        // The planted hand, flat on the floor: between the feet going forward or sideways, behind going back.
+        float plant = w * MathHelper.clamp(low * 1.4f, 0, 1);
+        if (plant > 0.02f) {
+            Matrix4f inv = armFrame(out).invert();
+            Quaternionf yr = new Quaternionf().rotationY((float) Math.toRadians(out.get(Bone.ROOT, Pose.YAW)));
+            boolean rightHand = !mirror;
+            Vector3f hand = yr.transform(new Vector3f(rightHand ? -1.5f : 1.5f, 0, back ? 6 : -6)).add(0, Rig.FEET_Y - 0.5f, 0);
+            reach(out, rightHand ? Bone.RIGHT_ARM : Bone.LEFT_ARM, rightHand ? Bone.RIGHT_FOREARM : Bone.LEFT_FOREARM,
+                rightHand ? new Vector3f(-5, 2, 0) : new Vector3f(5, 2, 0), hand, inv, plant, new Vector3f(rightHand ? -1 : 1, 0, back ? -0.4f : 0.5f));
+        }
+    }
+
+    /**
      * The body put on the ground: moved up or down so its lowest part (a foot, a knee, a hand, the back,
      * the head) just touches it. For anything that rolls or crawls on the ground.
      */
@@ -496,9 +579,15 @@ public final class Animator {
         Vector3f[] j = Ragdoll.joints(out);
         float low = -1e9f;
         for (int i = 0; i < j.length; i++) {
-            float r = i == Ragdoll.HEAD ? 4f : i == Ragdoll.RF || i == Ragdoll.LF ? 0 : 1.2f;
+            // How far the body's surface stands out from each joint (the joints run down the middle of the
+            // limbs): the round of the back and shoulders, the head, a knee, an elbow; the soles at the feet.
+            float r = i == Ragdoll.HEAD ? 4.2f : i == Ragdoll.RF || i == Ragdoll.LF ? 0
+                : i == Ragdoll.PELVIS || i == Ragdoll.NECK ? 2.6f : i == Ragdoll.RS || i == Ragdoll.LS || i == Ragdoll.RHIP || i == Ragdoll.LHIP ? 2.2f : 1.8f;
             low = Math.max(low, j[i].y + r);
         }
+        // Down the middle of the back too (between the neck and the pelvis), where a roll bears its weight.
+        Vector3f mid = new Vector3f(j[Ragdoll.NECK]).lerp(j[Ragdoll.PELVIS], 0.5f);
+        low = Math.max(low, mid.y + 2.6f);
         out.offset[1] += (Rig.FEET_Y - low) * w;
     }
 
@@ -1112,7 +1201,7 @@ public final class Animator {
                     float sway = MathHelper.sin(pv.secs() * (11 + 6 * r)) * (0.4f + r) * (1 - k);
                     want = Presets.caught(r, sway);
                     weight = k < 0.12f ? k / 0.12f : 1 - MathHelper.clamp((k - 0.55f) / 0.45f, 0, 1);
-                    if (pv.side() != Parkour.LAND_CAUGHT) weight = 0; // a roll or a scramble: drawn over the springs (see landing)
+                    if (Parkour.landKind(pv.side()) != Parkour.LAND_CAUGHT) weight = 0; // a roll, a scramble or the spider catch: drawn over the springs (see landing)
                 }
                 case FACEPLANT -> {
                     // Down on the face, a bounce, lie there a beat, push up onto a knee and stand.
