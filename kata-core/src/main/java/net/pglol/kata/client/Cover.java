@@ -158,7 +158,8 @@ public final class Cover {
         if (!active) return false;
         MinecraftClient mc = MinecraftClient.getInstance();
         if (!p.isOnGround() || Parkour.view(p).mode() != Parkour.Mode.NONE || Rigging.active() || p.getAbilities().flying || p.isSwimming() || p.hasVehicle()
-            || Fight.locked() || p.hurtTime == p.maxHurtTime - 1 || mc.options.jumpKey.isPressed()) {
+            || Fight.locked() || p.hurtTime == p.maxHurtTime - 1 || mc.options.jumpKey.isPressed()
+            || (Move.sprintHeld(mc) && mc.currentScreen == null)) { // (breaking into a run lets go of it too)
             exit(p);
             return false;
         }

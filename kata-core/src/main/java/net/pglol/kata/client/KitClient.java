@@ -215,6 +215,11 @@ public final class KitClient {
             send(Kit.PREF, builder ? 1 : 0, 0);
         }
         if (!kata(p)) {
+            if (quick >= 0) {
+                // A quick use cut off (switched to building mid-use): let go of the use key it was holding.
+                mc.options.useKey.setPressed(false);
+                quick = -1;
+            }
             target = null;
             while (interactKey.wasPressed()) { }
             return;
@@ -383,6 +388,18 @@ public final class KitClient {
             c.fill(x, y - 1, x + kw, y + 10, 0xFFE0A64A);
             c.drawText(tr1, k, x + 4, y + 1, 0xFF111111, false);
             c.drawText(tr1, l, x + kw + 6, y + 1, 0xFFE8E2D6, false);
+        }
+        // Against a wall in cover: how to leave it (small, at the bottom, like the others).
+        if (Cover.active() && !mc.options.hudHidden && mc.currentScreen == null) {
+            var tr2 = mc.textRenderer;
+            String k = mc.options.dropKey.getBoundKeyLocalizedText().getString().toUpperCase(java.util.Locale.ROOT);
+            String l = "Leave the wall";
+            int w = c.getScaledWindowWidth(), hh = c.getScaledWindowHeight();
+            int kw = tr2.getWidth(k) + 8, lw = tr2.getWidth(l), total = kw + 6 + lw, x = w / 2 - total / 2, y = hh - 74;
+            c.fill(x - 4, y - 3, x + total + 4, y + 12, 0x9A0E0F11);
+            c.fill(x, y - 1, x + kw, y + 10, 0xFFE0A64A);
+            c.drawText(tr2, k, x + 4, y + 1, 0xFF111111, false);
+            c.drawText(tr2, l, x + kw + 6, y + 1, 0xFFE8E2D6, false);
         }
         // Something in the hands (a block readied to place, a drawn weapon): how to put it away.
         if (mc.player != null && kata(mc.player) && !mc.options.hudHidden && mc.currentScreen == null && !mc.player.getInventory().getStack(Kit.HAND).isEmpty()) {

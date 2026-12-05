@@ -2115,7 +2115,10 @@ public final class Fight {
         if (st.endsWith("senpu")) extra = -0.7f * 30 * sgn; // the horse stance stands square on
         want.set(Bone.ROOT, Pose.YAW, out.get(Bone.ROOT, Pose.YAW) + extra);
         want.set(Bone.HEAD, Pose.YAW, out.get(Bone.HEAD, Pose.YAW) - extra * 0.85f);
-        boolean moving = Math.hypot(p.getX() - p.prevX, p.getZ() - p.prevZ) > 0.03;
+        // Moving at all (the legs are the walk's, footwork's or a side step's then, only the arms take the
+        // stance): judged by the stride as well as the step, since others' positions arrive in jumps over the
+        // network and a slow step can read as standing still between them.
+        boolean moving = Math.hypot(p.getX() - p.prevX, p.getZ() - p.prevZ) > 0.008 || p.limbAnimator.getSpeed() > 0.06;
         Bone[] upper = {Bone.ROOT, Bone.CHEST, Bone.HEAD, Bone.RIGHT_ARM, Bone.LEFT_ARM, Bone.RIGHT_FOREARM, Bone.LEFT_FOREARM};
         Bone[] all = {Bone.ROOT, Bone.CHEST, Bone.HEAD, Bone.RIGHT_ARM, Bone.LEFT_ARM, Bone.RIGHT_FOREARM, Bone.LEFT_FOREARM, Bone.RIGHT_LEG, Bone.LEFT_LEG, Bone.RIGHT_SHIN, Bone.LEFT_SHIN};
         for (Bone b : moving ? upper : all)
@@ -2481,7 +2484,7 @@ public final class Fight {
         if (mine(p)) return guard || cur != null || charging || target >= 0 || staggered() || (lastEnd != 0 && secs(lastEnd) < 2.5f);
         Act a = MOVES.get(p.getId());
         Long at = STANCE_AT.get(p.getId());
-        return GUARDS.getOrDefault(p.getId(), false) || (a != null && secs(a.start) < a.move.length()) || (at != null && secs(at) < 4)
+        return GUARDS.getOrDefault(p.getId(), false) || (a != null && secs(a.start) < a.move.length()) || (at != null && secs(at) < 2.5f)
             || othersStaggered(p) || (PARRIES.containsKey(p.getId()) && secs(PARRIES.get(p.getId()).at) < 0.5f);
     }
 
