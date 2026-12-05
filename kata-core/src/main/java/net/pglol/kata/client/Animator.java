@@ -109,6 +109,8 @@ public final class Animator {
         float fwd, side, accFwd, accSide, lastYaw, yawRate;
         /** Flying (creative): how much it shows, the smoothed velocity, and the body's pitch and bank on springs. */
         float flyW, flyPitch, flyPitchV, flyRoll, flyRollV, flyT;
+        /** Up out of a slide into the run: time left of the rise (seconds). */
+        float slideOut;
         Vec3d flyV;
         // Follow-through: the chest swings behind the body's changes of speed and turn, the arms behind
         // the chest, the legs (in the air) behind the body. {angle, speed} per axis.
@@ -989,6 +991,25 @@ public final class Animator {
 
         // Parkour takes the body over (the springs carry it in and out smoothly).
         Parkour.View pv = Parkour.view(p);
+        // Up out of a slide: a short, clean rise into the stride (no lurch forward, no arms flung out from
+        // the run's speed-up catching the body still low).
+        if (pv.mode() == Parkour.Mode.SLIDE) s.slideOut = SLIDE_OUT;
+        else if (s.slideOut > 0) s.slideOut = Math.max(0, s.slideOut - dt);
+        if (pv.mode() == Parkour.Mode.NONE && s.slideOut > 0 && ground) {
+            s.accFwd *= 0.2f;
+            s.accSide *= 0.2f;
+            float k = 1 - s.slideOut / SLIDE_OUT;
+            Pose drive = new Pose();
+            drive.set(Bone.CHEST, 14, 0, 0).set(Bone.HEAD, -8, 0, 0);
+            drive.set(Bone.RIGHT_ARM, -34, 0, 7).set(Bone.RIGHT_FOREARM, 72, 0, 0);
+            drive.set(Bone.LEFT_ARM, 22, 0, -7).set(Bone.LEFT_FOREARM, 58, 0, 0);
+            drive.set(Bone.RIGHT_LEG, -24, 0, 2).set(Bone.RIGHT_SHIN, 30, 0, 0);
+            drive.set(Bone.LEFT_LEG, 12, 0, -2).set(Bone.LEFT_SHIN, 24, 0, 0);
+            Pose rise = Pose.lerp(slidePose(0.6f), drive, ease(Math.min(1, k / 0.45f)));
+            Pose mixed = Pose.lerp(o, rise, 1 - ease(MathHelper.clamp((k - 0.35f) / 0.65f, 0, 1)));
+            mixed.gait = o.gait;
+            return mixed;
+        }
         if (pv.mode() != Parkour.Mode.NONE) {
             Pose stand = new Pose();
             float k = pv.progress();
@@ -1762,6 +1783,8 @@ public final class Animator {
         out.offset[1] += MathHelper.sin(t * 1.6f) * 0.9f * hover * w;
         out.gait = false;
     }
+
+    private static final float SLIDE_OUT = 0.34f;
 
     private static float approach(float v, float target, float step) {
         return v < target ? Math.min(target, v + step) : Math.max(target, v - step);
