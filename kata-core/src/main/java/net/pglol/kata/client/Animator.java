@@ -572,9 +572,9 @@ public final class Animator {
             float drive = MathHelper.sin(MathHelper.PI * rise) * w;
             out.set(Bone.CHEST, Pose.PITCH, out.get(Bone.CHEST, Pose.PITCH) + 28 * drive);
             out.set(Bone.ROOT, Pose.PITCH, out.get(Bone.ROOT, Pose.PITCH) + 14 * drive);
-            Bone back = mirror ? Bone.RIGHT_LEG : Bone.LEFT_LEG, front = mirror ? Bone.LEFT_LEG : Bone.RIGHT_LEG;
-            out.set(back, Pose.PITCH, out.get(back, Pose.PITCH) + 40 * drive); // the bent leg drives back
-            out.set(front, Pose.PITCH, out.get(front, Pose.PITCH) - 50 * drive); // the other knee comes through
+            Bone bent = mirror ? Bone.RIGHT_LEG : Bone.LEFT_LEG, out2 = mirror ? Bone.LEFT_LEG : Bone.RIGHT_LEG;
+            out.set(bent, Pose.PITCH, out.get(bent, Pose.PITCH) + 40 * drive); // the bent leg drives back
+            out.set(out2, Pose.PITCH, out.get(out2, Pose.PITCH) - 50 * drive); // the other knee comes through
             out.set(Bone.RIGHT_ARM, Pose.PITCH, out.get(Bone.RIGHT_ARM, Pose.PITCH) + (mirror ? -45 : 35) * drive);
             out.set(Bone.LEFT_ARM, Pose.PITCH, out.get(Bone.LEFT_ARM, Pose.PITCH) + (mirror ? 35 : -45) * drive);
         }
