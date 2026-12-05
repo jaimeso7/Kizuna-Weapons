@@ -674,7 +674,9 @@ public final class Fight {
         boolean jumpNow = mc.options.jumpKey.isPressed() && mc.currentScreen == null;
         // A second jump needs the key let go of and pressed again after leaving the ground (this runs after
         // the move that lifted you, so the press you took off with must never count).
-        if (p.isOnGround() || p.isTouchingWater()) {
+        // (On a ladder, a chain or bars you're holding on, not in the air: jumping off is a jump off it, never
+        // a double jump or a flip.)
+        if (p.isOnGround() || p.isTouchingWater() || p.isClimbing() || Rigging.active() || Parkour.view(p).mode() != Parkour.Mode.NONE) {
             airTicks = 0;
             releasedInAir = false;
         } else {
