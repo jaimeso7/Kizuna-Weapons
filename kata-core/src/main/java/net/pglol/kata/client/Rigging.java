@@ -554,11 +554,14 @@ public final class Rigging {
                 gripR = feet + dy + 1.9;
                 gripL = feet + dy + 1.5;
             } else if (fwd > 0.1) {
+                // At the top with the next balcony's bars above: on up for them (looking down at this
+                // one's floor: over the rail onto it instead).
+                Double next = above ? null : barsAbove(w, feet);
+                boolean intoIt = p.getPitch() > 25;
                 if (above) startHop(p, 1, quickHop);
-                else if (!topOut(p, w, feet)) {
+                else if ((next != null && !intoIt) || !topOut(p, w, feet)) {
                     // Bars further up past a gap (the next balcony): a spring up for them, hands just
                     // catching the next.
-                    Double next = barsAbove(w, feet);
                     if (next != null) {
                         startHop(p, 1, true);
                         hopDist = next + 0.4 - Math.max(gripR, gripL);
@@ -596,8 +599,22 @@ public final class Rigging {
             leave(p, new Vec3d(0, -0.1, 0));
             return true;
         }
+        // Round the corner of a wall of bars (a balcony's): the body goes round the corner post on its
+        // hands, the view with it, onto the next face.
+        boolean turning = cornerTo != null;
+        if (turning) {
+            double ang = Math.atan2(side.x * cornerTo.z - side.z * cornerTo.x, side.dotProduct(cornerTo));
+            double turn = MathHelper.clamp(ang, -0.2, 0.2);
+            Vec3d next = Math.abs(ang) < 0.02 ? cornerTo : new Vec3d(side.x * Math.cos(turn) - side.z * Math.sin(turn), 0, side.x * Math.sin(turn) + side.z * Math.cos(turn)).normalize();
+            float was = (float) Math.toDegrees(Math.atan2(side.x, -side.z));
+            side = next;
+            float now = (float) Math.toDegrees(Math.atan2(side.x, -side.z));
+            p.setYaw(p.getYaw() + MathHelper.wrapDegrees(now - was));
+            p.setHeadYaw(p.getHeadYaw() + MathHelper.wrapDegrees(now - was));
+            if (next == cornerTo) cornerTo = null;
+        }
         // Round a chain, along a lattice.
-        int step = sw > 0.1f ? 1 : sw < -0.1f ? -1 : 0;
+        int step = turning ? 0 : sw > 0.1f ? 1 : sw < -0.1f ? -1 : 0;
         if (step != 0) {
             Vec3d right = new Vec3d(side.z, 0, -side.x); // to your right, facing it
             if (lattice) {
@@ -608,6 +625,15 @@ public final class Rigging {
                 boolean more = column(w, next.withY(MathHelper.floor(feet + 1.4))) || column(w, next.withY(MathHelper.floor(feet + 0.6)));
                 if (lateral > 0.5 && more) at = next.withY(at.getY());
                 if (lateral < 0.45 || more) p.move(MovementType.SELF, right.multiply(-step * (quickHop ? 0.16 : 0.11)));
+                else {
+                    // The end of this face: if the bars turn the corner away from you (round the outside of
+                    // a balcony), round it.
+                    Vec3d moveDir = right.multiply(-step);
+                    BlockPos inward = at.offset(Direction.getFacing(-side.x, 0, -side.z));
+                    boolean turns = column(w, inward.withY(MathHelper.floor(feet + 1.4))) || column(w, inward.withY(MathHelper.floor(feet + 0.6)));
+                    Vec3d spot = new Vec3d(at.getX() + 0.5, feet, at.getZ() + 0.5).add(moveDir.multiply(0.45));
+                    if (turns && clear(w, p, spot)) cornerTo = moveDir;
+                }
             } else {
                 // Round it to the side you press (your right is right), only if there's room for you there;
                 // the view goes round with you, so you keep facing it (no neck twisted off behind you).
@@ -628,7 +654,7 @@ public final class Rigging {
         Vec3d want = c.add(side.multiply(lattice ? 0.45 : 0.36));
         Vec3d now = p.getPos();
         double mx = want.x - now.x, mz = want.z - now.z;
-        if (lattice) {
+        if (lattice && !turning) {
             // Only the distance out from the face is held; across it the hands go where you move them.
             double out = mx * side.x + mz * side.z;
             mx = side.x * out;
@@ -714,7 +740,9 @@ public final class Rigging {
         float u = Math.min(1, overT / (float) OVER_TICKS);
         double k = smooth01(u);
         // Up first (the feet have to clear the top), then over, then down.
-        double clearY = overTop + 0.08;
+        // The hips go over at about the height of the top on the hand (the legs swing over it to the side),
+        // not lifted clear above it.
+        double clearY = overTop - 0.3;
         double y = u < 0.5 ? MathHelper.lerp(smooth01(u / 0.5f), overFrom.y, Math.max(clearY, overTo.y))
             : MathHelper.lerp(smooth01((u - 0.5f) / 0.5f), Math.max(clearY, overTo.y), overTo.y);
         double hk = smooth01((u - 0.2f) / 0.65f);
@@ -744,6 +772,25 @@ public final class Rigging {
     private static boolean hopRight;
     // Last tick's side of the column (the body is drawn between the two, so going round it is smooth).
     private static Vec3d prevSide = new Vec3d(0, 0, 1);
+    /** Going round the corner of a wall of bars: the face being turned to (null when not). */
+    private static Vec3d cornerTo;
+
+    /**
+     * A hand or foot on a wall of bars: where there's really bar under it (its own block's shape, not just
+     * its block), slid in towards the body along the face (to = where it slides towards) if it's off the
+     * end of it or at a gap.
+     */
+    private static Vec3d onBars(World w, Vec3d h, Vec3d out, Vec3d to) {
+        Vec3d along = new Vec3d(to.x - h.x, 0, to.z - h.z);
+        double len = along.length();
+        Vec3d u = len < 1e-4 ? Vec3d.ZERO : along.multiply(1 / len);
+        for (double k = 0; k <= len + 1e-6; k += 0.03) {
+            Vec3d q = h.add(u.multiply(k));
+            Vec3d in = q.subtract(out.multiply(0.08));
+            if (!w.isSpaceEmpty(new net.minecraft.util.math.Box(in.x - 0.07, q.y - 0.05, in.z - 0.07, in.x + 0.07, q.y + 0.05, in.z + 0.07))) return q;
+        }
+        return h;
+    }
 
     private static void startHop(ClientPlayerEntity p, int dir, boolean quick) {
         hopT = 0;
@@ -930,12 +977,12 @@ public final class Rigging {
     private static Vec3d mountHips(double u) {
         Vec3d f = perp(axis).multiply(mountFace);
         Vec3d bar = mountBar;
-        Vec3d chestAt = new Vec3d(bar.x, bar.y - 0.7, bar.z).subtract(f.multiply(0.46)); // chest to the chain, just behind it (never through it)
-        Vec3d over = bar.add(0, -0.35, 0).subtract(f.multiply(0.38)); // leaning over it
-        Vec3d support = bar.add(0, -0.05, 0).subtract(f.multiply(0.3)); // straight arms, the chain at the hips
+        Vec3d chestAt = new Vec3d(bar.x, bar.y - 0.7, bar.z).subtract(f.multiply(0.6)); // chest to the chain, just behind it (never through it)
+        Vec3d over = bar.add(0, -0.35, 0).subtract(f.multiply(0.5)); // leaning over it
+        Vec3d support = bar.add(0, -0.05, 0).subtract(f.multiply(0.4)); // straight arms, the chain at the hips
         // Both feet tucked up onto it behind the hands: the hips only a little above it, so the hands still
         // reach it.
-        Vec3d crouch = bar.add(0, 0.2, 0).subtract(f.multiply(0.2));
+        Vec3d crouch = bar.add(0, 0.2, 0).subtract(f.multiply(0.26));
         Vec3d stand = mountTo.add(0, HIPS, 0);
         if (u < PULL_END) {
             double k = smooth01((float) (u / PULL_END));
@@ -1577,6 +1624,12 @@ public final class Rigging {
                 }
                 Vec3d rh = c.add(out_.multiply(hx + (bulgeR ? bulge : 0))).add(right.multiply(spread + shR)).add(0, yr + upR, 0);
                 Vec3d lh = c.add(out_.multiply(hx + (bulgeL ? bulge : 0))).add(right.multiply(-spread + shL)).add(0, yl + upL, 0);
+                if (lat) {
+                    // Only on bar that's there: at the end of a run, a gap or a corner, a hand comes in.
+                    Vec3d mid = c.add(out_.multiply(hx));
+                    rh = onBars(w, rh, out_, mid.add(0, rh.y, 0));
+                    lh = onBars(w, lh, out_, mid.add(0, lh.y, 0));
+                }
                 out.set(Bone.RIGHT_ARM, -160, 0, 8).set(Bone.LEFT_ARM, -160, 0, -8).set(Bone.RIGHT_FOREARM, 30, 0, 0).set(Bone.LEFT_FOREARM, 30, 0, 0);
                 handTo(out, true, Animator.toModel(rh, pos, bodyYaw), new Vector3f(-1, 0.5f, 0.5f));
                 handTo(out, false, Animator.toModel(lh, pos, bodyYaw), new Vector3f(1, 0.5f, 0.5f));
@@ -1585,6 +1638,11 @@ public final class Rigging {
                 out.set(Bone.RIGHT_LEG, -40, 0, 8).set(Bone.LEFT_LEG, -40, 0, -8).set(Bone.RIGHT_SHIN, 60, 0, 0).set(Bone.LEFT_SHIN, 60, 0, 0);
                 org.joml.Matrix4f invRoot = Ragdoll.rootFrame(out).invert();
                 Vec3d rf = c.add(out_.multiply(fx)).add(right.multiply(fs + shL)).add(0, yf + upL, 0), lf = c.add(out_.multiply(fx)).add(right.multiply(-fs + shR)).add(0, yf + (lat ? 0.25 : 0.12) + upR, 0);
+                if (lat) {
+                    Vec3d mid = c.add(out_.multiply(fx));
+                    rf = onBars(w, rf, out_, mid.add(0, rf.y, 0));
+                    lf = onBars(w, lf, out_, mid.add(0, lf.y, 0));
+                }
                 Animator.stride(out, Bone.RIGHT_LEG, Bone.RIGHT_SHIN, new Vector3f(-1.9f, 12, 0), Animator.toModel(rf, pos, bodyYaw), invRoot);
                 Animator.stride(out, Bone.LEFT_LEG, Bone.LEFT_SHIN, new Vector3f(1.9f, 12, 0), Animator.toModel(lf, pos, bodyYaw), invRoot);
                 out.gait = false;

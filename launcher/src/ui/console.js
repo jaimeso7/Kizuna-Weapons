@@ -87,7 +87,15 @@
     $('state').className = 'state' + (s === 'running' ? ' running' : s === 'stopped' ? '' : ' busy');
     $('start').disabled = s !== 'stopped';
     $('stop').disabled = s === 'stopped';
+    $('restart').disabled = s !== 'running' && s !== 'stopped' || restarting;
+    // A restart: stopped cleanly, then straight back up.
+    if (restarting && s === 'stopped') {
+      restarting = false;
+      line('Restarting…');
+      $('start').click();
+    }
   }
+  let restarting = false;
   K.on('host', (d) => {
     if (key && d.key !== key) return;
     if (d.lines) d.lines.forEach(line);
@@ -110,7 +118,17 @@
     state('updating');
     K.hostStart(id, ch);
   });
-  $('stop').addEventListener('click', () => K.hostStop(id, ch));
+  $('stop').addEventListener('click', () => {
+    restarting = false;
+    K.hostStop(id, ch);
+  });
+  $('restart').addEventListener('click', () => {
+    if ($('state').textContent === LABEL.stopped) return $('start').click();
+    restarting = true;
+    $('restart').disabled = true;
+    line('Stopping to restart…');
+    K.hostStop(id, ch);
+  });
   $('cmd-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const v = $('cmd').value.trim();

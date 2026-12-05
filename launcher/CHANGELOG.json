@@ -1,4 +1,7 @@
 {
+  "0.80.0": [
+    "Server console: a Restart button (stops the server cleanly, then starts it again), and the status badge sits level with the text beside it."
+  ],
   "0.74.0": [
     "Sign in with your Microsoft account: the launcher now uses Kizuna's approved Microsoft app, so you play as your real Minecraft account (the test sign-in is gone).",
     "Your party and friends are tied to your real Minecraft name."

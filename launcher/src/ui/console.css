@@ -17,10 +17,10 @@ header { display: flex; align-items: center; gap: 10px; padding: 10px 14px; bord
 .title b { display: block; font: 15px 'Dela Gothic One', sans-serif; font-weight: 400; letter-spacing: 0.04em; }
 .title small { display: block; font: 11px 'Pixelify Sans', monospace; color: var(--soft); letter-spacing: 0.08em; text-transform: uppercase; }
 .grow { flex: 1; }
-.state { font: 11px 'Pixelify Sans', monospace; letter-spacing: 0.1em; text-transform: uppercase; padding: 3px 9px; border: 1px solid var(--line2); color: var(--soft); }
+.state { display: inline-flex; align-items: center; height: 24px; line-height: 1; font: 11px/1 'Pixelify Sans', monospace; letter-spacing: 0.1em; text-transform: uppercase; padding: 0 9px 2px; border: 1px solid var(--line2); color: var(--soft); }
 .state.running { border-color: var(--ok); color: var(--ok); }
 .state.busy { border-color: var(--warn); color: var(--warn); }
-.players { font: 11px 'Pixelify Sans', monospace; color: var(--accent2); letter-spacing: 0.06em; }
+.players { display: inline-flex; align-items: center; height: 24px; padding-bottom: 2px; font: 11px/1 'Pixelify Sans', monospace; color: var(--accent2); letter-spacing: 0.06em; }
 button { height: 28px; padding: 0 14px; border: 1px solid var(--line2); background: var(--panel); color: var(--text); font: 600 12px 'Zen Kaku Gothic New', sans-serif; cursor: pointer; transition: background 0.12s, border-color 0.12s; }
 button:hover:not(:disabled) { border-color: var(--text); background: rgba(255, 255, 255, 0.08); }
 button.go { background: var(--accent); border-color: var(--accent); color: #fff; }

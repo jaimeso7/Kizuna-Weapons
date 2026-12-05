@@ -53,6 +53,7 @@ public final class Locomotion {
 
     private static int offLadder;
     private static boolean ladderJump;
+    private static float ladderLean;
 
     /**
      * On a ladder (off the ground): you hold it. Forward (whichever way you look) climbs, back slides down
@@ -92,7 +93,11 @@ public final class Locomotion {
         float fwd = p.input.movementForward;
         double vy = fwd > 0.1f ? 0.12 : 0;
         // Held to the rungs: right up against the wall, centred on the ladder (eased, never a snap).
-        Vec3d hold = new Vec3d(lb.getX() + 0.5 - n.x * 0.19, 0, lb.getZ() + 0.5 - n.z * 0.19);
+        // A and D lean the body out to that side on the rails (a little, the hands staying on).
+        Vec3d right = new Vec3d(n.z, 0, -n.x);
+        float want = -p.input.movementSideways * 0.28f;
+        ladderLean += MathHelper.clamp(want - ladderLean, -0.05f, 0.05f);
+        Vec3d hold = new Vec3d(lb.getX() + 0.5 - n.x * 0.19, 0, lb.getZ() + 0.5 - n.z * 0.19).add(right.multiply(ladderLean));
         double dx = (hold.x - p.getX()) * 0.5, dz = (hold.z - p.getZ()) * 0.5;
         // Climbing at the top: the push into the wall is what steps you off onto it.
         if (fwd > 0.1f) {

@@ -2153,7 +2153,8 @@ public final class Parkour {
                 Vec3d f = new Vec3d(dir.getOffsetX(), 0, dir.getOffsetZ());
                 double mid = (railNear + railFar) / 2, end = railFar + 0.32;
                 double sNow = Math.min(end, ticks * vaultSpeed);
-                double clear = railTop + 0.05 - railFeet;
+                // The feet a little under the top at the crossing: the legs are swung over beside it.
+                double clear = Math.max(0.35, railTop - 0.3 - railFeet);
                 double y;
                 if (sNow < mid) y = railFeet + clear * MathHelper.sin((float) (Math.PI / 2 * sNow / mid));
                 else y = railFeet + clear - 0.22 * Math.pow((sNow - mid) / Math.max(0.05, end - mid), 2);
