@@ -90,6 +90,9 @@ public final class KataCam {
     static float zoomNow;
     private static Vec3d leanNow = Vec3d.ZERO;
     private static double camLen = Double.NaN;
+    /** Holding on: the eye the view rides (smoothed), and how far the camera has dipped under what's held. */
+    private static Vec3d calmEye;
+    private static double dodgeNow;
 
     public static Cam camera(float td) {
         long now = Util.getMeasuringTimeMs();
@@ -131,6 +134,13 @@ public final class KataCam {
         if (Float.isNaN(eyeNow)) eyeNow = eyeWant;
         eyeNow += (eyeWant - eyeNow) * (1 - (float) Math.exp(-dt * 7));
         Vec3d eye = p.getLerpedPos(td).add(0, eyeNow, 0);
+        // Holding on (a chain, bars, a rope): the view rides a calm average of the body, not every sway of
+        // it back and forth under the hands.
+        boolean holding = Rigging.active();
+        if (holding) {
+            calmEye = calmEye == null || calmEye.squaredDistanceTo(eye) > 4 ? eye : calmEye.lerp(eye, 1 - Math.exp(-dt * 2.5));
+            eye = calmEye;
+        } else calmEye = null;
         float yaw = p.getYaw(td), pitch = p.getPitch(td);
         Vec3d fwd = Vec3d.fromPolar(pitch, yaw);
         float yr = yaw * MathHelper.RADIANS_PER_DEGREE;
@@ -169,6 +179,21 @@ public final class KataCam {
         // far enough that nothing is ever inside the view; in at once (no clipping), back out gently.
         Vec3d pivot = eye.add(up.multiply(Math.max(0, cfg.height) * 0.5));
         Vec3d target = eye.add(offset);
+        // Hanging under a chain looking down, the camera behind and above would have the chain between it
+        // and you: it dips under it instead (eased) rather than being pulled into your head.
+        double dodgeWant = 0;
+        if (holding) {
+            for (double drop = 0; drop <= 1.6; drop += 0.2) {
+                Vec3d t2 = target.add(0, -drop, 0);
+                var h2 = mc.world.raycast(new RaycastContext(pivot, t2, RaycastContext.ShapeType.OUTLINE, RaycastContext.FluidHandling.NONE, p));
+                if (h2.getType() == HitResult.Type.MISS) {
+                    dodgeWant = drop;
+                    break;
+                }
+            }
+        }
+        dodgeNow += (dodgeWant - dodgeNow) * (1 - Math.exp(-dt * 5));
+        target = target.add(0, -dodgeNow, 0);
         Vec3d d = target.subtract(pivot);
         double len = Math.max(0.01, d.length());
         double ok = len;

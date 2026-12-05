@@ -169,7 +169,7 @@ public final class Parkour {
     static float reaching(PlayerEntity p, float dt) {
         if (p != MinecraftClient.getInstance().player) return 0;
         float want = mode == Mode.NONE ? reachWant : 0;
-        reachShown += (want - reachShown) * Math.min(1, dt * (want > reachShown ? 14 : 6));
+        reachShown += (want - reachShown) * Math.min(1, dt * (want > reachShown ? 24 : 6));
         return reachShown;
     }
     private static int pressAge = 99, intentAge;
@@ -476,9 +476,31 @@ public final class Parkour {
 
     /** Still a lip at the hands from a hang at 'at' (wherever off the face the body hangs). */
     private static boolean stillHeld(ClientPlayerEntity p, Vec3d at) {
+        if (heldFacing(p, at)) return true;
+        // Facing the wrong way for the lip (turned round in a catch): face the one that's really there.
+        Direction keep = dir;
+        for (Direction d : Direction.Type.HORIZONTAL) {
+            if (d == keep) continue;
+            dir = d;
+            if (heldFacing(p, at)) {
+                if (Rigging.trace) p.sendMessage(net.minecraft.text.Text.literal("hang: lip found facing " + d + " (was " + keep + ")"), false);
+                plant = null;
+                return true;
+            }
+        }
+        dir = keep;
+        return false;
+    }
+
+    private static boolean heldFacing(ClientPlayerEntity p, Vec3d at) {
         Vec3d f = new Vec3d(dir.getOffsetX(), 0, dir.getOffsetZ());
         for (double k = 0; k <= 0.41; k += 0.1)
-            if (lip(p, at.add(f.multiply(k)), at.y, HANG_H - 0.15, HANG_H + 0.15) != null) return true;
+            if (lip(p, at.add(f.multiply(k)), at.y, HANG_H - 0.25, HANG_H + 0.25) != null) return true;
+        // Or simply: the ledge is still under the hands where they hold.
+        Vec3d[] h = handPoints(p.getWorld(), at, dir, ledgeY);
+        for (Vec3d q : h)
+            if (q != null && Math.abs(q.y - ledgeY) < 0.3 && ledgeUnder(p.getWorld(), new Box(q.x - 0.1, ledgeY - 0.12, q.z - 0.1, q.x + 0.1, ledgeY - 0.005, q.z + 0.1))
+                && empty(p, new Box(q.x - 0.08, ledgeY + 0.02, q.z - 0.08, q.x + 0.08, ledgeY + 0.3, q.z + 0.08))) return true;
         return false;
     }
 
@@ -665,13 +687,13 @@ public final class Parkour {
                     if (railAt != null && vault(p, at, at.y, railAt)) break;
                 }
                 if (ground && fwd > 0.1 && Move.mode == Move.Mode.RUN && Math.max(lastVel.horizontalLength(), p.getVelocity().horizontalLength()) > 0.12 && wall(p, at, 0.1, 0.9)) {
-                    Double low = ledge(p, at, at.y, 0.45, 1.3);
+                    Double low = ledge(p, at, at.y, 0.62, 1.3); // (a slab or a step: just stepped up)
                     if (low == null) low = fenceTop(p, at, at.y);
                     if (low != null && vault(p, at, at.y, low)) break;
                 }
                 if (justJumped && fwd > 0.1) {
                     double feet = groundY;
-                    Double low = ledge(p, at, feet, 0.5, 1.6);
+                    Double low = ledge(p, at, feet, 0.62, 1.6);
                     if (low == null) low = fenceTop(p, at, feet);
                     if (low != null && Move.mode != Move.Mode.WALK && vault(p, at, feet, low)) break;
                     // Full run into a wall with nothing low to get onto: run up it.
@@ -795,7 +817,7 @@ public final class Parkour {
                         else startPath(p, Mode.PULL, ledgeY);
                     }
                 } else if (!stillHeld(p, at)) {
-                    if (Rigging.trace) p.sendMessage(net.minecraft.text.Text.literal(String.format(java.util.Locale.ROOT, "hang: no lip at the hands (feet %.2f, ledge %.2f)", at.y, ledgeY)), false);
+                    if (Rigging.trace) p.sendMessage(net.minecraft.text.Text.literal(String.format(java.util.Locale.ROOT, "hang: no lip at the hands (feet %.2f, ledge %.2f, facing %s, at %.2f %.2f)", at.y, ledgeY, dir, at.x, at.z)), false);
                     drop(p, 0); // the lip went (broken, or slid off the end)
                 }
             }
@@ -1080,7 +1102,7 @@ public final class Parkour {
         var above = w.getBlockState(b.up());
         if (!above.getCollisionShape(w, b.up()).isEmpty()) return null;
         double top = b.getY() + st.getCollisionShape(w, b).getMax(Direction.Axis.Y);
-        return top - feet <= 1.6 ? top : null;
+        return top - feet <= 1.6 && top - feet >= 0.62 ? top : null;
     }
 
     /** A fence, a wall, railings or bars (or a shut gate): a rail to vault, held on its top. */

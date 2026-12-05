@@ -309,8 +309,10 @@ public final class Animator {
         // In the air at an edge ahead: arms up and out for it, a knee coming up, the body stretching.
         float reachK = Parkour.reaching(p, dt);
         if (reachK > 0.01f) {
-            Fluid.toward(out, Bone.RIGHT_ARM, reachK, -165, 0, 10);
-            Fluid.toward(out, Bone.LEFT_ARM, reachK, -158, 0, -12);
+            // Straight up in front (the angles eased, not the shortest turn: an arm swung back from the run
+            // comes forward and up, never round behind).
+            out.set(Bone.RIGHT_ARM, MathHelper.lerp(reachK, out.get(Bone.RIGHT_ARM, Pose.PITCH), -165), MathHelper.lerp(reachK, out.get(Bone.RIGHT_ARM, Pose.YAW), 0), MathHelper.lerp(reachK, out.get(Bone.RIGHT_ARM, Pose.ROLL), 10));
+            out.set(Bone.LEFT_ARM, MathHelper.lerp(reachK, out.get(Bone.LEFT_ARM, Pose.PITCH), -158), MathHelper.lerp(reachK, out.get(Bone.LEFT_ARM, Pose.YAW), 0), MathHelper.lerp(reachK, out.get(Bone.LEFT_ARM, Pose.ROLL), -12));
             Fluid.toward(out, Bone.RIGHT_FOREARM, reachK, 12, 0, 0);
             Fluid.toward(out, Bone.LEFT_FOREARM, reachK, 16, 0, 0);
             // The hands go for the lip itself (where it really is, as the body closes on it), the

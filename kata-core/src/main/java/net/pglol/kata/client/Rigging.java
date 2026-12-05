@@ -568,7 +568,7 @@ public final class Rigging {
             }
             double turn = orbitW;
             Vec3d next = new Vec3d(side.x * Math.cos(turn) - side.z * Math.sin(turn), 0, side.x * Math.sin(turn) + side.z * Math.cos(turn)).normalize();
-            Vec3d spot = new Vec3d(at.getX() + 0.5, p.getY(), at.getZ() + 0.5).add(next.multiply(0.36));
+            Vec3d spot = new Vec3d(at.getX() + 0.5, p.getY(), at.getZ() + 0.5).add(next.multiply(CHAIN_R));
             if (clear(w, p, spot)) {
                 prevSide = side;
                 side = next;
@@ -660,8 +660,7 @@ public final class Rigging {
             float was = (float) Math.toDegrees(Math.atan2(side.x, -side.z));
             side = next;
             float now = (float) Math.toDegrees(Math.atan2(side.x, -side.z));
-            p.setYaw(p.getYaw() + MathHelper.wrapDegrees(now - was));
-            p.setHeadYaw(p.getHeadYaw() + MathHelper.wrapDegrees(now - was));
+            Fight.guide(MathHelper.wrapDegrees(now - was));
             if (next == cornerTo) cornerTo = null;
         }
         // Round a chain, along a lattice.
@@ -690,19 +689,18 @@ public final class Rigging {
                 // the view goes round with you, so you keep facing it (no neck twisted off behind you).
                 double turn = step * 0.12;
                 Vec3d next = new Vec3d(side.x * Math.cos(turn) - side.z * Math.sin(turn), 0, side.x * Math.sin(turn) + side.z * Math.cos(turn)).normalize();
-                Vec3d spot = new Vec3d(at.getX() + 0.5, feet, at.getZ() + 0.5).add(next.multiply(0.36));
+                Vec3d spot = new Vec3d(at.getX() + 0.5, feet, at.getZ() + 0.5).add(next.multiply(CHAIN_R));
                 if (clear(w, p, spot)) {
                     float was = (float) Math.toDegrees(Math.atan2(side.x, -side.z));
                     side = next;
                     float now = (float) Math.toDegrees(Math.atan2(side.x, -side.z));
-                    p.setYaw(p.getYaw() + MathHelper.wrapDegrees(now - was));
-                    p.setHeadYaw(p.getHeadYaw() + MathHelper.wrapDegrees(now - was));
+                    Fight.guide(MathHelper.wrapDegrees(now - was)); // the view eased round with you, every frame
                 }
             }
         }
         // Held at the column's side (lattice: slide sideways freely across it).
         Vec3d c = new Vec3d(at.getX() + 0.5, 0, at.getZ() + 0.5);
-        Vec3d want = c.add(side.multiply(lattice ? 0.45 : 0.36));
+        Vec3d want = c.add(side.multiply(lattice ? 0.45 : CHAIN_R));
         Vec3d now = p.getPos();
         double mx = want.x - now.x, mz = want.z - now.z;
         if (lattice && !turning) {
@@ -830,6 +828,9 @@ public final class Rigging {
     private static boolean hopRight;
     // Last tick's side of the column (the body is drawn between the two, so going round it is smooth).
     private static Vec3d prevSide = new Vec3d(0, 0, 1);
+    /** How far the body is held off a chain it climbs: its half width and the chain's, and a hair. */
+    private static final double CHAIN_R = 0.41;
+
     /** Swinging round a chain on one hand after catching it at speed: turn a tick (signed), and the speed. */
     private static double orbitW, orbitSpeed;
 
@@ -1141,7 +1142,10 @@ public final class Rigging {
                 for (int z = MathHelper.floor(box.minZ); z <= MathHelper.floor(box.maxZ); z++) {
                     m.set(x, y, z);
                     BlockState s = w.getBlockState(m);
-                    if (s.isAir() || grip(s)) continue;
+                    if (s.isAir()) continue;
+                    // A chain or rod is what you hold (passed by); a fence, bars or a post under a line you're
+                    // hanging from or standing on is in the way (only a wall of bars you climb is held).
+                    if (s.getBlock() instanceof ChainBlock || s.getBlock() instanceof RodBlock || (grip(s) && mode == Mode.CLIMB)) continue;
                     var shape = s.getCollisionShape(w, m);
                     for (net.minecraft.util.math.Box b : shape.getBoundingBoxes()) if (b.offset(x, y, z).intersects(box)) return false;
                 }
@@ -1410,6 +1414,10 @@ public final class Rigging {
         out.set(Bone.CHEST, sliding ? 4 : 10, 0, 0);
         out.set(Bone.RIGHT_ARM, -150, 0, 10).set(Bone.LEFT_ARM, -150, 0, -10).set(Bone.RIGHT_FOREARM, 40, 0, 0).set(Bone.LEFT_FOREARM, 40, 0, 0);
         out.set(Bone.RIGHT_LEG, -35, 0, 6).set(Bone.LEFT_LEG, -35, 0, -6).set(Bone.RIGHT_SHIN, 60, 0, 0).set(Bone.LEFT_SHIN, 60, 0, 0);
+        // The top of the ladder (and of the wall it's on): the hands hold the edge there, never the air above.
+        BlockPos tb = lb;
+        while (p.getWorld().getBlockState(tb.up()).getBlock() instanceof net.minecraft.block.LadderBlock) tb = tb.up();
+        double topY = tb.getY() + 1;
         Vec3d rh, lh, rf, lf;
         if (!sliding) {
             double ph = pos.y / 0.5 * Math.PI;
@@ -1424,6 +1432,9 @@ public final class Rigging {
             rf = c.add(n.multiply(0.1)).add(right.multiply(0.31)).add(0, pos.y + 0.12, 0);
             lf = c.add(n.multiply(0.1)).add(right.multiply(-0.31)).add(0, pos.y + 0.12, 0);
         }
+        Vec3d edge = c.subtract(n.multiply(0.2));
+        if (rh.y > topY - 0.02) rh = new Vec3d(edge.x, topY + 0.02, edge.z).add(right.multiply(0.24));
+        if (lh.y > topY - 0.02) lh = new Vec3d(edge.x, topY + 0.02, edge.z).add(right.multiply(-0.24));
         handTo(out, true, Animator.toModel(rh, pos, bodyYaw), new Vector3f(-1, 0.6f, 0.4f));
         handTo(out, false, Animator.toModel(lh, pos, bodyYaw), new Vector3f(1, 0.6f, 0.4f));
         org.joml.Matrix4f invRoot = Ragdoll.rootFrame(out).invert();

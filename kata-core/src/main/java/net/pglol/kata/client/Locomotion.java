@@ -97,6 +97,11 @@ public final class Locomotion {
             return true;
         }
         double vy = fwd > 0.1f ? 0.12 : 0;
+        // Come onto it from the top (backed off the edge): the body lowers itself down it until the hands
+        // are on the edge and the feet on the rungs, rather than stopping stood up out of it.
+        net.minecraft.util.math.BlockPos tb = lb;
+        while (p.getWorld().getBlockState(tb.up()).getBlock() instanceof net.minecraft.block.LadderBlock) tb = tb.up();
+        if (fwd <= 0.1f && tb.getY() + 1 - p.getY() < 1.55) vy = -0.09;
         // Held to the rungs: right up against the wall, centred on the ladder (eased, never a snap).
         // A and D lean the body out to that side on the rails (a little, the hands staying on).
         Vec3d right = new Vec3d(n.z, 0, -n.x);
