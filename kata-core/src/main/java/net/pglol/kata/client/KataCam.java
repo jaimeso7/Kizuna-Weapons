@@ -137,8 +137,13 @@ public final class KataCam {
         // Holding on (a chain, bars, a rope): the view rides a calm average of the body, not every sway of
         // it back and forth under the hands.
         boolean holding = Rigging.active();
-        if (holding) {
-            calmEye = calmEye == null || calmEye.squaredDistanceTo(eye) > 4 ? eye : calmEye.lerp(eye, 1 - Math.exp(-dt * 2.5));
+        // (Only hanging, where the body swings under the hands: on the move along it, running on it, the
+        // view stays with you.)
+        if (Rigging.of(p) == Rigging.Mode.HANG) {
+            if (calmEye == null) calmEye = eye;
+            calmEye = calmEye.lerp(eye, 1 - Math.exp(-dt * 4));
+            Vec3d lag = calmEye.subtract(eye);
+            if (lag.length() > 0.35) calmEye = eye.add(lag.normalize().multiply(0.35)); // trailing a little, never left behind
             eye = calmEye;
         } else calmEye = null;
         float yaw = p.getYaw(td), pitch = p.getPitch(td);
