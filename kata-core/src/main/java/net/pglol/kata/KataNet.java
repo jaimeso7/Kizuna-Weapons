@@ -118,6 +118,8 @@ public final class KataNet {
     public static final int CLINCH = 45, CLINCH_HIT = 46, CLINCH_THROW = 47, STRUGGLE = 48, HOLD = 49, GRIP = 50, CLINCH_TRY = 51, THROW_AIM = 52;
     /** A bow (C2S asks to; back out to everyone around, for the pose), and an event asking for one (a = 1 on, 0 off). */
     public static final int BOW = 53, BOW_ASK = 54;
+    /** Flying (creative) on or off (a = 1/0): back out to everyone around, so they see the flight as it is. */
+    public static final int FLY = 55;
 
     /** Act mode meaning "crouched to catch a landing" (for the server's fall damage; not shown). */
     public static final int BRACE = 31;
@@ -174,6 +176,7 @@ public final class KataNet {
         PayloadTypeRegistry.playS2C().register(GearOf.ID, GearOf.CODEC);
         ServerPlayNetworking.registerGlobalReceiver(Rag.ID, (payload, ctx) -> {
             ServerPlayerEntity p = ctx.player();
+            Fighting.ragged(p); // lying there (or getting up off the ground): grabbable by the collar
             for (ServerPlayerEntity other : PlayerLookup.tracking(p)) {
                 if (other != p && ServerPlayNetworking.canSend(other, RagOf.ID)) ServerPlayNetworking.send(other, new RagOf(p.getId(), payload.points()));
             }
@@ -203,6 +206,7 @@ public final class KataNet {
                 case STRUGGLE -> Grapple.struggle(p, payload.a());
                 case CLINCH_TRY -> Fighting.relay(p, CLINCH_TRY, 0); // the reach for a grab, for everyone to see
                 case BOW -> Courtesy.bow(p);
+                case FLY -> Fighting.relay(p, FLY, payload.a() != 0 && p.getAbilities().allowFlying ? 1 : 0); // (allowed to: the flying flag itself may land a moment after)
                 case THROW_AIM -> { if (Grapple.busy(p)) Fighting.relay(p, THROW_AIM, payload.a()); } // winding up a throw (1) or not (0)
                 case PICKUP -> Kit.pickup(p, payload.a());
                 case KIT -> Kit.handle(p, payload.a(), payload.b());

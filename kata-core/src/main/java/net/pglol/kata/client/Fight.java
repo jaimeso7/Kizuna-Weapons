@@ -657,6 +657,15 @@ public final class Fight {
     }
 
     static void tick(MinecraftClient mc) {
+        if (mc.player != null) {
+            // Flying (creative): tell the others when it changes, and now and then for anyone who came near.
+            boolean fl = mc.player.getAbilities().flying;
+            if (fl != flyWas || (fl && ++flyEvery % 60 == 0)) send(KataNet.FLY, fl ? 1 : 0, 0);
+            flyWas = fl;
+        } else {
+            FLYING.clear();
+            flyWas = false;
+        }
         ClientPlayerEntity p = mc.player;
         if (p == null) {
             target = -1;
@@ -1373,7 +1382,7 @@ public final class Fight {
         boolean after = nextHit >= cur.hits() || left < 0;
         int ticks = after ? 3 : Math.max(1, Math.round(left * 20));
         Vec3d need = want.subtract(p.getPos()).multiply(1.0 / ticks);
-        double hs = Math.hypot(need.x, need.z), cap = 0.85; // (the strike's own drive carries you after them)
+        double hs = Math.hypot(need.x, need.z), cap = 1.0; // (the strike's own drive carries you after them)
         if (hs > cap) need = new Vec3d(need.x * cap / hs, need.y, need.z * cap / hs);
         // Gravity takes some of each tick back: allowed for, so the height is met, not fallen short of.
         double vy = MathHelper.clamp(need.y + 0.04, -0.4, 0.38);
@@ -1381,7 +1390,7 @@ public final class Fight {
         // After it lands: the follow-through carries you on after them (the same way they went), ready for
         // the next, rather than stopping dead where you hit them.
         if (after) need = need.add(new Vec3d(tgV.x, 0, tgV.z).multiply(0.7));
-        double k = after ? 0.4 : 0.6;
+        double k = after ? 0.45 : 0.75;
         p.setVelocity(MathHelper.lerp(k, v.x, need.x), MathHelper.lerp(k, v.y, vy), MathHelper.lerp(k, v.z, need.z));
         // Square up to them (a little each tick, never a snap), unless locked on (then the view is theirs).
         if (target < 0) {
@@ -1751,7 +1760,10 @@ public final class Fight {
         // the limb's thickness, against every body's limbs and torso; the crosshair doesn't come into it.
         if (limbNow != null) {
             Vec3d from = limbPrev != null ? limbPrev : limbNow;
-            Hitbox.Contact c = Hitbox.sweep(nearby(p), 1, from, limbNow, cur.leg() ? 0.2 : 0.16);
+            // (Against the bodies as drawn in the same frame the limb was: a body flying through the air is
+            // drawn a little behind where it is this tick, and the limb that visibly meets it must count.)
+            double rr = (cur.leg() ? 0.2 : 0.16) + (cur.from() == Fighting.From.AIR ? 0.12 : 0);
+            Hitbox.Contact c = Hitbox.sweep(nearby(p), limbTd, from, limbNow, rr);
             if (c == null) return -1;
             lastPart = c.hit().part();
             return c.entity().getId();
@@ -1991,6 +2003,18 @@ public final class Fight {
         return Math.min(1, v + Math.max(0, secs(at) - 1) / 4f);
     }
     private static final Map<Integer, Long> POISE_AT = new HashMap<>();
+    /** The frame (tick fraction) the striking limb was last placed in. */
+    private static float limbTd = 1;
+    /** Others flying (as they told the server), so their flight shows exactly, not guessed from movement. */
+    private static final java.util.Set<Integer> FLYING = new java.util.HashSet<>();
+    private static boolean flyWas;
+    private static int flyEvery;
+
+    /** Is this player flying: yours exactly, others' as their client said. */
+    public static boolean flying(PlayerEntity p) {
+        if (mine(p)) return p.getAbilities().flying && !p.isSpectator();
+        return FLYING.contains(p.getId()) && !p.isSpectator() && !p.isOnGround();
+    }
     /** Each other fighter's style (its number), as the server tells it. */
     private static final Map<Integer, Integer> STYLE_OF = new HashMap<>();
     private static final Map<Integer, Float> STANCE_W = new HashMap<>();
@@ -2018,7 +2042,15 @@ public final class Fight {
         String st = styleIdOf(p);
         if (st == null) return;
         Pose want = out.copy();
-        styleStance(st, want);
+        boolean mirror = leftStance(p);
+        styleStance(st, want, mirror);
+        // Keep the turn to the stance's side (bodyTurn, already on the root) and only add how much more or
+        // less bladed the style stands than the usual 30 degrees; the head turns back by as much to keep
+        // looking at them.
+        float sgn = mirror ? -1 : 1, extra = want.get(Bone.ROOT, Pose.YAW) - 30 * sgn;
+        if (st.endsWith("senpu")) extra = -0.7f * 30 * sgn; // the horse stance stands square on
+        want.set(Bone.ROOT, Pose.YAW, out.get(Bone.ROOT, Pose.YAW) + extra);
+        want.set(Bone.HEAD, Pose.YAW, out.get(Bone.HEAD, Pose.YAW) - extra * 0.85f);
         boolean moving = Math.hypot(p.getX() - p.prevX, p.getZ() - p.prevZ) > 0.03;
         Bone[] upper = {Bone.ROOT, Bone.CHEST, Bone.HEAD, Bone.RIGHT_ARM, Bone.LEFT_ARM, Bone.RIGHT_FOREARM, Bone.LEFT_FOREARM};
         Bone[] all = {Bone.ROOT, Bone.CHEST, Bone.HEAD, Bone.RIGHT_ARM, Bone.LEFT_ARM, Bone.RIGHT_FOREARM, Bone.LEFT_FOREARM, Bone.RIGHT_LEG, Bone.LEFT_LEG, Bone.RIGHT_SHIN, Bone.LEFT_SHIN};
@@ -2306,6 +2338,7 @@ public final class Fight {
                 if ((a >> 16 & 1) != 0) HANGS.put(entity, clock() + (a & 0xFFFF) * 50_000_000L);
             }
             case KataNet.STYLE -> STYLE_OF.put(entity, a);
+            case KataNet.FLY -> { if (a != 0) FLYING.add(entity); else FLYING.remove(entity); }
             case KataNet.CONCUSS -> CONCUSSED.put(entity, clock() + a * 50_000_000L);
             case KataNet.STANCE -> {
                 STANCES.put(entity, MathHelper.clamp(a, 0, 3));
@@ -2497,6 +2530,26 @@ public final class Fight {
      * chambered at the hip. Tenkyaku (the kicks): hands low and loose, upright, light on the feet.
      * Senpu: open hands wide, palms out, arms rounded. (The base guard otherwise: hands at the chin.)
      */
+    /** The style's stance on the side you stand: authored leading for the right-side stances, mirrored for the left. */
+    static void styleStance(String style, Pose g, boolean mirror) {
+        styleStance(style, g);
+        if (style == null || !mirror) return;
+        Bone[][] pairs = {{Bone.LEFT_ARM, Bone.RIGHT_ARM}, {Bone.LEFT_FOREARM, Bone.RIGHT_FOREARM}, {Bone.LEFT_LEG, Bone.RIGHT_LEG}, {Bone.LEFT_SHIN, Bone.RIGHT_SHIN}};
+        for (Bone[] pr : pairs) {
+            float lp = g.get(pr[0], Pose.PITCH), ly = g.get(pr[0], Pose.YAW), lr = g.get(pr[0], Pose.ROLL);
+            g.set(pr[0], g.get(pr[1], Pose.PITCH), -g.get(pr[1], Pose.YAW), -g.get(pr[1], Pose.ROLL));
+            g.set(pr[1], lp, -ly, -lr);
+        }
+        for (Bone b : new Bone[] {Bone.ROOT, Bone.CHEST, Bone.HEAD})
+            g.set(b, g.get(b, Pose.PITCH), -g.get(b, Pose.YAW), -g.get(b, Pose.ROLL));
+    }
+
+    /** Which way someone stands: true for the left-side stances (the style's stance is mirrored for them). */
+    static boolean leftStance(PlayerEntity p) {
+        int s = mine(p) ? stance : STANCES.getOrDefault(p.getId(), Fighting.TR);
+        return !Fighting.rightSide(s);
+    }
+
     static void styleStance(String style, Pose g) {
         if (style == null) return;
         switch (style.substring(style.indexOf(':') + 1)) {
@@ -2557,7 +2610,12 @@ public final class Fight {
             g.set(Bone.LEFT_ARM, Pose.PITCH, g.get(Bone.LEFT_ARM, Pose.PITCH) - 6);
             g.set(Bone.RIGHT_FOREARM, Pose.PITCH, 108);
             g.set(Bone.LEFT_FOREARM, Pose.PITCH, 112);
-            if (mine(p)) styleStance(Deck.style().id(), g);
+            // In your own style, on the side you stand. The body's turn to that side is bodyTurn's (on the
+            // root), so the style doesn't set it here: only its stance, hands and legs.
+            float ry = g.get(Bone.ROOT, Pose.YAW), hy = g.get(Bone.HEAD, Pose.YAW);
+            styleStance(styleIdOf(p), g, leftStance(p));
+            g.set(Bone.ROOT, Pose.YAW, ry);
+            g.set(Bone.HEAD, Pose.YAW, hy);
         }
         if (guardUp(p)) {
             // Turned to a side: the body and guard face that way, the arm on that side higher and out.
@@ -2932,6 +2990,7 @@ public final class Fight {
         if (m.from() == Fighting.From.AIR || m.heavy() || wind_) trail(p.getId(), right ? Ragdoll.RH : Ragdoll.LH, m.heavy());
         if (mine(p) && cur != null) {
             limbPrev = limbNow;
+            limbTd = td;
             Vector3f[] jt = Ragdoll.joints(out);
             limbNow = Ragdoll.toWorld(jt[right ? Ragdoll.RH : Ragdoll.LH], pos, bodyYaw);
             limbMidPrev = limbMid;
@@ -3107,6 +3166,7 @@ public final class Fight {
         }
         if (mine(p) && cur != null) {
             limbPrev = limbNow;
+            limbTd = td;
             Vector3f[] j = Ragdoll.joints(out);
             limbNow = Ragdoll.toWorld(m.path() == Path.KNEE ? j[right ? Ragdoll.RK : Ragdoll.LK] : j[right ? Ragdoll.RF : Ragdoll.LF], pos, bodyYaw);
             limbMidPrev = limbMid;

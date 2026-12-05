@@ -38,8 +38,7 @@ public final class FlightFx {
         burst(mc.player);
         for (AbstractClientPlayerEntity pl : mc.world.getPlayers()) {
             boolean me = pl == mc.player;
-            boolean flying = me ? pl.getAbilities().flying && !pl.isSpectator()
-                : pl.isCreative() && !pl.isOnGround() && !pl.isFallFlying() && !pl.hasVehicle() && !pl.isTouchingWater() && pl.getY() - pl.prevY > -0.45;
+            boolean flying = Fight.flying(pl);
             Vec3d now = pl.getPos();
             Vec3d was = LAST.put(pl.getId(), now);
             if (!flying || was == null || pl.isInvisible()) continue;

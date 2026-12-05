@@ -107,10 +107,12 @@ public final class Grapple {
         }
         LivingEntity t = target;
         if (heldIn(p) != null || t == null || t == p || !t.isAlive()) return;
-        if (busy(t) || p.squaredDistanceTo(t) > 2.0 * 2.0 || Meditation.untouchable(t)) return;
+        // (Down on the ground the body lies where it flew, not where its box was left: judged generously.)
+        boolean lying = (t instanceof Dummy dd && dd.down() > 0) || Fighting.lying(t, 80, 30); // (or their body's ragdoll streamed lately: lying, getting up)
+        if (busy(t) || p.squaredDistanceTo(t) > (lying ? 7.0 * 7.0 : 2.0 * 2.0) || Meditation.untouchable(t)) return;
         if (t instanceof ServerPlayerEntity tp && (tp.isCreative() || tp.isSpectator())) return;
         // Down on the ground: picked up by the collar, limp, straight into a drag.
-        boolean downed = (t instanceof Dummy d && d.down() > 0) || Fighting.justDowned(t, 60);
+        boolean downed = lying;
         if (downed) {
             if (now < NO_GRAB.getOrDefault(p.getId(), 0)) return;
             Hold hd = new Hold(p, t, 0.3f, now);

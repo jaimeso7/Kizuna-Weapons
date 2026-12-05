@@ -175,7 +175,7 @@ public final class Grip {
         float yaw = p.bodyYaw;
         var pos = p.getPos();
         java.util.List<Entity> near = new java.util.ArrayList<>();
-        for (Entity e : p.getWorld().getOtherEntities(p, p.getBoundingBox().expand(2.5)))
+        for (Entity e : p.getWorld().getOtherEntities(p, p.getBoundingBox().expand(4)))
             if (e instanceof LivingEntity && e.isAlive() && !(e instanceof net.minecraft.entity.decoration.ArmorStandEntity)) near.add(e);
         Hitbox.Contact c = Hitbox.sweep(near, 1, Ragdoll.toWorld(j[Ragdoll.RS], pos, yaw), Ragdoll.toWorld(j[Ragdoll.RH], pos, yaw), 0.2);
         if (c == null) c = Hitbox.sweep(near, 1, Ragdoll.toWorld(j[Ragdoll.LS], pos, yaw), Ragdoll.toWorld(j[Ragdoll.LH], pos, yaw), 0.2);
@@ -186,11 +186,15 @@ public final class Grip {
         // The hands went out and someone's right there in front within arm's length: that's them.
         Vec3d face = Vec3d.fromPolar(0, p.getYaw());
         Entity best = null;
-        double bd = 1.9 * 1.9;
+        double bd = 2.3 * 2.3;
         for (Entity e : near) {
-            Vec3d to = e.getPos().subtract(pos).multiply(1, 0, 1);
+            // Down: where the body really lies (its ragdoll), not its box.
+            Vec3d at = e.getPos();
+            Ragdoll rd = e instanceof LivingEntity le ? Ragdoll.of(le) : null;
+            if (rd != null) at = rd.pelvis();
+            Vec3d to = at.subtract(pos).multiply(1, 0, 1);
             double d2 = to.lengthSquared();
-            if (d2 < bd && d2 > 1e-4 && to.normalize().dotProduct(face) > 0.6) {
+            if (d2 < bd && d2 > 1e-4 && to.normalize().dotProduct(face) > 0.45) {
                 bd = d2;
                 best = e;
             }

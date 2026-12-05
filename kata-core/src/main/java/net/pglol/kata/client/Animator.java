@@ -1698,8 +1698,7 @@ public final class Animator {
     private static void fly(PlayerEntity p, float td, State s, float dt, Pose out) {
         MinecraftClient mc = MinecraftClient.getInstance();
         boolean me = mc.player != null && p.getId() == mc.player.getId();
-        boolean flying = me ? p.getAbilities().flying
-            : p.isCreative() && !p.isOnGround() && !p.isFallFlying() && !p.isTouchingWater() && !p.hasVehicle() && p.getY() - p.prevY > -0.45;
+        boolean flying = Fight.flying(p);
         if (p.isSpectator() || p.isFallFlying() || p.hasVehicle()) flying = false;
         s.flyW = approach(s.flyW, flying ? 1 : 0, dt * (flying ? 4 : 6));
         if (s.flyW < 0.005f) {

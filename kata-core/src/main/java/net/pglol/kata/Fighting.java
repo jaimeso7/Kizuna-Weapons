@@ -893,6 +893,21 @@ public final class Fighting {
     private static final Map<Integer, Integer> DOWNED_AT = new HashMap<>();
 
     /** Knocked down within the last ticks (no knocking them down again, no grabbing them, till they've had a chance to get up). */
+    /** Players whose bodies their clients last streamed as ragdolls (lying, or just getting up), by tick. */
+    private static final Map<Integer, Integer> RAGGED_AT = new HashMap<>();
+
+    static void ragged(Entity e) {
+        if (e.getServer() == null) return;
+        RAGGED_AT.put(e.getId(), e.getServer().getTicks());
+        if (RAGGED_AT.size() > 1024) RAGGED_AT.clear();
+    }
+
+    /** On the ground: knocked down here lately, or their body was a ragdoll in the last {@code ticks}. */
+    public static boolean lying(Entity e, int downTicks, int ticks) {
+        Integer at = RAGGED_AT.get(e.getId());
+        return justDowned(e, downTicks) || (at != null && e.getServer() != null && e.getServer().getTicks() - at < ticks);
+    }
+
     public static boolean justDowned(Entity e, int ticks) {
         Integer at = DOWNED_AT.get(e.getId());
         return at != null && e.getServer() != null && e.getServer().getTicks() - at < ticks;
@@ -1113,6 +1128,9 @@ public final class Fighting {
         // A downed dummy's body lies wherever it flew (its box may be elsewhere): judge by distance only.
         boolean lying = t instanceof Dummy dd && dd.down() > 0;
         double extra = m.from() == From.AIR && m.heavy() ? 1.6 : 0; // the smash comes down on whoever's under you
+        // A body flying (knocked on through the air, juggled): the striker saw it a few ticks back along its way.
+        Vec3d tv = t.getPos().subtract(t.prevX, t.prevY, t.prevZ);
+        extra += Math.min(1.5, tv.length() * 3);
         if (eye.distanceTo(near) > (lying ? 7 : REACH + (m.leg() ? KICK_EXTRA : 0) + 0.6 + extra)) { // a little slack for lag
             dbg(p, 7, (int) Math.round(eye.distanceTo(near) * 100));
             return;
