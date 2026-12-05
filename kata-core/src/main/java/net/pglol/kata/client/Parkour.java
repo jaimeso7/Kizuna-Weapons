@@ -496,6 +496,13 @@ public final class Parkour {
         Vec3d f = new Vec3d(dir.getOffsetX(), 0, dir.getOffsetZ());
         for (double k = 0; k <= 0.41; k += 0.1)
             if (lip(p, at.add(f.multiply(k)), at.y, HANG_H - 0.25, HANG_H + 0.25) != null) return true;
+        // Or the block the hands caught is still there in front at that height (whatever's above it).
+        var w = p.getWorld();
+        for (double k = 0.35; k <= 0.95; k += 0.15) {
+            BlockPos b = BlockPos.ofFloored(at.x + f.x * k, ledgeY - 0.06, at.z + f.z * k);
+            var shape = w.getBlockState(b).getCollisionShape(w, b);
+            if (!shape.isEmpty() && Math.abs(b.getY() + shape.getMax(Direction.Axis.Y) - ledgeY) < 0.15) return true;
+        }
         // Or simply: the ledge is still under the hands where they hold.
         Vec3d[] h = handPoints(p.getWorld(), at, dir, ledgeY);
         for (Vec3d q : h)
@@ -782,6 +789,15 @@ public final class Parkour {
                     Vec3d v = p.getVelocity();
                     p.setVelocity(dir.getOffsetX() * vaultSpeed, v.y, dir.getOffsetZ() * vaultSpeed);
                 }
+                // Over the top of a wall with a long drop the far side: the hands catch its far edge on the way
+                // down, the body turning in to hang from it (not a fall off the building).
+                if (!ground && ticks > 2 && p.getY() < vaultTop - 0.35 && p.getVelocity().y < 0 && dropUnder(p) > 3) {
+                    slideDir = new Vec3d(dir.getOffsetX(), 0, dir.getOffsetZ());
+                    slideGroundY = vaultTop;
+                    slideSpeed = Math.max(0.3, vaultSpeed);
+                    if (edgeCatch(p, false)) break;
+                    if (Rigging.trace) p.sendMessage(net.minecraft.text.Text.literal("vault: no edge to catch behind"), false);
+                }
                 if (ticks > VAULT_TICKS + 4 || (ground && ticks > 3 && (!vaultRail || railDone))) set(Mode.NONE);
             }
             case HANG -> {
@@ -817,7 +833,15 @@ public final class Parkour {
                         else startPath(p, Mode.PULL, ledgeY);
                     }
                 } else if (!stillHeld(p, at)) {
-                    if (Rigging.trace) p.sendMessage(net.minecraft.text.Text.literal(String.format(java.util.Locale.ROOT, "hang: no lip at the hands (feet %.2f, ledge %.2f, facing %s, at %.2f %.2f)", at.y, ledgeY, dir, at.x, at.z)), false);
+                    if (Rigging.trace) {
+                        Vec3d top = ahead(at, 0.55);
+                        double y = ledgeY;
+                        boolean handsFree = empty(p, new Box(top.x - 0.2, y, top.z - 0.2, top.x + 0.2, y + 0.35, top.z + 0.2));
+                        boolean under = ledgeUnder(p.getWorld(), new Box(top.x - 0.2, y - 0.07, top.z - 0.2, top.x + 0.2, y, top.z + 0.2));
+                        boolean up = clearUp(p, at, at.y, y + 0.2);
+                        var bs = p.getWorld().getBlockState(BlockPos.ofFloored(top.x, y - 0.06, top.z));
+                        p.sendMessage(net.minecraft.text.Text.literal(String.format(java.util.Locale.ROOT, "hang: no lip at the hands (feet %.2f, ledge %.2f, facing %s, at %.2f %.2f; hands free %s, under %s, room %s, block %s)", at.y, ledgeY, dir, at.x, at.z, handsFree, under, up, bs.getBlock().getName().getString())), false);
+                    }
                     drop(p, 0); // the lip went (broken, or slid off the end)
                 }
             }
@@ -858,7 +882,7 @@ public final class Parkour {
                 if (ground) slideGroundY = p.getY();
                 // Slid off an edge: spun round and caught by the hands on the edge just left.
                 if (slideAir >= 1 && slideAir <= 6 && sneak) {
-                    if (slideCatch(p)) break;
+                    if (edgeCatch(p, true)) break;
                     if (Rigging.trace) p.sendMessage(net.minecraft.text.Text.literal("slide catch: no edge found behind (air tick " + slideAir + ")"), false);
                 }
                 // Off an edge: falling on with the speed; let go of crouch, or slowed right down: up.
@@ -1154,7 +1178,7 @@ public final class Parkour {
     static final int VAULT_RIGHT = 0, VAULT_LEFT = 1, VAULT_KONG = 2, VAULT_STEP = 3;
     private static boolean vaultAlt, vaultRail;
     /** A rail vault's path: from where you took off, the rail's near and far faces (along the way), its top. */
-    private static double railNear, railFar, railTop, railFeet;
+    private static double railNear, railFar, railTop, railFeet, vaultTop;
     private static Vec3d railFrom;
     private static boolean railDone;
 
@@ -1175,6 +1199,7 @@ public final class Parkour {
         else if (speed > 0.52 && h > 0.8) kind = VAULT_KONG;
         else kind = (vaultAlt = !vaultAlt) ? VAULT_RIGHT : VAULT_LEFT;
         vaultSpeed = kind == VAULT_STEP ? Math.max(0.34, speed * 0.92) : speed;
+        vaultTop = low;
         vaultRail = false;
         for (double d = 0.3; d <= 1.6 && kind != VAULT_STEP; d += 0.1) {
             Vec3d a = ahead(at, d);
@@ -1287,6 +1312,22 @@ public final class Parkour {
      * Off the edge of a roof in a slide: the body whips round and the hands catch the edge it just went
      * over, the slide's speed going into the swing under it.
      */
+    /** How far down to anything under you (up to 6). */
+    private static double dropUnder(ClientPlayerEntity p) {
+        for (double d = 0; d <= 6; d += 0.25)
+            if (!empty(p, new Box(p.getX() - 0.25, p.getY() - d - 0.1, p.getZ() - 0.25, p.getX() + 0.25, p.getY() - d, p.getZ() + 0.25))) return d;
+        return 6;
+    }
+
+    private static boolean edgeCatch(ClientPlayerEntity p, boolean fromSlide) {
+        boolean ok = slideCatch(p);
+        if (ok && !fromSlide) {
+            side = 0;
+            sneakLatch = false;
+        }
+        return ok;
+    }
+
     private static boolean slideCatch(ClientPlayerEntity p) {
         Direction back = Direction.getFacing(-slideDir.x, 0, -slideDir.z);
         Direction keep = dir;

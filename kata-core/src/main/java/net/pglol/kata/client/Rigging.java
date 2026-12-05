@@ -624,6 +624,10 @@ public final class Rigging {
             } else if (fwd < -0.1) startHop(p, -1, quickHop);
         }
         prevSide = side;
+        if (hopT < 0) {
+            gripR = MathHelper.clamp(gripR, feet + 1.2, feet + 2.05);
+            gripL = MathHelper.clamp(gripL, feet + 1.2, feet + 2.05);
+        }
         if (hopT >= 0) {
             float was = hopT;
             hopT += 1f / (hopTime * 20);
@@ -712,7 +716,24 @@ public final class Rigging {
         if (!lattice) {
             // Round a chain: the body stays on its circle round it (eased along the circle, never cutting
             // across through the chain).
+            double y0 = p.getY();
             p.move(MovementType.SELF, new Vec3d(0, dy, 0));
+            if (dy > 0.02 && p.getY() - y0 < dy * 0.4 && cornerTo == null) {
+                // Something overhead on this side (a wall top, a ledge): the hands don't go on up without
+                // the body; it works round the chain to the side that's clear above, and climbs on from there.
+                hopT = -1;
+                double feetNow = p.getY();
+                gripR = Math.min(gripR, feetNow + 1.95);
+                gripL = Math.min(gripL, feetNow + 1.95);
+                Vec3d cc = new Vec3d(at.getX() + 0.5, 0, at.getZ() + 0.5);
+                for (double a = 0.5; a <= Math.PI + 0.01 && cornerTo == null; a += 0.5)
+                    for (int sg = -1; sg <= 1 && cornerTo == null; sg += 2) {
+                        double t = a * sg;
+                        Vec3d d2 = new Vec3d(side.x * Math.cos(t) - side.z * Math.sin(t), 0, side.x * Math.sin(t) + side.z * Math.cos(t)).normalize();
+                        Vec3d sp = cc.add(d2.multiply(CHAIN_R)).add(0, feetNow + 0.5, 0);
+                        if (clear(w, p, sp) && clear(w, p, sp.add(0, -0.45, 0))) cornerTo = d2;
+                    }
+            }
             Vec3d onCircle = new Vec3d(want.x, p.getY(), want.z);
             if (clear(w, p, onCircle)) p.setPosition(onCircle);
             else p.move(MovementType.SELF, new Vec3d(mx * 0.5, 0, mz * 0.5));
