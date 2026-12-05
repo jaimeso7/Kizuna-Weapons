@@ -5,4 +5,4 @@ side = "both"
 [download]
 url = "https://raw.githubusercontent.com/pglol/Kizuna/claude/minecraft-aot-map-uucuom/dist/aot-rpg.jar"
 hash-format = "sha256"
-hash = "ac970d254d29d108599aad65415f40b9f8c58f1eeb30776589458e3d6f0314ac"
+hash = "9bf304a3cdbfe7777da93654583c97467c61117d28ec92266ed87eec23d5af6d"
