@@ -359,6 +359,7 @@ public final class Animator {
         }
         // A strike lands on top of the springs: the body drives it, the fist travels its path.
         Fight.apply(p, td, out);
+        Fight.styleLayer(p, td, out); // squared up in your style (over the fight's own guard)
         Fight.runLegs(p, td, out); // the running thrust: the stride carried into the plant and the drive
         Rigging.repin(p, td, out); // holding on: the hands stay on the chain through a kick
         Clips.pose(p, out); // authored animations: a move's own, or one an addon plays

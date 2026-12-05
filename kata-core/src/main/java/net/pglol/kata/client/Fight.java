@@ -1227,6 +1227,8 @@ public final class Fight {
                 // them, timed to arrive as it lands.
                 Entity tg = heldByMe(p);
                 if (tg == null) tg = targetEntity(MinecraftClient.getInstance());
+                // Whoever you were just hitting (flying on from it): them again.
+                if (tg == null && lastStruck >= 0 && secs(lastStruckAt) < 1.5f) tg = p.getWorld().getEntityById(lastStruck);
                 if (tg == null) tg = softTarget(p, m);
                 airTarget = tg != null ? tg.getId() : -1;
                 airPullTicks = (int) Math.ceil(m.length() * 20) + 1;
@@ -1342,9 +1344,15 @@ public final class Fight {
     private static void airSteer(ClientPlayerEntity p) {
         Vec3d v = p.getVelocity();
         Entity tg = airTarget >= 0 && p.getWorld() != null ? p.getWorld().getEntityById(airTarget) : null;
+        if (tg == null) {
+            tg = heldByMe(p);
+            if (tg == null && lastStruck >= 0 && secs(lastStruckAt) < 1.5f && p.getWorld() != null) tg = p.getWorld().getEntityById(lastStruck);
+            if (tg != null) airTarget = tg.getId();
+        }
         if (tg == null || !tg.isAlive() || tg.squaredDistanceTo(p) > 7 * 7) {
+            // No one to go after: the strike still drives you on the way you face (an air strike has force).
             Vec3d f = Vec3d.fromPolar(0, p.getYaw());
-            p.setVelocity(v.x * 0.92 + f.x * 0.02, Math.max(v.y, -0.08), v.z * 0.92 + f.z * 0.02);
+            p.setVelocity(MathHelper.lerp(0.35, v.x, f.x * 0.38), Math.max(v.y, -0.08), MathHelper.lerp(0.35, v.z, f.z * 0.38));
             return;
         }
         // Where they'll be when this one lands (they're flying on from the last): led, not chased.
@@ -1983,6 +1991,52 @@ public final class Fight {
         return Math.min(1, v + Math.max(0, secs(at) - 1) / 4f);
     }
     private static final Map<Integer, Long> POISE_AT = new HashMap<>();
+    /** Each other fighter's style (its number), as the server tells it. */
+    private static final Map<Integer, Integer> STYLE_OF = new HashMap<>();
+    private static final Map<Integer, Float> STANCE_W = new HashMap<>();
+
+    /** The style this body fights in (its id), or null if unknown. */
+    static String styleIdOf(PlayerEntity p) {
+        if (mine(p)) return Deck.style().id();
+        Integer i = STYLE_OF.get(p.getId());
+        return i == null || i < 0 || i >= Fighting.STYLES.length ? null : Fighting.STYLES[i].id();
+    }
+
+    /**
+     * Squared up in your style, drawn over everything else of the fight (so nothing levels it out): eased in
+     * while you're in a fight and not throwing, blocking or reeling, eased out otherwise. Standing, the whole
+     * stance; on the move, the upper body's (the legs walk) and the kicker's bounce.
+     */
+    static void styleLayer(PlayerEntity p, float td, Pose out) {
+        boolean busy = mine(p) ? cur != null || charging || guard : (MOVES.containsKey(p.getId()) && secs(MOVES.get(p.getId()).start) < MOVES.get(p.getId()).move.length()) || GUARDS.getOrDefault(p.getId(), false);
+        boolean on = engaged(p) && !busy && !staggered(p) && p.isOnGround();
+        float w = STANCE_W.getOrDefault(p.getId(), 0f);
+        w += ((on ? 1 : 0) - w) * 0.12f;
+        STANCE_W.put(p.getId(), w);
+        if (STANCE_W.size() > 256) STANCE_W.clear();
+        if (w < 0.01f) return;
+        String st = styleIdOf(p);
+        if (st == null) return;
+        Pose want = out.copy();
+        styleStance(st, want);
+        boolean moving = Math.hypot(p.getX() - p.prevX, p.getZ() - p.prevZ) > 0.03;
+        Bone[] upper = {Bone.ROOT, Bone.CHEST, Bone.HEAD, Bone.RIGHT_ARM, Bone.LEFT_ARM, Bone.RIGHT_FOREARM, Bone.LEFT_FOREARM};
+        Bone[] all = {Bone.ROOT, Bone.CHEST, Bone.HEAD, Bone.RIGHT_ARM, Bone.LEFT_ARM, Bone.RIGHT_FOREARM, Bone.LEFT_FOREARM, Bone.RIGHT_LEG, Bone.LEFT_LEG, Bone.RIGHT_SHIN, Bone.LEFT_SHIN};
+        for (Bone b : moving ? upper : all)
+            out.set(b, MathHelper.lerp(w, out.get(b, Pose.PITCH), want.get(b, Pose.PITCH)), MathHelper.lerp(w, out.get(b, Pose.YAW), want.get(b, Pose.YAW)),
+                MathHelper.lerp(w, out.get(b, Pose.ROLL), want.get(b, Pose.ROLL)));
+        if (!moving) out.offset[1] += (want.offset[1] - out.offset[1]) * w;
+        String base = st.substring(st.indexOf(':') + 1);
+        if (base.equals("tenkyaku")) {
+            // The kicker never stands flat: up on the balls of the feet, bouncing in rhythm.
+            float t = (p.age + td) / 20f;
+            out.offset[1] += (Math.abs(MathHelper.sin(t * 5.2f)) * 1.1f - 0.3f) * w;
+        }
+    }
+
+    private static boolean staggered(PlayerEntity p) {
+        return mine(p) ? staggered() : othersStaggered(p);
+    }
     /** Air-string tethers: the one held -> {the one holding, until}. Your own string's hit count. */
     private static final Map<Integer, long[]> TETHERS = new HashMap<>();
     static int combo;
@@ -2251,6 +2305,7 @@ public final class Fight {
             case KataNet.AIR_HIT -> {
                 if ((a >> 16 & 1) != 0) HANGS.put(entity, clock() + (a & 0xFFFF) * 50_000_000L);
             }
+            case KataNet.STYLE -> STYLE_OF.put(entity, a);
             case KataNet.CONCUSS -> CONCUSSED.put(entity, clock() + a * 50_000_000L);
             case KataNet.STANCE -> {
                 STANCES.put(entity, MathHelper.clamp(a, 0, 3));
@@ -2284,7 +2339,7 @@ public final class Fight {
     /** Is this player fighting (guard up, a strike going, or squared up to someone)? */
     private static boolean engaged(PlayerEntity p) {
         if (mine(p) && previewing) return true; // the deck's preview: squared up to someone in front
-        if (mine(p)) return guard || cur != null || charging || target >= 0 || staggered();
+        if (mine(p)) return guard || cur != null || charging || target >= 0 || staggered() || (lastEnd != 0 && secs(lastEnd) < 2.5f);
         Act a = MOVES.get(p.getId());
         Long at = STANCE_AT.get(p.getId());
         return GUARDS.getOrDefault(p.getId(), false) || (a != null && secs(a.start) < a.move.length()) || (at != null && secs(at) < 4)
@@ -2446,23 +2501,34 @@ public final class Fight {
         if (style == null) return;
         switch (style.substring(style.indexOf(':') + 1)) {
             case "taijutsu" -> {
-                g.set(Bone.CHEST, g.get(Bone.CHEST, Pose.PITCH), 18, 0);
-                g.set(Bone.LEFT_ARM, -72, 8, -8).set(Bone.LEFT_FOREARM, 38, 0, 0);
-                g.set(Bone.RIGHT_ARM, 18, -6, 10).set(Bone.RIGHT_FOREARM, 100, 0, 0);
-                g.set(Bone.LEFT_LEG, -14, 0, -4).set(Bone.LEFT_SHIN, 12, 0, 0);
-                g.set(Bone.RIGHT_LEG, 12, 0, 6).set(Bone.RIGHT_SHIN, 18, 0, 0);
+                // Karate's front stance: deep and side-on, the lead hand out at the line of their chest,
+                // the rear fist chambered at the hip ready to drive.
+                g.set(Bone.ROOT, 0, 26, 0).set(Bone.CHEST, 4, 6, 0).set(Bone.HEAD, -4, -28, 0);
+                g.set(Bone.LEFT_ARM, -78, 14, -4).set(Bone.LEFT_FOREARM, 22, 0, 0);
+                g.set(Bone.RIGHT_ARM, 26, -8, 12).set(Bone.RIGHT_FOREARM, 104, 0, 0);
+                g.set(Bone.LEFT_LEG, -26, -8, -6).set(Bone.LEFT_SHIN, 30, 0, 0);
+                g.set(Bone.RIGHT_LEG, 22, 6, 8).set(Bone.RIGHT_SHIN, 8, 0, 0);
+                g.offset[1] = 1.6f;
             }
             case "tenkyaku" -> {
-                g.set(Bone.CHEST, -2, 26, 0);
-                g.set(Bone.LEFT_ARM, -38, 6, -14).set(Bone.LEFT_FOREARM, 64, 0, 0);
-                g.set(Bone.RIGHT_ARM, -26, -6, 14).set(Bone.RIGHT_FOREARM, 74, 0, 0);
-                g.set(Bone.LEFT_LEG, -8, 0, -3).set(Bone.LEFT_SHIN, 16, 0, 0);
-                g.set(Bone.RIGHT_LEG, 14, 0, 5).set(Bone.RIGHT_SHIN, 22, 0, 0);
+                // The kicker: bladed right round and upright, light on the toes, the hands low and loose by
+                // the waist (the legs do the work), the lead knee soft and ready to lift.
+                g.set(Bone.ROOT, 0, 38, 0).set(Bone.CHEST, -6, 4, 0).set(Bone.HEAD, -2, -38, 0);
+                g.set(Bone.LEFT_ARM, -34, 10, -18).set(Bone.LEFT_FOREARM, 58, 0, 0);
+                g.set(Bone.RIGHT_ARM, -12, -8, 16).set(Bone.RIGHT_FOREARM, 82, 0, 0);
+                g.set(Bone.LEFT_LEG, -16, 0, -2).set(Bone.LEFT_SHIN, 26, 0, 0);
+                g.set(Bone.RIGHT_LEG, 10, 0, 4).set(Bone.RIGHT_SHIN, 12, 0, 0);
+                g.offset[1] = -0.4f;
             }
             case "senpu" -> {
-                g.set(Bone.CHEST, 4, 8, 0);
-                g.set(Bone.LEFT_ARM, -58, 12, -28).set(Bone.LEFT_FOREARM, 46, 0, 0);
-                g.set(Bone.RIGHT_ARM, -50, -12, 28).set(Bone.RIGHT_FOREARM, 52, 0, 0);
+                // The whirlwind: low and wide in a horse stance, square on, open palms out wide and
+                // rounded, ready to turn either way.
+                g.set(Bone.ROOT, 0, 0, 0).set(Bone.CHEST, 8, 0, 0).set(Bone.HEAD, -8, 0, 0);
+                g.set(Bone.LEFT_ARM, -62, 18, -38).set(Bone.LEFT_FOREARM, 40, 0, 0);
+                g.set(Bone.RIGHT_ARM, -54, -18, 38).set(Bone.RIGHT_FOREARM, 46, 0, 0);
+                g.set(Bone.LEFT_LEG, -18, -10, -20).set(Bone.LEFT_SHIN, 34, 0, 0);
+                g.set(Bone.RIGHT_LEG, -18, 10, 20).set(Bone.RIGHT_SHIN, 34, 0, 0);
+                g.offset[1] = 2.6f;
             }
             default -> { }
         }

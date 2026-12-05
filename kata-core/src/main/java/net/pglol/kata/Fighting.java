@@ -204,6 +204,7 @@ public final class Fighting {
     static void styleChosen(ServerPlayerEntity p, int i) {
         STYLE_OF.put(p.getUuid(), MathHelper.clamp(i, 0, STYLES.length - 1));
         if (STYLE_OF.size() > 1024) STYLE_OF.clear();
+        relayAround(p, KataNet.STYLE, STYLE_OF.get(p.getUuid())); // everyone sees how you fight
     }
 
     /** The base of whoever this is (dummies and everything else: ordinary). */
@@ -718,6 +719,12 @@ public final class Fighting {
     static void tick(net.minecraft.server.MinecraftServer server) {
         KataCore.moveCheck = false; // never left on past a tick (it only means "checking a move right now")
         int now = server.getTicks();
+        // Every few seconds, each fighter's style again (for anyone who's just come into view of them).
+        if (now % 80 == 0)
+            for (ServerPlayerEntity sp : server.getPlayerManager().getPlayerList()) {
+                Integer si = STYLE_OF.get(sp.getUuid());
+                if (si != null) relayAround(sp, KataNet.STYLE, si);
+            }
         // Knockback held back through a hit-stop, now let go.
         if (!AFTER_STOP.isEmpty()) {
             for (var it = AFTER_STOP.iterator(); it.hasNext(); ) {
