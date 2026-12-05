@@ -750,7 +750,7 @@ public final class Fight {
             }
         }
         lungeTick(p);
-        pressTick(p);
+        pushOnTick(p);
         separate(p);
         // Held in a hit-stop: you don't drift on through it.
         if (frozen(p) && p.isOnGround()) {
@@ -1002,7 +1002,7 @@ public final class Fight {
                         // the server has heard of it, not after the hold), so the impact reads as the impact.
                         freeze(p.getId(), stop);
                         lungeConnect(p);
-                        if (p.isOnGround() && cur.from() != Fighting.From.AIR) press(hit, cur, stop);
+                        if (p.isOnGround() && cur.from() != Fighting.From.AIR) pushOn(hit, cur, stop);
                         predictHit(mc, p, hit, packed, right, stop);
                         // The view kicks the way the strike went: a hook from the right swings it left, a
                         // straight or a kick drives it in.
@@ -1538,28 +1538,28 @@ public final class Fight {
 
     // ---- pressing: a blow that lands on the ground takes ground: you step in after them as they give it ----
 
-    private static int pressAt = -1, pressTicks;
-    private static long pressFrom;
-    private static double pressGap;
+    private static int pushTarget = -1, pushTicks;
+    private static long pushFrom;
+    private static double pushGap;
 
     /** After the hit-stop, for a few ticks: follow them in to where you hit them from. */
-    private static void press(int at, Move m, float stop) {
-        pressAt = at;
-        pressTicks = m.heavy() ? 7 : 5;
-        pressFrom = clock() + (long) (stop * 1e9);
-        pressGap = m.leg() ? 1.45 : 1.15;
+    private static void pushOn(int at, Move m, float stop) {
+        pushTarget = at;
+        pushTicks = m.heavy() ? 7 : 5;
+        pushFrom = clock() + (long) (stop * 1e9);
+        pushGap = m.leg() ? 1.45 : 1.15;
     }
 
-    private static void pressTick(ClientPlayerEntity p) {
-        if (pressTicks <= 0 || clock() < pressFrom) return;
-        pressTicks--;
-        Entity t = p.getWorld() == null ? null : p.getWorld().getEntityById(pressAt);
-        if (t == null || !p.isOnGround() || cur == null && pressTicks < 2 || Math.abs(t.getY() - p.getY()) > 1.2) {
-            pressTicks = 0;
+    private static void pushOnTick(ClientPlayerEntity p) {
+        if (pushTicks <= 0 || clock() < pushFrom) return;
+        pushTicks--;
+        Entity t = p.getWorld() == null ? null : p.getWorld().getEntityById(pushTarget);
+        if (t == null || !p.isOnGround() || cur == null && pushTicks < 2 || Math.abs(t.getY() - p.getY()) > 1.2) {
+            pushTicks = 0;
             return;
         }
         Vec3d to = t.getPos().subtract(p.getPos()).multiply(1, 0, 1);
-        double d = to.length(), over = d - pressGap;
+        double d = to.length(), over = d - pushGap;
         if (over <= 0.02 || d < 1e-3) return;
         // Their give, matched step for step (a little short of it: they're moved, you choose to follow).
         double step = Math.min(0.32, over * 0.6);
