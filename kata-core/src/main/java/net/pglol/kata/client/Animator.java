@@ -1706,7 +1706,8 @@ public final class Animator {
      */
     private static void touch(PlayerEntity p, float td, State s, float dt, Pose out) {
         boolean free = Parkour.view(p).mode() == Parkour.Mode.NONE && !p.isSwimming() && !p.hasVehicle()
-            && !p.getAbilities().flying && !p.isSleeping() && !p.isSpectator() && !p.isInSneakingPose();
+            && !p.getAbilities().flying && !p.isSleeping() && !p.isSpectator() && !p.isInSneakingPose()
+            && !Cover.covering(p); // (in cover the hands are the cover's: leading along the wall, not pressed to it)
         Vec3d pos = p.getLerpedPos(td);
         float yaw = MathHelper.lerpAngleDegrees(td, p.prevHeadYaw, p.headYaw);
         float body = MathHelper.lerpAngleDegrees(td, p.prevBodyYaw, p.bodyYaw);

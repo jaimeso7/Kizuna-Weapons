@@ -226,15 +226,25 @@ public final class Cover {
 
     // ---- the body ----
 
+    /** Is this body in cover (or easing out of it): the cover layer has its arms, not the wall-touch one. */
+    static boolean covering(PlayerEntity p) {
+        float[] st = W.get(p.getId());
+        return (packed(p) & 1) != 0 || (st != null && st[0] > 0.02f);
+    }
+
     /**
-     * Back to the wall: the body turned out from it, knees soft (or down low behind short cover), the
-     * hands on the wall; the one on the open side holds the corner. Peeking round, the body leans out past
-     * the end and the head turns round it; peeking over, it turns to face the wall, rises, the hands on its
-     * top.
+     * Back to the wall: the body turned out from it, knees soft (or down low behind short cover). Moving
+     * along it, the feet shuffle sideways (the leading foot steps out, the other closes to it), the head
+     * looks the way it's going, the leading hand slides along the wall ahead and the trailing one stays flat
+     * on it behind. At an end, the body turns into the corner, its hand on the edge; peeking round it, the
+     * shoulder and head go out past it. Peeking over low cover, it turns to face the wall and rises, the
+     * hands on its top.
      */
     static void pose(PlayerEntity p, float td, float dt, Pose out) {
         int a = packed(p);
-        float[] st = W.computeIfAbsent(p.getId(), k -> new float[3]);
+        // [0] weight, [1] peek weight, [2] last packed, [3] step phase, [4] smoothed speed along the wall,
+        // [5] which way it's leading (-1 / 1), [6] the turn into the corner (eased)
+        float[] st = W.computeIfAbsent(p.getId(), k -> new float[] {0, 0, 0, 0, 0, 1, 0});
         if (W.size() > 256) W.clear();
         boolean on = (a & 1) != 0;
         st[0] += ((on ? 1 : 0) - st[0]) * Math.min(1, dt * (on ? 9 : 7));
@@ -250,39 +260,62 @@ public final class Cover {
         float pkW = st[1] * w;
         Vec3d pos = p.getLerpedPos(td);
         float body = MathHelper.lerpAngleDegrees(td, p.prevBodyYaw, p.bodyYaw);
+        Vec3d in = new Vec3d(-n.getOffsetX(), 0, -n.getOffsetZ()), r = right(n);
         Feel f = feel(p.getWorld(), pos, n);
-        // Turned out from the wall (round to face it, peeking over the top).
-        float face = n.asRotation() + (peekNow == 3 ? 180 * pkW : 0);
+
+        // Moving along it: how fast, which way it leads, the step cycle.
+        double along = (p.getX() - p.prevX) * r.x + (p.getZ() - p.prevZ) * r.z; // blocks a tick, + to its right
+        st[4] += ((float) along - st[4]) * Math.min(1, dt * 12);
+        float sp = st[4];
+        if (Math.abs(sp) > 0.01f) st[5] = Math.signum(sp);
+        int lead = (int) st[5];
+        st[3] += Math.abs(sp) * 20 * dt / 0.32f * MathHelper.PI; // a step every third of a block
+        float moving = MathHelper.clamp(Math.abs(sp) / 0.05f, 0, 1);
+
+        // The open side: where it peeks, else the end it's nearest (or the way it's going).
+        int open = peekNow == 2 ? 1 : peekNow == 1 ? -1 : f == null ? lead : f.right < f.left - 0.05 ? 1 : f.left < f.right - 0.05 ? -1 : lead;
+        double edge = f == null ? 9 : open > 0 ? f.right : f.left;
+        float atEnd = (float) MathHelper.clamp((0.45 - edge) / 0.3, 0, 1);
+        // Turned into the corner at an end (the shoulder leading round it), more peeking round it.
+        float turnWant = (peekNow == 1 || peekNow == 2 ? 42 : 24 * atEnd) * open;
+        st[6] += (turnWant - st[6]) * Math.min(1, dt * 7);
+
+        // Facing out from the wall, turned into the corner (in the world's yaw, which turns right as it grows);
+        // round to face the wall peeking over the top.
+        float face = n.asRotation() + st[6] + (peekNow == 3 ? 180 * pkW : 0);
         out.set(Bone.ROOT, Pose.YAW, MathHelper.lerp(w, out.get(Bone.ROOT, Pose.YAW), MathHelper.wrapDegrees(face - body)));
+
+        // The legs: soft knees (or crouched low), stepping sideways along the wall.
+        float ph = st[3], sn = MathHelper.sin(ph);
+        float stepOut = Math.max(0, sn) * moving, stepIn = Math.max(0, -sn) * moving;
+        // (+roll takes the right leg out to its side, -roll the left.)
+        float rOut = lead > 0 ? 14 * stepOut : -5 * stepIn, lOut = lead > 0 ? 5 * stepIn : -14 * stepOut;
+        float rLift = lead > 0 ? stepOut : stepIn, lLift = lead > 0 ? stepIn : stepOut;
         if (isLow) {
             float up = peekNow == 3 ? pkW : 0;
-            Fluid.toward(out, Bone.RIGHT_LEG, w, -82 + 30 * up, 0, 10);
-            Fluid.toward(out, Bone.LEFT_LEG, w, -70 + 30 * up, 0, -10);
-            Fluid.toward(out, Bone.RIGHT_SHIN, w, 118 - 40 * up, 0, 0);
-            Fluid.toward(out, Bone.LEFT_SHIN, w, 112 - 40 * up, 0, 0);
+            Fluid.toward(out, Bone.RIGHT_LEG, w, -82 + 30 * up - 8 * rLift, 0, 10 + rOut);
+            Fluid.toward(out, Bone.LEFT_LEG, w, -70 + 30 * up - 8 * lLift, 0, -10 + lOut);
+            Fluid.toward(out, Bone.RIGHT_SHIN, w, 118 - 40 * up + 10 * rLift, 0, 0);
+            Fluid.toward(out, Bone.LEFT_SHIN, w, 112 - 40 * up + 10 * lLift, 0, 0);
             Fluid.toward(out, Bone.CHEST, w, 14 + 10 * up, 0, 0);
-            out.offset[1] += (6.5f - 3.5f * up) * w;
+            out.offset[1] += (6.5f - 3.5f * up + 0.4f * Math.abs(sn) * moving) * w;
         } else {
-            Fluid.toward(out, Bone.RIGHT_LEG, w, -12, 0, 4);
-            Fluid.toward(out, Bone.LEFT_LEG, w, -6, 0, -4);
-            Fluid.toward(out, Bone.RIGHT_SHIN, w, 22, 0, 0);
-            Fluid.toward(out, Bone.LEFT_SHIN, w, 16, 0, 0);
+            Fluid.toward(out, Bone.RIGHT_LEG, w, -10 - 14 * rLift, 0, 4 + rOut);
+            Fluid.toward(out, Bone.LEFT_LEG, w, -6 - 14 * lLift, 0, -4 + lOut);
+            Fluid.toward(out, Bone.RIGHT_SHIN, w, 20 + 26 * rLift, 0, 0);
+            Fluid.toward(out, Bone.LEFT_SHIN, w, 14 + 26 * lLift, 0, 0);
             Fluid.toward(out, Bone.CHEST, w, -4, 0, 0);
-            out.offset[1] += 1.0f * w;
+            out.offset[1] += (1.0f + 0.5f * Math.abs(sn) * moving) * w;
         }
-        // Peeking round an end: the body leans out past it, the head turns round it.
+        // Peeking round an end: the shoulder and the body lean out past it.
         if (peekNow == 1 || peekNow == 2) {
-            float s = peekNow == 2 ? 1 : -1; // the body's right / left
-            out.offset[0] += -s * 3.2f * pkW;
-            out.set(Bone.CHEST, Pose.ROLL, out.get(Bone.CHEST, Pose.ROLL) + s * 14 * pkW);
-            out.set(Bone.HEAD, Pose.YAW, out.get(Bone.HEAD, Pose.YAW) + s * 62 * pkW);
+            out.offset[0] += -open * 2.6f * pkW; // (the model's +x is its left)
+            out.set(Bone.CHEST, Pose.ROLL, out.get(Bone.CHEST, Pose.ROLL) + open * 12 * pkW);
         }
+        // (The head is yours: it looks wherever the camera does, over the body as it's turned to the wall.)
         if (f == null) return;
-        // The hands: the open side's on the corner, the other flat on the wall by the hip.
-        Vec3d in = new Vec3d(-n.getOffsetX(), 0, -n.getOffsetZ()), r = right(n);
         double wallAt = 0.3 + f.gap - 0.02;
         Matrix4f inv = Animator.armFrame(out).invert();
-        int open = peekNow == 2 ? 1 : peekNow == 1 ? -1 : f.right <= f.left ? 1 : -1;
         if (peekNow == 3) {
             // Over the top: both hands on it.
             for (int sd = -1; sd <= 1; sd += 2) {
@@ -292,16 +325,20 @@ public final class Cover {
             }
             return;
         }
-        double edge = open > 0 ? f.right : f.left;
-        double hy = isLow ? Math.min(f.top - 0.05, 0.95) : 1.2;
-        if (edge < 0.9) {
-            Vec3d corner = pos.add(in.multiply(wallAt)).add(r.multiply(open * (edge - 0.03))).add(0, hy, 0);
-            Animator.reach(out, open > 0 ? Bone.RIGHT_ARM : Bone.LEFT_ARM, open > 0 ? Bone.RIGHT_FOREARM : Bone.LEFT_FOREARM,
-                open > 0 ? new Vector3f(-5, 2, 0) : new Vector3f(5, 2, 0), Animator.toModel(corner, pos, body), inv, w);
-        }
-        Vec3d flat = pos.add(in.multiply(wallAt)).add(r.multiply(-open * 0.28)).add(0, isLow ? 0.55 : 0.85, 0);
-        Animator.reach(out, open > 0 ? Bone.LEFT_ARM : Bone.RIGHT_ARM, open > 0 ? Bone.LEFT_FOREARM : Bone.RIGHT_FOREARM,
-            open > 0 ? new Vector3f(5, 2, 0) : new Vector3f(-5, 2, 0), Animator.toModel(flat, pos, body), inv, w * 0.85f);
+        // The leading hand: flat on the wall ahead the way it's going (or on the corner, at an end), sliding
+        // with the step; the trailing one flat on the wall behind the hip.
+        int lh = moving > 0.2f ? lead : open;
+        double room = lh > 0 ? f.right : f.left;
+        double reachAlong = Math.min(Math.max(0.05, room - 0.03), 0.42 + 0.06 * sn * moving);
+        double hy = isLow ? Math.min(f.top - 0.05, 0.9) : 1.18;
+        Vec3d leadHand = pos.add(in.multiply(wallAt)).add(r.multiply(lh * reachAlong)).add(0, hy, 0);
+        Animator.reach(out, lh > 0 ? Bone.RIGHT_ARM : Bone.LEFT_ARM, lh > 0 ? Bone.RIGHT_FOREARM : Bone.LEFT_FOREARM,
+            lh > 0 ? new Vector3f(-5, 2, 0) : new Vector3f(5, 2, 0), Animator.toModel(leadHand, pos, body), inv, w,
+            new Vector3f(lh > 0 ? -1 : 1, 0, 0.5f));
+        Vec3d trail = pos.add(in.multiply(wallAt)).add(r.multiply(-lh * 0.22)).add(0, isLow ? 0.5 : 0.82, 0);
+        Animator.reach(out, lh > 0 ? Bone.LEFT_ARM : Bone.RIGHT_ARM, lh > 0 ? Bone.LEFT_FOREARM : Bone.RIGHT_FOREARM,
+            lh > 0 ? new Vector3f(5, 2, 0) : new Vector3f(-5, 2, 0), Animator.toModel(trail, pos, body), inv, w * 0.9f,
+            new Vector3f(lh > 0 ? 1 : -1, 0, 0.5f));
     }
 
     // ---- the camera ----
