@@ -39,6 +39,28 @@ public final class AwarenessFx {
         return 0xB8B2A2;
     }
 
+    /** How aware this watcher is of you (0 none), for its plate (see Nametags). */
+    static float level(int id) {
+        Watcher w = WATCHERS.get(id);
+        return w == null || System.nanoTime() - w.at > 1_500_000_000L ? 0 : w.level;
+    }
+
+    static boolean alerted(int id) {
+        Watcher w = WATCHERS.get(id);
+        return w != null && w.alerted;
+    }
+
+    static String mark(int id) {
+        Watcher w = WATCHERS.get(id);
+        if (w == null) return "";
+        return w.alerted ? "!" : w.level >= 0.3f ? "?" : "◉";
+    }
+
+    static int colorOf(int id) {
+        Watcher w = WATCHERS.get(id);
+        return w == null ? 0xB8B2A2 : color(w);
+    }
+
     static void render(MatrixStack ms, VertexConsumerProvider vcp, Camera cam) {
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc.world == null || WATCHERS.isEmpty()) return;
@@ -51,7 +73,7 @@ public final class AwarenessFx {
             Watcher w = en.getValue();
             if (w.level < 0.05f) continue;
             Entity e = mc.world.getEntityById(en.getKey());
-            if (e == null) continue;
+            if (e == null || e instanceof net.pglol.kata.Dummy) continue; // (a fighter's is on its plate)
             Vec3d at = e.getLerpedPos(td).add(0, e.getHeight() + 0.6, 0);
             ms.push();
             ms.translate(at.x - eye.x, at.y - eye.y, at.z - eye.z);

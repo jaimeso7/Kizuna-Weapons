@@ -1962,7 +1962,14 @@ public final class Fight {
         return p == null ? 0 : injuries(p.getId());
     }
     /** Someone's guard breath as last heard, 0..1 (1 if nothing heard). */
-    static float poise(int id) { return POISES.getOrDefault(id, 1f); }
+    /** Their breath as last heard, recovering as the server's does (a second's pause, then four to full). */
+    static float poise(int id) {
+        Float v = POISES.get(id);
+        Long at = POISE_AT.get(id);
+        if (v == null || at == null) return 1f;
+        return Math.min(1, v + Math.max(0, secs(at) - 1) / 4f);
+    }
+    private static final Map<Integer, Long> POISE_AT = new HashMap<>();
     /** Air-string tethers: the one held -> {the one holding, until}. Your own string's hit count. */
     private static final Map<Integer, long[]> TETHERS = new HashMap<>();
     static int combo;
@@ -2195,7 +2202,10 @@ public final class Fight {
             }
             case KataNet.PARRY -> PARRIES.put(entity, new React(a & 3, clock()));
             case KataNet.DODGE -> DODGES.put(entity, new React(a, clock()));
-            case KataNet.POISE -> POISES.put(entity, a / 100f);
+            case KataNet.POISE -> {
+                POISES.put(entity, a / 100f);
+                POISE_AT.put(entity, clock());
+            }
             case KataNet.KNOCKDOWN -> MOVES.remove(entity);
             case KataNet.WINDUP, KataNet.STRIKE -> {
                 // Seen from its start (the wind-up is relayed); the landing of a move already showing
@@ -2552,7 +2562,7 @@ public final class Fight {
         out.set(leadS, Pose.PITCH, MathHelper.lerp(w, out.get(leadS, Pose.PITCH), 34));
         out.set(back, MathHelper.lerp(w, out.get(back, Pose.PITCH), 34), out.get(back, Pose.YAW), out.get(back, Pose.ROLL));
         out.set(backS, Pose.PITCH, MathHelper.lerp(w, out.get(backS, Pose.PITCH), 26));
-        out.offset[1] -= 1.6f * w; // down into the lunge (the fist's line, already aimed at them, isn't tipped)
+        out.offset[1] -= 0.5f * w; // a touch down into it (the fist's line stays level with the head)
         out.gait = false;
     }
 
@@ -2647,8 +2657,9 @@ public final class Fight {
             // drawn back and the fist cocked by the ribs, the other arm still pumping; it builds as it charges.
             Bone arm = right ? Bone.RIGHT_ARM : Bone.LEFT_ARM, fore = right ? Bone.RIGHT_FOREARM : Bone.LEFT_FOREARM;
             float g = ease(Math.min(1, tell));
-            out.set(arm, MathHelper.lerp(g, out.get(arm, Pose.PITCH), 38), MathHelper.lerp(g, out.get(arm, Pose.YAW), out_ * 10), MathHelper.lerp(g, out.get(arm, Pose.ROLL), -out_ * 6));
-            out.set(fore, Pose.PITCH, MathHelper.lerp(g, out.get(fore, Pose.PITCH), 110));
+            // (Drawn back at the shoulder, elbow high behind, the fist by the cheek: it goes out level.)
+            out.set(arm, MathHelper.lerp(g, out.get(arm, Pose.PITCH), 62), MathHelper.lerp(g, out.get(arm, Pose.YAW), out_ * 12), MathHelper.lerp(g, out.get(arm, Pose.ROLL), -out_ * 22));
+            out.set(fore, Pose.PITCH, MathHelper.lerp(g, out.get(fore, Pose.PITCH), 128));
             out.set(Bone.CHEST, Pose.YAW, out.get(Bone.CHEST, Pose.YAW) - sign * 16 * g);
             out.set(Bone.CHEST, Pose.PITCH, out.get(Bone.CHEST, Pose.PITCH) + 6 * g);
             tell = 0;
@@ -3728,6 +3739,7 @@ public final class Fight {
 
     /** How far below the eyes a strike aims when there's no one to aim at (blocks). */
     private static double aimDrop(Move m) {
+        if (m == Fighting.RUN_THRUST) return -0.05; // the running thrust: straight out, level with the head
         return switch (m.path()) {
             case PALM -> -0.45;
             case FRONT_KICK, SIDE_KICK, BACK_KICK, KNEE, DROPKICK -> -0.75;

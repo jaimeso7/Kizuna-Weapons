@@ -1222,6 +1222,8 @@ public final class Fighting {
         // Just put down and getting up: not put straight back down (no keeping someone on the floor).
         boolean downs = !tanked && m.from() != From.AIR && downing && !justDowned(t, 70);
         for (Landed l : LANDED) l.landed(by, t, m, part, power, downs);
+        // A fight is loud: anyone watching nearby hears the blow (and who threw it).
+        if (by instanceof ServerPlayerEntity sp) Awareness.noise(sp, m.heavy() ? 14 : 9, m.heavy() ? 0.6f : 0.35f);
         // The hit's reaction, for everyone to see: where it landed, what kind of strike, from which side.
         Vec3d from = by.getPos().subtract(t.getPos());
         double ty = Math.toRadians(t.getYaw());
@@ -1247,8 +1249,18 @@ public final class Fighting {
         flinch(t, stun);
         if (by instanceof Dummy d) d.hitStop(stop); // its strike holds where it met, as a player's does
         // In the air: hits keep them up there (a juggle); the held one smashes them into the ground.
+        // The striker's own momentum (where they really went this tick): a body coming in fast carries the
+        // one it hits on with it.
+        Vec3d mom = by.getPos().subtract(by.prevX, by.prevY, by.prevZ);
+        double momH = Math.hypot(mom.x, mom.z);
         if (m.from() == From.AIR) {
-            if (m.heavy()) smash(by, t, look);
+            if (m.heavy() && m.path() == Path.DROPKICK) {
+                // Both feet into them at flying speed: they go the way it was going, off their feet.
+                Vec3d along = momH > 0.1 ? new Vec3d(mom.x / momH, 0, mom.z / momH) : new Vec3d(look.x, 0, look.z).normalize();
+                double sp = Math.max(0.7, momH * 1.5) * might(by);
+                Vec3d kv = along.multiply(sp).add(0, 0.3 + Math.max(0, -mom.y) * 0.2, 0);
+                afterStop(t, stop, () -> knockdown(t, kv, 0.6 + sp, 0.5));
+            } else if (m.heavy()) smash(by, t, look);
             else juggle(by, t, look);
             t.getWorld().playSound(by instanceof net.minecraft.entity.player.PlayerEntity bpl ? bpl : null, t.getX(), t.getY(), t.getZ(), SoundEvents.ENTITY_PLAYER_ATTACK_STRONG, SoundCategory.PLAYERS, 0.9f, 1.1f + t.getRandom().nextFloat() * 0.2f);
             return true;
@@ -1270,8 +1282,13 @@ public final class Fighting {
             Vec3d flat = new Vec3d(look.x, 0, look.z);
             double k = m.heavy() ? 0.45 + 0.6 * power : 0.14; // a light: a step back, still in range
             float lift = m.lift() > 0 ? m.lift() * (m.heavy() ? 0.6f + 0.6f * power : 1) : 0;
+            // Coming in at speed, the body takes some of it with the blow (a light carries them a step; a
+            // heavy, a good way), on the line the striker was moving.
+            double carry = momH > 0.25 ? (momH - 0.15) * (m.heavy() ? 1.1 : 0.45) : 0;
+            Vec3d carryDir = momH > 1e-3 ? new Vec3d(mom.x / momH, 0, mom.z / momH) : Vec3d.ZERO;
             afterStop(t, stop, () -> {
                 if (flat.lengthSquared() > 1e-4) shove(t, flat.normalize(), sh * k);
+                if (carry > 0) shove(t, carryDir, carry);
                 if (lift > 0) {
                     t.addVelocity(0, lift, 0);
                     t.velocityModified = true;

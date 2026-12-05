@@ -102,7 +102,7 @@ public final class Move {
         // Running costs breath only while you're really running: on your feet and moving.
         boolean running = (mode == Mode.RUN || crouchRun) && p.isOnGround() && Parkour.view(p).mode() == Parkour.Mode.NONE
             && p.getVelocity().horizontalLengthSquared() > (crouchRun ? 0.003 : 0.01);
-        if (running && !p.isCreative()) {
+        if (running) { // (creative too: the breath shows and behaves as it will for everyone)
             stamina = Math.max(0, stamina - (crouchRun ? DRAIN * 0.6f : DRAIN));
             rest = 25;
             if (stamina <= 0) winded = true;

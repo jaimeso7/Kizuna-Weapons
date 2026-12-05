@@ -83,7 +83,8 @@ public final class Nametags {
             if (e.hurtTime > 0) HURT_AT.put(e.getId(), System.currentTimeMillis());
             boolean hurtLately = System.currentTimeMillis() - HURT_AT.getOrDefault(e.getId(), 0L) < 6000;
             boolean bar = !e.isInvisible() && d0 < 28 && (e.inFight() || hurtLately);
-            boolean lookedAt = mc.targetedEntity == e && d0 < 10;
+            float aware = AwarenessFx.level(e.getId());
+            boolean lookedAt = (mc.targetedEntity == e && d0 < 10) || (aware > 0.05f && d0 < 24);
             float want = bar || lookedAt ? MathHelper.clamp((float) (28 - d0) / 6f, 0, 1) : 0;
             float a = SHOWN.getOrDefault(e.getId(), 0f);
             a += (want - a) * (1 - (float) Math.exp(-dt / 0.25f));
@@ -95,8 +96,8 @@ public final class Nametags {
             // Small, and kept a readable size further off; it sits wholly above the head (the plate's
             // height is allowed for at its size), never into the body.
             float sc = 0.016f * (float) Math.max(1, d0 / 12);
-            float plateH = 15;
-            Vec3d at = e.getLerpedPos(td).add(0, e.getHeight() + 0.18 + plateH * sc, 0);
+            float plateH = 16;
+            Vec3d at = e.getLerpedPos(td).add(0, e.getHeight() + 0.42 + plateH * sc, 0);
             ms.push();
             ms.translate(at.x - eye.x, at.y - eye.y, at.z - eye.z);
             ms.multiply(cam.getRotation());
@@ -105,17 +106,25 @@ public final class Nametags {
             String name = e.hasCustomName() ? e.getCustomName().getString() : "Fighter";
             float tw = tr.getWidth(name);
             VertexConsumer bg = vcp.getBuffer(RenderLayer.getTextBackground());
-            tr.draw(name, -tw / 2f, 0, argb(a * 0.92f, e.inFight() ? 0xFFD6A0 : 0xF4ECE2), true, m, vcp, TextRenderer.TextLayerType.POLYGON_OFFSET, 0, LIGHT);
+            // Their awareness of you, before the name: a grey eye filling, a yellow "?", a red "!".
+            String mk = aware > 0.05f ? AwarenessFx.mark(e.getId()) : "";
+            float mw = mk.isEmpty() ? 0 : tr.getWidth(mk) + 3;
+            float nx = -(tw + mw) / 2f;
+            if (!mk.isEmpty())
+                tr.draw(mk, nx, 0, argb(a * (0.45f + 0.55f * MathHelper.clamp(aware, 0, 1)), AwarenessFx.colorOf(e.getId())), true, m, vcp, TextRenderer.TextLayerType.POLYGON_OFFSET, 0, LIGHT);
+            tr.draw(name, nx + mw, 0, argb(a * 0.95f, e.inFight() || AwarenessFx.alerted(e.getId()) ? 0xFFD6A0 : 0xF4ECE2), true, m, vcp, TextRenderer.TextLayerType.POLYGON_OFFSET, 0, LIGHT);
             if (bw0 > 0.03f) {
                 // A slim bar under the name (no numbers): health, and breath as a hairline under it.
                 float ba = a * bw0;
                 float half = 22;
                 float hp = MathHelper.clamp(e.getHealth() / Math.max(1, e.getMaxHealth()), 0, 1);
-                quad(bg, m, -half - 1, 10, half + 1, 14.2f, 0, argb(ba * 0.5f, 0x000000));
-                quad(bg, m, -half, 11, half, 13, -0.01f, argb(ba * 0.55f, 0x2A0E0E));
-                quad(bg, m, -half, 11, -half + 2 * half * hp, 13, -0.02f, argb(ba * 0.95f, hp < 0.25f ? 0xFF3B3B : hp < 0.5f ? 0xE07A2E : 0xD23A34));
+                // (Bright, so it reads under shaders and at dusk: a lit red, an orange, a hot yellow-red.)
+                quad(bg, m, -half - 1, 10, half + 1, 15.6f, 0, argb(ba * 0.55f, 0x0A0A0A));
+                quad(bg, m, -half, 11, half, 13.4f, -0.01f, argb(ba * 0.5f, 0x4A2222));
+                quad(bg, m, -half, 11, -half + 2 * half * hp, 13.4f, -0.02f, argb(ba, hp < 0.25f ? 0xFFE04A : hp < 0.5f ? 0xFF9A3C : 0xFF4F45));
                 float st = MathHelper.clamp(Fight.poise(e.getId()), 0, 1);
-                quad(bg, m, -half, 13.4f, -half + 2 * half * st, 14, -0.02f, argb(ba * 0.7f, st < 0.2f ? 0x8A8A8A : 0xF3E7BE));
+                quad(bg, m, -half, 13.9f, half, 15, -0.01f, argb(ba * 0.35f, 0x3A3A3A));
+                quad(bg, m, -half, 13.9f, -half + 2 * half * st, 15, -0.02f, argb(ba * 0.95f, st < 0.2f ? 0x9A9A9A : 0xFFF3CF));
             }
             ms.pop();
         }

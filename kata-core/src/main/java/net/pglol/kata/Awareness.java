@@ -45,6 +45,9 @@ public final class Awareness {
         float level;
         boolean sees;
         boolean alerted;
+        /** Where they last saw (or heard) you, and how long ago (ticks). */
+        Vec3d lastKnown;
+        int since;
     }
 
     /** Per player: what every watcher near them makes of them. */
@@ -85,22 +88,67 @@ public final class Awareness {
         return p.isSneaking() && speed(p) > 0.13;
     }
 
-    /** Can this watcher see (or hear) the player right now? */
+    /** Peripheral vision: out to 75 degrees either side, but only for movement, and nearer. */
+    public static final double SIDE_COS = Math.cos(Math.toRadians(75));
+
+    /**
+     * Can this watcher see (or hear) the player right now? As a person would: heard close by (by how
+     * loud you are), seen in front out to a range that shrinks in the dark and for a low body, caught
+     * moving out of the corner of the eye at closer range, and only with a real line to some part of
+     * you (your head over a wall, your legs under a rail), not just eye to eye.
+     */
     public static boolean sees(LivingEntity npc, ServerPlayerEntity p) {
         if (p.isInvisible() || p.isSpectator()) return false;
         double d = npc.distanceTo(p);
         boolean crouched = p.isSneaking(), crun = crouchRunning(p);
-        double heard = crun ? 3 : crouched ? 0 : p.isSprinting() ? 6 : 2.5;
+        double sp = speed(p);
+        double heard = crun ? 3 : crouched ? 0 : p.isSprinting() ? 7 : sp > 0.05 ? 2.5 : 1.2;
         if (d < heard) return true;
         double range = RANGE * (crun ? 0.75 : crouched ? 0.5 : 1);
-        if (p.getServerWorld().getLightLevel(p.getBlockPos()) < 7) range *= 0.6;
+        // Light: a lit body is seen all the way, one in the dark only near (smoothly, not a step).
+        int light = p.getServerWorld().getLightLevel(p.getBlockPos().up());
+        range *= 0.4 + 0.6 * (light / 15.0);
+        // Still is harder to pick out than moving.
+        if (sp < 0.02) range *= 0.8;
         if (d > range) return false;
         float yaw = npc.getHeadYaw() * MathHelper.RADIANS_PER_DEGREE;
         Vec3d look = new Vec3d(-MathHelper.sin(yaw), 0, MathHelper.cos(yaw));
         Vec3d to = new Vec3d(p.getX() - npc.getX(), 0, p.getZ() - npc.getZ());
         if (to.lengthSquared() < 1e-4) return true;
-        if (look.dotProduct(to.normalize()) < CONE_COS) return false;
-        return npc.canSee(p);
+        double dot = look.dotProduct(to.normalize());
+        if (dot < SIDE_COS) return false;
+        if (dot < CONE_COS && !(sp > 0.08 && d < range * 0.5)) return false; // the corner of the eye: only moving, and closer
+        return lineTo(npc, p);
+    }
+
+    /** A clear line from their eyes to your head, chest or legs. */
+    private static boolean lineTo(LivingEntity npc, ServerPlayerEntity p) {
+        Vec3d eye = npc.getEyePos();
+        for (double h : new double[] {p.getStandingEyeHeight(), p.getHeight() * 0.55, 0.35}) {
+            Vec3d to = p.getPos().add(0, h, 0);
+            var hit = npc.getWorld().raycast(new net.minecraft.world.RaycastContext(eye, to, net.minecraft.world.RaycastContext.ShapeType.VISUAL,
+                net.minecraft.world.RaycastContext.FluidHandling.NONE, npc));
+            if (hit.getType() == net.minecraft.util.hit.HitResult.Type.MISS) return true;
+        }
+        return false;
+    }
+
+    /**
+     * A noise this player made here (a blow landed, a hard landing, a door): watchers within the radius
+     * that didn't see it hear it, grow that much more aware (less further off) and turn to where it was.
+     */
+    public static void noise(ServerPlayerEntity p, double radius, float amount) {
+        if (p.isCreative() || p.isSpectator()) return;
+        Map<Integer, Eye> m = EYES.computeIfAbsent(p.getUuid(), k -> new HashMap<>());
+        for (LivingEntity npc : p.getServerWorld().getEntitiesByClass(LivingEntity.class, p.getBoundingBox().expand(radius), n -> watcher(n, p))) {
+            double d = npc.distanceTo(p);
+            if (d > radius) continue;
+            Eye e = m.computeIfAbsent(npc.getId(), k -> new Eye());
+            e.level = Math.min(1, e.level + amount * (float) (1 - d / radius));
+            e.lastKnown = p.getPos();
+            e.since = 0;
+            if (e.level >= 1) e.alerted = true;
+        }
     }
 
     /** How aware this watcher is of this player, 0 to 1. */
@@ -195,12 +243,23 @@ public final class Awareness {
                 e.sees = sees(npc, p);
                 if (e.sees) {
                     float close = 1 + (float) (1 - npc.distanceTo(p) / RANGE);
-                    float pace = crouchRunning(p) ? 1.2f : p.isSneaking() ? 0.7f : p.isSprinting() ? 1.5f : 1f;
+                    float pace = crouchRunning(p) ? 1.2f : p.isSneaking() ? 0.7f : p.isSprinting() ? 1.5f : speed(p) < 0.02 ? 0.6f : 1f;
                     e.level = Math.min(1, e.level + 0.06f * close * pace);
-                } else e.level = Math.max(0, e.level - 0.05f); // out of sight, they lose interest
+                    e.lastKnown = p.getPos();
+                    e.since = 0;
+                } else {
+                    // Out of sight: they lose interest, slowly once they've really noticed you (they look about
+                    // for a while first).
+                    e.since += 5;
+                    e.level = Math.max(0, e.level - (e.alerted ? 0.015f : e.level >= 0.3f ? 0.03f : 0.05f));
+                }
                 if (e.level >= 1) e.alerted = true;
-                else if (e.level < 0.6f) e.alerted = false;
-                if (e.level >= 0.3f && e.sees && npc instanceof MobEntity mob) mob.getLookControl().lookAt(p, 30, 30);
+                else if (e.level < 0.45f) e.alerted = false;
+                if (npc instanceof MobEntity mob && e.level >= 0.3f) {
+                    // Curious or searching: eyes on you, or on where you were last seen or heard.
+                    if (e.sees) mob.getLookControl().lookAt(p, 30, 30);
+                    else if (e.lastKnown != null && e.since < 160) mob.getLookControl().lookAt(e.lastKnown.x, e.lastKnown.y + 1.4, e.lastKnown.z, 20, 20);
+                }
                 if (e.level > 0.01f || e.sees || p.isSneaking()) next.put(npc.getId(), e);
             }
             // Watchers that dropped out: tell the player they're gone.
