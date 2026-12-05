@@ -14,7 +14,7 @@ hash = "37d0ca34902361534c1532c40a5ca4043ec0807b1109a3881beee28d3d467621"
 
 [[files]]
 file = "mods/aot-rpg.pw.toml"
-hash = "59a254d321ab03cf8e48c2b4081e66b52cf51ed39ad4d2e3e28986e516b09f6c"
+hash = "bbfd07533cee2f3e2627de6513eb662a199d1f8af329a26f9f209f5b2f2ea024"
 metafile = true
 
 [[files]]
