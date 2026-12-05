@@ -144,6 +144,8 @@ public final class KataNet {
     public static final int BREATH = 57;
     /** S2C: who that player's strike is thrown at (a = entity id, or -1), sent just before its WINDUP / STRIKE. */
     public static final int AIM_AT = 58;
+    /** In cover against a wall (C2S and back out): a = 1 | low << 1 | peek << 2 | wall side << 4, 0 out of it. */
+    public static final int COVER = 59;
     /** DODGE a: an air move (cling, wall run, needle) ended early: drop it from that body now. */
     public static final int AIR_END = 127;
 
@@ -236,6 +238,7 @@ public final class KataNet {
                 case BOW -> Courtesy.bow(p);
                 case FLY -> Fighting.remember(p, FLY, payload.a() != 0 && p.getAbilities().allowFlying ? 1 : 0); // (allowed to: the flying flag itself may land a moment after)
                 case GAIT -> Fighting.remember(p, GAIT, payload.a() & 7);
+                case COVER -> Fighting.remember(p, COVER, payload.a() & 0x3F);
                 case BREATH -> Fighting.remember(p, BREATH, Math.max(0, Math.min(255, payload.a())));
                 case THROW_AIM -> { if (Grapple.busy(p)) Fighting.relay(p, THROW_AIM, payload.a()); } // winding up a throw (1) or not (0)
                 case PICKUP -> Kit.pickup(p, payload.a());

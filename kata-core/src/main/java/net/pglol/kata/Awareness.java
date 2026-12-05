@@ -100,11 +100,15 @@ public final class Awareness {
     public static boolean sees(LivingEntity npc, ServerPlayerEntity p) {
         if (p.isInvisible() || p.isSpectator()) return false;
         double d = npc.distanceTo(p);
-        boolean crouched = p.isSneaking(), crun = crouchRunning(p);
+        // In cover against a wall: as quiet as a crouch, and harder to make out (the wall hides most of
+        // you); peeking out shows more of you again.
+        int cover = Fighting.lasting(p, KataNet.COVER);
+        boolean inCover = (cover & 1) != 0, peeking = ((cover >> 2) & 3) != 0;
+        boolean crouched = p.isSneaking() || inCover, crun = crouchRunning(p);
         double sp = speed(p);
         double heard = crun ? 3 : crouched ? 0 : p.isSprinting() ? 7 : sp > 0.05 ? 2.5 : 1.2;
         if (d < heard) return true;
-        double range = RANGE * (crun ? 0.75 : crouched ? 0.5 : 1);
+        double range = RANGE * (crun ? 0.75 : crouched ? 0.5 : 1) * (inCover && !peeking ? 0.6 : 1);
         // Light: a lit body is seen all the way, one in the dark only near (smoothly, not a step).
         int light = p.getServerWorld().getLightLevel(p.getBlockPos().up());
         range *= 0.4 + 0.6 * (light / 15.0);

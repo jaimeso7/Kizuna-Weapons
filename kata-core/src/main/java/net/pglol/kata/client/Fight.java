@@ -822,7 +822,7 @@ public final class Fight {
         if (dodgeQueued != 0 && secs(dodgeQueued) < 0.4f && cur == null && !charging && !recovering()) dodge(p);
         else if (dodgeQueued != 0 && secs(dodgeQueued) >= 0.4f) dodgeQueued = 0;
         dodgeStep(p);
-        guard = free && !juggled() && !Parkour.splatted() && !Grip.involved() && !net.pglol.kata.client.Move.winded() && mc.options.useKey.isPressed() && cur == null && !charging && !staggered() && !recovering() && clock() > brokenUntil;
+        guard = free && !Cover.active() && !juggled() && !Parkour.splatted() && !Grip.involved() && !net.pglol.kata.client.Move.winded() && mc.options.useKey.isPressed() && cur == null && !charging && !staggered() && !recovering() && clock() > brokenUntil;
         if (guard && target < 0) target = pick(p, 8, 50); // raising a guard locks onto whoever's in front
         // The guard covers the side of your stance (a left stance on the diamond guards the left); pressing
         // left or right while guarding turns it to that side instead; raised while pressing one, it's a
@@ -1101,6 +1101,7 @@ public final class Fight {
             KitClient.working = false;
         }
         if (juggled() || Parkour.splatted()) return true; // knocked up in their string (or stuck on a wall): nothing to throw
+        if (Cover.active()) Cover.exit(p); // out from cover with the strike
         if (!fists(p) && !Grip.involved()) return false;
         if (Grip.click(p)) return true; // a grab (guard up and a click), or in a hold the hold's
         // Coming out of a dodge: not lost, it goes the moment you can.
@@ -2394,6 +2395,7 @@ public final class Fight {
                     if (d != null && d.packed >= 32 && d.packed < 80) DODGES.remove(entity);
                 } else DODGES.put(entity, new React(a, clock()));
             }
+            case KataNet.COVER -> Cover.heard(entity, a);
             case KataNet.AIM_AT -> {
                 if (a >= 0) AIMS.put(entity, a);
                 else AIMS.remove(entity);

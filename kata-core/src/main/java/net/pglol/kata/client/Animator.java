@@ -294,6 +294,7 @@ public final class Animator {
         follow(p, s, dt, out);
         hang(p, td, s, dt, out);
         touch(p, td, s, dt, out);
+        Cover.pose(p, td, dt, out); // back to a wall in cover: hands feeling its corner and top
         injured(p, td, out);
         Meditate.pose(p, dt, out);
         KitClient.grabPose(p, out);

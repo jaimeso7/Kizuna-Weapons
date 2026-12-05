@@ -171,6 +171,8 @@ public final class KitClient {
         ClientPlayerEntity p = mc.player;
         if (!kata(p)) return false;
         while (mc.options.inventoryKey.wasPressed()) if (mc.currentScreen == null) mc.setScreen(new MeditationScreen());
+        // Q (Minecraft's drop: nothing's dropped from empty hands): against the wall, or off it.
+        while (mc.options.dropKey.wasPressed()) if (mc.currentScreen == null) Cover.toggle(p);
         // F is Minecraft's swap-hands key too, and a key only reaches one binding: if they share it, the
         // swap's presses are F's.
         boolean shared = mc.options.swapHandsKey.getBoundKeyTranslationKey().equals(interactKey.getBoundKeyTranslationKey());

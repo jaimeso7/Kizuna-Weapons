@@ -1413,6 +1413,12 @@ public final class Fighting {
     private static final Map<java.util.UUID, Map<Integer, Integer>> LASTING = new HashMap<>();
 
     /** A lasting state of theirs: relayed to everyone watching now, and kept for whoever comes into view later. */
+    /** The last of a lasting state this player's game said (0 if none). */
+    public static int lasting(ServerPlayerEntity p, int kind) {
+        Map<Integer, Integer> m = LASTING.get(p.getUuid());
+        return m == null ? 0 : m.getOrDefault(kind, 0);
+    }
+
     static void remember(ServerPlayerEntity p, int kind, int value) {
         LASTING.computeIfAbsent(p.getUuid(), u -> new HashMap<>()).put(kind, value);
         if (LASTING.size() > 1024) LASTING.clear();

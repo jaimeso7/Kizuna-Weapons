@@ -1,0 +1,330 @@
+package net.pglol.kata.client;
+
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.network.ClientPlayerEntity;
+import net.minecraft.entity.MovementType;
+import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.util.math.Box;
+import net.minecraft.util.math.Direction;
+import net.minecraft.util.math.MathHelper;
+import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.World;
+import net.pglol.kata.KataNet;
+import net.pglol.kata.rig.Bone;
+import net.pglol.kata.rig.Pose;
+import org.joml.Matrix4f;
+import org.joml.Vector3f;
+
+import java.util.HashMap;
+import java.util.Map;
+
+/**
+ * Wall hugging (Q): the back to the wall beside you, low behind something short (stairs, a counter, a
+ * half wall), standing against anything taller. The body feels the wall it's on: where it ends either
+ * side, how high its top is, how far off it you are. A/D (or whatever way you push along it) shuffles
+ * along it and stops short of each end; holding right click peeks: round the end you're at, or (low)
+ * up over the top. The hand on the open side holds the corner, the other rests flat on the wall, the
+ * head turns out; the camera goes to the open side. Q again, jumping, stepping away, a strike, locking
+ * on or being hit lets go of it. The server hears it: watchers see less of someone in cover (see
+ * Awareness), and everyone sees the pose.
+ */
+public final class Cover {
+    private Cover() {}
+
+    private static boolean active, low;
+    /** Out from the wall (the way the body faces with its back to it). */
+    private static Direction normal = Direction.NORTH;
+    private static int peek; // 0 none, -1 / 1 round the end on that side (the body's left / right), 2 over the top
+    private static int awayTicks, lastAlong = 1, sent = -1;
+    private static float peekK;
+
+    /** What the body feels of a wall at its back. */
+    record Feel(double gap, double left, double right, double top) { }
+
+    public static boolean active() {
+        return active;
+    }
+
+    static boolean low() {
+        return active && low;
+    }
+
+    /** How far up out of low cover the head is (peeking over the top). */
+    static float rise() {
+        return active && peek == 2 ? peekK : 0;
+    }
+
+    /** The body's right as it stands facing out from the wall. */
+    private static Vec3d right(Direction n) {
+        return new Vec3d(-n.getOffsetZ(), 0, n.getOffsetX());
+    }
+
+    private static boolean solid(World w, double x, double y, double z) {
+        return !w.isSpaceEmpty(new Box(x - 0.03, y - 0.03, z - 0.03, x + 0.03, y + 0.03, z + 0.03));
+    }
+
+    /**
+     * The wall behind a body at pos facing out along n: how far off it the back is, how far along it
+     * runs each way before it ends (up to 1.5), how high its top is over the feet. Null if there's no wall.
+     */
+    static Feel feel(World w, Vec3d pos, Direction n) {
+        Vec3d in = new Vec3d(-n.getOffsetX(), 0, -n.getOffsetZ());
+        double gap = -1;
+        for (double s = 0.28; s <= 0.95; s += 0.03) {
+            Vec3d c = pos.add(in.multiply(s));
+            if (solid(w, c.x, pos.y + 0.55, c.z)) {
+                gap = s - 0.3;
+                break;
+            }
+        }
+        if (gap < 0) return null;
+        Vec3d r = right(n);
+        double depth = 0.3 + gap + 0.06;
+        double top = 0;
+        for (double h = 0.3; h <= 2.0; h += 0.1) {
+            Vec3d c = pos.add(in.multiply(depth));
+            if (!solid(w, c.x, pos.y + h, c.z)) break;
+            top = h;
+        }
+        if (top < 0.45) return null; // a kerb, a slab: nothing to hide behind
+        double[] ends = new double[2];
+        for (int sd = 0; sd < 2; sd++) {
+            double sign = sd == 0 ? -1 : 1, e = 1.5;
+            for (double s = 0; s <= 1.5; s += 0.05) {
+                Vec3d c = pos.add(in.multiply(depth)).add(r.multiply(sign * s));
+                if (!solid(w, c.x, pos.y + Math.min(0.5, top - 0.1), c.z)) {
+                    e = s;
+                    break;
+                }
+            }
+            ends[sd] = e;
+        }
+        return new Feel(gap, ends[0], ends[1], top);
+    }
+
+    // ---- in and out ----
+
+    static void toggle(ClientPlayerEntity p) {
+        if (active) {
+            exit(p);
+            return;
+        }
+        if (!p.isOnGround() || Parkour.view(p).mode() != Parkour.Mode.NONE || Rigging.active() || p.getAbilities().flying || p.isSwimming() || p.hasVehicle()) return;
+        // The nearest wall beside or behind you (in front too: you turn your back to it).
+        Direction best = null;
+        Feel bf = null;
+        for (Direction d : Direction.Type.HORIZONTAL) {
+            Feel f = feel(p.getWorld(), p.getPos(), d);
+            if (f == null || f.gap > 0.6 || f.left + f.right < 0.4) continue;
+            if (bf == null || f.gap < bf.gap - 0.05) {
+                best = d;
+                bf = f;
+            }
+        }
+        if (best == null) {
+            Hud.pop("NO WALL TO PUT YOUR BACK TO", 0xFFA79F8E);
+            return;
+        }
+        active = true;
+        normal = best;
+        low = bf.top < 1.45;
+        peek = 0;
+        peekK = 0;
+        awayTicks = 0;
+        p.setSprinting(false);
+    }
+
+    static void exit(ClientPlayerEntity p) {
+        active = false;
+        peek = 0;
+        sync();
+    }
+
+    // ---- every tick, in place of walking (see TravelMixin) ----
+
+    public static boolean travel(ClientPlayerEntity p) {
+        if (!active) return false;
+        MinecraftClient mc = MinecraftClient.getInstance();
+        if (!p.isOnGround() || Parkour.view(p).mode() != Parkour.Mode.NONE || Rigging.active() || p.getAbilities().flying || p.isSwimming() || p.hasVehicle()
+            || Fight.locked() || p.hurtTime == p.maxHurtTime - 1 || mc.options.jumpKey.isPressed()) {
+            exit(p);
+            return false;
+        }
+        Feel f = feel(p.getWorld(), p.getPos(), normal);
+        if (f == null) {
+            exit(p);
+            return false;
+        }
+        low = f.top < 1.45;
+        Vec3d n = new Vec3d(normal.getOffsetX(), 0, normal.getOffsetZ()), r = right(normal);
+        float yaw = p.getYaw();
+        Vec3d look = Vec3d.fromPolar(0, yaw);
+        Vec3d wish = look.multiply(p.input.movementForward).add(new Vec3d(look.z, 0, -look.x).multiply(p.input.movementSideways));
+        double along = wish.dotProduct(r), away = wish.dotProduct(n);
+        // Stepping away from it (and not along it): let go.
+        if (away > 0.7 && Math.abs(along) < 0.35) {
+            if (++awayTicks > 5) {
+                exit(p);
+                return false;
+            }
+        } else awayTicks = 0;
+        // Along it, a shuffle, stopping short of the end (the body still behind the wall, the head can lean out).
+        double speed = low ? 0.06 : 0.075;
+        double mv = Math.abs(along) > 0.2 ? Math.signum(along) * speed : 0;
+        if (mv != 0) lastAlong = mv > 0 ? 1 : -1;
+        double room = mv > 0 ? f.right : f.left;
+        if (mv != 0 && room < 0.14) mv = 0;
+        // Back flush to it.
+        double pull = MathHelper.clamp(f.gap - 0.02, -0.04, 0.08);
+        Vec3d v = r.multiply(mv).subtract(n.multiply(pull));
+        Vec3d vel = p.getVelocity();
+        p.setVelocity(v.x, vel.y, v.z);
+        p.move(MovementType.SELF, p.getVelocity());
+        p.setVelocity(v.x * 0.5, (vel.y - 0.08) * 0.98, v.z * 0.5);
+        p.fallDistance = 0;
+        // Peeking (right click held): round the end you're at (or the way you last went), else over the top.
+        boolean want = mc.options.useKey.isPressed() && mc.currentScreen == null;
+        int pk = 0;
+        if (want) {
+            int side = f.right < 0.35 && (f.left >= 0.35 || lastAlong > 0) ? 1 : f.left < 0.35 ? -1 : 0;
+            pk = side != 0 ? side : low ? 2 : 0;
+        }
+        if (pk != peek) peekK = 0;
+        peek = pk;
+        peekK = Math.min(1, peekK + (peek != 0 ? 0.18f : 0));
+        p.setSprinting(false);
+        sync();
+        return true;
+    }
+
+    /** Tell the server (and everyone) when it changes: 1 | low << 1 | peek (0 none, 1 left, 2 right, 3 over) << 2 | wall side << 4. */
+    private static void sync() {
+        int pk = peek == -1 ? 1 : peek == 1 ? 2 : peek == 2 ? 3 : 0;
+        int a = active ? 1 | (low ? 2 : 0) | pk << 2 | normal.getHorizontal() << 4 : 0;
+        if (a == sent) return;
+        sent = a;
+        Fight.send(KataNet.COVER, a, 0);
+    }
+
+    // ---- others, as the server passed it on ----
+
+    private static final Map<Integer, Integer> OTHERS = new HashMap<>();
+    private static final Map<Integer, float[]> W = new HashMap<>();
+
+    static void heard(int entity, int a) {
+        if (a == 0) OTHERS.remove(entity);
+        else OTHERS.put(entity, a);
+        if (OTHERS.size() > 256) OTHERS.clear();
+    }
+
+    /** This body's cover as packed for the wire (yours from here, others' as heard); 0 if none. */
+    private static int packed(PlayerEntity p) {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        if (mc.player != null && p.getId() == mc.player.getId()) return sent < 0 ? 0 : sent;
+        return OTHERS.getOrDefault(p.getId(), 0);
+    }
+
+    // ---- the body ----
+
+    /**
+     * Back to the wall: the body turned out from it, knees soft (or down low behind short cover), the
+     * hands on the wall; the one on the open side holds the corner. Peeking round, the body leans out past
+     * the end and the head turns round it; peeking over, it turns to face the wall, rises, the hands on its
+     * top.
+     */
+    static void pose(PlayerEntity p, float td, float dt, Pose out) {
+        int a = packed(p);
+        float[] st = W.computeIfAbsent(p.getId(), k -> new float[3]);
+        if (W.size() > 256) W.clear();
+        boolean on = (a & 1) != 0;
+        st[0] += ((on ? 1 : 0) - st[0]) * Math.min(1, dt * (on ? 9 : 7));
+        int pk = (a >> 2) & 3;
+        st[1] += ((pk != 0 ? 1 : 0) - st[1]) * Math.min(1, dt * 8);
+        float w = st[0];
+        if (w < 0.01f) return;
+        if (on) st[2] = a;
+        int aa = (int) st[2];
+        Direction n = Direction.fromHorizontal((aa >> 4) & 3);
+        boolean isLow = (aa & 2) != 0;
+        int peekNow = (aa >> 2) & 3;
+        float pkW = st[1] * w;
+        Vec3d pos = p.getLerpedPos(td);
+        float body = MathHelper.lerpAngleDegrees(td, p.prevBodyYaw, p.bodyYaw);
+        Feel f = feel(p.getWorld(), pos, n);
+        // Turned out from the wall (round to face it, peeking over the top).
+        float face = n.asRotation() + (peekNow == 3 ? 180 * pkW : 0);
+        out.set(Bone.ROOT, Pose.YAW, MathHelper.lerp(w, out.get(Bone.ROOT, Pose.YAW), MathHelper.wrapDegrees(face - body)));
+        if (isLow) {
+            float up = peekNow == 3 ? pkW : 0;
+            Fluid.toward(out, Bone.RIGHT_LEG, w, -82 + 30 * up, 0, 10);
+            Fluid.toward(out, Bone.LEFT_LEG, w, -70 + 30 * up, 0, -10);
+            Fluid.toward(out, Bone.RIGHT_SHIN, w, 118 - 40 * up, 0, 0);
+            Fluid.toward(out, Bone.LEFT_SHIN, w, 112 - 40 * up, 0, 0);
+            Fluid.toward(out, Bone.CHEST, w, 14 + 10 * up, 0, 0);
+            out.offset[1] += (6.5f - 3.5f * up) * w;
+        } else {
+            Fluid.toward(out, Bone.RIGHT_LEG, w, -12, 0, 4);
+            Fluid.toward(out, Bone.LEFT_LEG, w, -6, 0, -4);
+            Fluid.toward(out, Bone.RIGHT_SHIN, w, 22, 0, 0);
+            Fluid.toward(out, Bone.LEFT_SHIN, w, 16, 0, 0);
+            Fluid.toward(out, Bone.CHEST, w, -4, 0, 0);
+            out.offset[1] += 1.0f * w;
+        }
+        // Peeking round an end: the body leans out past it, the head turns round it.
+        if (peekNow == 1 || peekNow == 2) {
+            float s = peekNow == 2 ? 1 : -1; // the body's right / left
+            out.offset[0] += -s * 3.2f * pkW;
+            out.set(Bone.CHEST, Pose.ROLL, out.get(Bone.CHEST, Pose.ROLL) + s * 14 * pkW);
+            out.set(Bone.HEAD, Pose.YAW, out.get(Bone.HEAD, Pose.YAW) + s * 62 * pkW);
+        }
+        if (f == null) return;
+        // The hands: the open side's on the corner, the other flat on the wall by the hip.
+        Vec3d in = new Vec3d(-n.getOffsetX(), 0, -n.getOffsetZ()), r = right(n);
+        double wallAt = 0.3 + f.gap - 0.02;
+        Matrix4f inv = Animator.armFrame(out).invert();
+        int open = peekNow == 2 ? 1 : peekNow == 1 ? -1 : f.right <= f.left ? 1 : -1;
+        if (peekNow == 3) {
+            // Over the top: both hands on it.
+            for (int sd = -1; sd <= 1; sd += 2) {
+                Vec3d h = pos.add(in.multiply(wallAt + 0.1)).add(r.multiply(sd * 0.22)).add(0, f.top + 0.02, 0);
+                Animator.reach(out, sd > 0 ? Bone.RIGHT_ARM : Bone.LEFT_ARM, sd > 0 ? Bone.RIGHT_FOREARM : Bone.LEFT_FOREARM,
+                    sd > 0 ? new Vector3f(-5, 2, 0) : new Vector3f(5, 2, 0), Animator.toModel(h, pos, body), inv, w * pkW);
+            }
+            return;
+        }
+        double edge = open > 0 ? f.right : f.left;
+        double hy = isLow ? Math.min(f.top - 0.05, 0.95) : 1.2;
+        if (edge < 0.9) {
+            Vec3d corner = pos.add(in.multiply(wallAt)).add(r.multiply(open * (edge - 0.03))).add(0, hy, 0);
+            Animator.reach(out, open > 0 ? Bone.RIGHT_ARM : Bone.LEFT_ARM, open > 0 ? Bone.RIGHT_FOREARM : Bone.LEFT_FOREARM,
+                open > 0 ? new Vector3f(-5, 2, 0) : new Vector3f(5, 2, 0), Animator.toModel(corner, pos, body), inv, w);
+        }
+        Vec3d flat = pos.add(in.multiply(wallAt)).add(r.multiply(-open * 0.28)).add(0, isLow ? 0.55 : 0.85, 0);
+        Animator.reach(out, open > 0 ? Bone.LEFT_ARM : Bone.RIGHT_ARM, open > 0 ? Bone.LEFT_FOREARM : Bone.RIGHT_FOREARM,
+            open > 0 ? new Vector3f(5, 2, 0) : new Vector3f(-5, 2, 0), Animator.toModel(flat, pos, body), inv, w * 0.85f);
+    }
+
+    // ---- the camera ----
+
+    /**
+     * Which shoulder the camera wants in cover (+1 its right, -1 its left, 0 no preference): out on the
+     * side the wall opens to (the end you're at, or peeking round), where there's something to see.
+     */
+    static float cameraSide(Vec3d camRight) {
+        if (!active) return 0;
+        var p = MinecraftClient.getInstance().player;
+        if (p == null) return 0;
+        Feel f = feel(p.getWorld(), p.getPos(), normal);
+        if (f == null) return 0;
+        int open = peek == 1 ? 1 : peek == -1 ? -1 : f.right < f.left ? 1 : f.left < f.right ? -1 : lastAlong;
+        double d = right(normal).multiply(open).dotProduct(camRight);
+        return Math.abs(d) < 0.2 ? 0 : (float) Math.signum(d);
+    }
+
+    /** How far the camera leans out with a peek round an end (blocks, along the camera's right). */
+    static Vec3d cameraLean(Vec3d camRight) {
+        if (!active || (peek != 1 && peek != -1)) return Vec3d.ZERO;
+        Vec3d out = right(normal).multiply(peek * 0.55 * peekK);
+        return out;
+    }
+}
