@@ -429,7 +429,7 @@ public final class Animator {
         float w = Math.min(1, k / 0.08f) * (1 - smooth(MathHelper.clamp((k - 0.88f) / 0.12f, 0, 1)));
         if (w <= 0) return;
         if (kind == Parkour.LAND_SPIDER) {
-            spiderCatch(out, k, w, way, v.rough());
+            spiderCatch(out, k, w, way, v.rough(), (v.side() & Parkour.SPIDER_HOLD) != 0, (v.side() & Parkour.SPIDER_BURST) != 0, v.secs());
             return;
         }
         // Rolls and scrambles go the way the body was going: sideways, it turns into it (and back out to
@@ -541,11 +541,11 @@ public final class Animator {
      * holds a breath, and rises. Coming down going sideways the leg goes out the way it was going (it
      * takes the speed); going backwards the planted hand is behind, sat back over it.
      */
-    private static void spiderCatch(Pose out, float k, float w, int way, float rough) {
+    private static void spiderCatch(Pose out, float k, float w, int way, float rough, boolean held, boolean burst, float secs) {
         boolean mirror = way == Parkour.WAY_LEFT; // the stretched leg (and the planted hand) on the left
         boolean back = way == Parkour.WAY_BACK;
         float give = smooth(MathHelper.clamp(k / 0.1f, 0, 1)) - 0.18f * MathHelper.sin(MathHelper.PI * MathHelper.clamp((k - 0.06f) / 0.16f, 0, 1));
-        float rise = smooth(MathHelper.clamp((k - 0.62f) / 0.34f, 0, 1));
+        float rise = burst ? smooth(MathHelper.clamp((k - Parkour.SPIDER_SET) / (1 - Parkour.SPIDER_SET), 0, 1)) : smooth(MathHelper.clamp((k - 0.62f) / 0.34f, 0, 1));
         float low = MathHelper.clamp(give, 0, 1.2f) * (1 - rise);
         float deep = 1 + 0.25f * rough;
         Pose c = new Pose();
@@ -561,6 +561,23 @@ public final class Animator {
             Fluid.toward(out, b, w * low, c.get(b, Pose.PITCH), c.get(b, Pose.YAW), c.get(b, Pose.ROLL));
         out.set(Bone.ROOT, Pose.PITCH, out.get(Bone.ROOT, Pose.PITCH) + c.get(Bone.ROOT, Pose.PITCH) * w * low);
         out.set(Bone.ROOT, Pose.YAW, out.get(Bone.ROOT, Pose.YAW) + c.get(Bone.ROOT, Pose.YAW) * w * low);
+        if (held) {
+            // Waiting in it: slow breaths through the back, the head up and watching.
+            float br = MathHelper.sin(secs * 2.6f);
+            out.set(Bone.CHEST, Pose.PITCH, out.get(Bone.CHEST, Pose.PITCH) + 2.5f * br * w);
+            out.offset[1] += 0.35f * br * w;
+        }
+        if (burst) {
+            // Out of it like a sprinter off the blocks: driven forward off the bent leg, low, into the run.
+            float drive = MathHelper.sin(MathHelper.PI * rise) * w;
+            out.set(Bone.CHEST, Pose.PITCH, out.get(Bone.CHEST, Pose.PITCH) + 28 * drive);
+            out.set(Bone.ROOT, Pose.PITCH, out.get(Bone.ROOT, Pose.PITCH) + 14 * drive);
+            Bone back = mirror ? Bone.RIGHT_LEG : Bone.LEFT_LEG, front = mirror ? Bone.LEFT_LEG : Bone.RIGHT_LEG;
+            out.set(back, Pose.PITCH, out.get(back, Pose.PITCH) + 40 * drive); // the bent leg drives back
+            out.set(front, Pose.PITCH, out.get(front, Pose.PITCH) - 50 * drive); // the other knee comes through
+            out.set(Bone.RIGHT_ARM, Pose.PITCH, out.get(Bone.RIGHT_ARM, Pose.PITCH) + (mirror ? -45 : 35) * drive);
+            out.set(Bone.LEFT_ARM, Pose.PITCH, out.get(Bone.LEFT_ARM, Pose.PITCH) + (mirror ? 35 : -45) * drive);
+        }
         hug(out, w); // the feet (and the knee) on the floor, whatever the shape
         // The planted hand, flat on the floor: between the feet going forward or sideways, behind going back.
         float plant = w * MathHelper.clamp(low * 1.4f, 0, 1);
@@ -1803,10 +1820,17 @@ public final class Animator {
         Vector3f[] j = Ragdoll.joints(out);
         int[] feet = {Ragdoll.RF, Ragdoll.LF};
         float[] lift = new float[2];
-        float k = 1 - (float) Math.exp(-dt * 14);
+        float k = 1 - (float) Math.exp(-dt * 22); // (quick: the foot is on it as soon as it's there)
         for (int i = 0; i < 2; i++) {
             Vec3d fw = Ragdoll.toWorld(j[feet[i]], pos, by);
-            double top = groundAt(e.getWorld(), fw.x, fw.z, pos.y + 0.55, pos.y - 0.8);
+            // The whole sole, not a point under the middle of it: toe, heel and both sides, the foot
+            // standing on the highest of them (it reacts the moment any of it is over the step or edge).
+            double fx = -Math.sin(Math.toRadians(by)), fz = Math.cos(Math.toRadians(by)), rx = -fz, rz = fx;
+            double top = Double.NaN;
+            for (double[] o : new double[][] {{0, 0}, {0.16, 0}, {-0.13, 0}, {0.05, 0.09}, {0.05, -0.09}}) {
+                double t = groundAt(e.getWorld(), fw.x + fx * o[0] + rx * o[1], fw.z + fz * o[0] + rz * o[1], pos.y + 0.55, pos.y - 0.8);
+                if (!Double.isNaN(t) && (Double.isNaN(top) || t > top)) top = t;
+            }
             // Nothing under it within reach (the foot out over an edge): it goes down a little for it.
             float want = Double.isNaN(top) ? -0.3f : (float) MathHelper.clamp(top - pos.y, -0.55, 0.55);
             g[i] += (want - g[i]) * k;

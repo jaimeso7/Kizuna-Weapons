@@ -1093,6 +1093,13 @@ public final class Fight {
         ClientPlayerEntity p = MinecraftClient.getInstance().player;
         if (p == null) return false;
         if (limp(p)) return true; // a limp body throws nothing (and doesn't swing either)
+        if (KitClient.working()) {
+            // At work: a block is mined; a click at someone ends the work and it's a punch again.
+            var t = MinecraftClient.getInstance().crosshairTarget;
+            if (!(t instanceof net.minecraft.util.hit.EntityHitResult)) return false;
+            KitClient.send(net.pglol.kata.Kit.WORK, 0, 0);
+            KitClient.working = false;
+        }
         if (juggled() || Parkour.splatted()) return true; // knocked up in their string (or stuck on a wall): nothing to throw
         if (!fists(p) && !Grip.involved()) return false;
         if (Grip.click(p)) return true; // a grab (guard up and a click), or in a hold the hold's

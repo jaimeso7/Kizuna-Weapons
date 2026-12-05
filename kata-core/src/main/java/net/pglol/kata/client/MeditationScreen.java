@@ -636,6 +636,15 @@ public class MeditationScreen extends Screen implements Stash.Host {
 
     /** The picked item: what it is, and what can be done with it. */
     private void itemPane(DrawContext c, MinecraftClient mc, int dx, int y, int dw, int h, float a, float dt) {
+        // In the hands right now (readied to place, a weapon drawn): put it away from here too.
+        ItemStack inHand = mc.player.getInventory().getStack(Kit.HAND);
+        if (!inHand.isEmpty()) {
+            Ui.text(c, textRenderer, "IN YOUR HANDS", dx, y, 0.5f, Ui.alpha(SOFT, a));
+            c.drawItem(inHand, dx, y + 9);
+            Ui.text(c, textRenderer, inHand.getName().getString(), dx + 20, y + 13, 0.65f, Ui.alpha(PAPER, a));
+            button(c, dx + Math.min(dw, 130) - 60, y + 9, 60, "Put away", () -> KitClient.send(Kit.STOW, 0, 0), a, dt);
+            y += 34;
+        }
         ItemStack s = selSlot >= 0 ? Stash.shown(selSlot) : ItemStack.EMPTY;
         if (s.isEmpty()) {
             Ui.text(c, textRenderer, "Click something to see it.", dx, y + 2, 0.6f, Ui.alpha(FAINT, a));

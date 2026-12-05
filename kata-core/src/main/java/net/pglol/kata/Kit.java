@@ -157,6 +157,29 @@ public final class Kit {
         net.fabricmc.fabric.api.gamerule.v1.GameRuleRegistry.register("kataCrafting", net.minecraft.world.GameRules.Category.PLAYER,
             net.fabricmc.fabric.api.gamerule.v1.GameRuleFactory.createBooleanRule(true, (server, rule) -> server.getPlayerManager().getPlayerList().forEach(Kit::sync)));
 
+    // ---- work (mining): J toggles it; each set of players can have it switched off ----
+
+    /** /gamerule kataMiningPlayers false and /gamerule kataMiningOps false: no mining for players, or for operators. */
+    public static final net.minecraft.world.GameRules.Key<net.minecraft.world.GameRules.BooleanRule> MINING_PLAYERS =
+        net.fabricmc.fabric.api.gamerule.v1.GameRuleRegistry.register("kataMiningPlayers", net.minecraft.world.GameRules.Category.PLAYER,
+            net.fabricmc.fabric.api.gamerule.v1.GameRuleFactory.createBooleanRule(true, (server, rule) -> server.getPlayerManager().getPlayerList().forEach(Kit::sync)));
+    public static final net.minecraft.world.GameRules.Key<net.minecraft.world.GameRules.BooleanRule> MINING_OPS =
+        net.fabricmc.fabric.api.gamerule.v1.GameRuleRegistry.register("kataMiningOps", net.minecraft.world.GameRules.Category.PLAYER,
+            net.fabricmc.fabric.api.gamerule.v1.GameRuleFactory.createBooleanRule(true, (server, rule) -> server.getPlayerManager().getPlayerList().forEach(Kit::sync)));
+    private static final java.util.Set<UUID> WORKING = new java.util.HashSet<>();
+
+    /** May this player mine (creative always may; operators and everyone else by their own rule). */
+    public static boolean miningAllowed(ServerPlayerEntity p) {
+        if (p.isCreative()) return true;
+        if (p.getServer() == null) return false;
+        return p.getServer().getGameRules().getBoolean(p.hasPermissionLevel(2) ? MINING_OPS : MINING_PLAYERS);
+    }
+
+    /** At work: the hands on the job (left click breaks blocks, the right tool comes out for each). */
+    public static boolean working(ServerPlayerEntity p) {
+        return WORKING.contains(p.getUuid()) && miningAllowed(p) && kata(p);
+    }
+
     public static boolean crafting(ServerPlayerEntity p) {
         return p.getServer() != null && p.getServer().getGameRules().getBoolean(CRAFTING);
     }
@@ -257,6 +280,8 @@ public final class Kit {
     public static final int DOLL_BASE = 200, BOX_BASE = 300, CRAFT_BASE = 400, RESULT = 500;
     /** Ops for the storage menu's drag and drop (KIT: a = op | count << 8 | to << 16, b = from). */
     public static final int MOVE = 9, QUICK_MOVE = 10, CRAFT = 11, CRAFT_CLEAR = 12, TAKE_ALL = 13, STORE_ALL = 14, SORT = 15, PREF = 16, TRASH = 17;
+    /** Work: WORK (arg 1 on, 0 off); TOOL (b: the address of the tool to take into the hands). */
+    public static final int WORK = 18, TOOL = 19;
 
     /** The open container's own slots (not the player's), in order; empty when none is open. */
     private static List<net.minecraft.screen.slot.Slot> box(ServerPlayerEntity p) {
@@ -523,7 +548,7 @@ public final class Kit {
     public static void sync(ServerPlayerEntity p) {
         if (ServerPlayNetworking.canSend(p, KataNet.GearOf.ID))
             ServerPlayNetworking.send(p, new KataNet.GearOf(new ArrayList<>(gear(p)), new ArrayList<>(pack(p)), packSize(p),
-                new ArrayList<>(grid(p)), result(p), (crafting(p) ? 1 : 0) | (builder(p) ? 2 : 0)));
+                new ArrayList<>(grid(p)), result(p), (crafting(p) ? 1 : 0) | (builder(p) ? 2 : 0) | (working(p) ? 4 : 0) | (miningAllowed(p) ? 8 : 0)));
     }
 
     private static boolean storage(int slot) {
@@ -591,6 +616,32 @@ public final class Kit {
         }
         if (!kata(p)) return;
         switch (op) {
+            case WORK -> {
+                if ((arg & 1) != 0) {
+                    if (!miningAllowed(p)) {
+                        p.sendMessage(net.minecraft.text.Text.literal("Mining is off for you here."), true);
+                        sync(p);
+                        return;
+                    }
+                    WORKING.add(p.getUuid());
+                } else if (WORKING.remove(p.getUuid())) stow(p); // the tool goes back to storage
+                sync(p);
+                return;
+            }
+            case TOOL -> {
+                // The right tool for the block being worked, out of storage into the hands (what was in them
+                // goes where the tool was).
+                if (!working(p) || !valid(p, slot) || slot == HAND) return;
+                ItemStack t = get(p, slot);
+                if (t.isEmpty()) return;
+                ItemStack h = p.getInventory().getStack(HAND).copy();
+                PLACING.remove(p.getUuid());
+                DRAWN.remove(p.getUuid());
+                set(p, slot, h);
+                p.getInventory().setStack(HAND, t.copy());
+                after(p);
+                return;
+            }
             case MOVE -> {
                 move(p, slot, a >>> 16, (a >> 8) & 0xFF);
                 after(p);
@@ -787,6 +838,12 @@ public final class Kit {
             if (DRAWN.containsKey(p.getUuid())) {
                 if (h.isEmpty()) DRAWN.remove(p.getUuid());
                 continue;
+            }
+            // At work: the tool stays in the hands. (Mining switched off meanwhile: work's over.)
+            if (WORKING.contains(p.getUuid())) {
+                if (working(p)) continue;
+                WORKING.remove(p.getUuid());
+                sync(p);
             }
             if (!h.isEmpty()) {
                 // Creative: a block picked (middle click) is in the hands ready to place, as if readied.

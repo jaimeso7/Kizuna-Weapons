@@ -398,7 +398,7 @@ public final class Stash {
 
     // ---- Creative+ ----
 
-    private static int group = -1;
+    private static int group = -1, groupPage;
     static final StringBuilder search = new StringBuilder();
     static boolean searching;
     private static float crScroll, crScrollWant;
@@ -440,13 +440,21 @@ public final class Stash {
     static void creative(DrawContext c, int x, int y, int w, int h, float a, Runnable focusSearch) {
         TextRenderer tr = MinecraftClient.getInstance().textRenderer;
         List<ItemGroup> gs = groups();
-        // The categories: an icon each, lit when chosen.
-        int gx = x, gy = y;
-        for (int i = -1; i < gs.size(); i++) {
-            if (gx + 18 > x + w) {
+        // The categories: an icon each (every mod's own tabs too), lit when chosen; two rows at most, and
+        // past that in pages, turned with the arrows at the end of the second row.
+        int perRow = Math.max(4, w / 19), total = gs.size() + 1;
+        boolean paged = total > perRow * 2;
+        int perPage = paged ? perRow * 2 - 2 : perRow * 2;
+        int pages = Math.max(1, (total + perPage - 1) / perPage);
+        groupPage = MathHelper.clamp(groupPage, 0, pages - 1);
+        int gx = x, gy = y, shownN = 0;
+        for (int n = groupPage * perPage; n < Math.min(total, (groupPage + 1) * perPage); n++) {
+            int i = n - 1;
+            if (shownN == perRow) {
                 gx = x;
                 gy += 19;
             }
+            shownN++;
             boolean sel = group == i && search.isEmpty();
             boolean on = mouseX >= gx && mouseX < gx + 17 && mouseY >= gy && mouseY < gy + 17;
             float hv = hover("g" + i, on);
@@ -458,13 +466,25 @@ public final class Stash {
                 c.drawItem(gs.get(i).getIcon(), 0, 0);
                 c.getMatrices().pop();
             }
-            if (on && !carrying()) {
-                String nm = i < 0 ? "Everything" : gs.get(i).getDisplayName().getString();
-                tip = nm;
-            }
-            final int gi = i;
-            clicks.add(new int[] {gx, gy, 17, 17, 100 + gi});
+            if (on && !carrying()) tip = i < 0 ? "Everything" : gs.get(i).getDisplayName().getString();
+            clicks.add(new int[] {gx, gy, 17, 17, 100 + i});
             gx += 19;
+        }
+        if (paged) {
+            // The page arrows, and where you are.
+            int ay0 = y + 19, ax = x + (perRow - 2) * 19;
+            for (int d = -1; d <= 1; d += 2) {
+                int bx0 = ax + (d < 0 ? 0 : 19);
+                boolean can = d < 0 ? groupPage > 0 : groupPage < pages - 1;
+                boolean on = can && mouseX >= bx0 && mouseX < bx0 + 17 && mouseY >= ay0 && mouseY < ay0 + 17;
+                float hv = hover("gp" + d, on);
+                c.fill(bx0, ay0, bx0 + 17, ay0 + 17, Ui.alpha(0x000000, (0.3f + 0.2f * hv) * a));
+                Ui.text(c, tr, d < 0 ? "<" : ">", bx0 + 6, ay0 + 5, 0.75f, Ui.alpha(can ? PAPER : FAINT, a));
+                if (can) clicks.add(new int[] {bx0, ay0, 17, 17, d < 0 ? 2 : 3});
+            }
+            String pg = (groupPage + 1) + "/" + pages;
+            Ui.text(c, tr, pg, x + w - Ui.width(tr, pg, 0.5f), y - 8, 0.5f, Ui.alpha(SOFT, a));
+            gy = y + 19;
         }
         int sy = gy + 22;
         // The search line.
@@ -559,7 +579,8 @@ public final class Stash {
         }
         for (int[] r : clicks) {
             if (mx < r[0] || mx >= r[0] + r[2] || my < r[1] || my >= r[1] + r[3]) continue;
-            if (r[4] == 1) {
+            if (r[4] == 2 || r[4] == 3) groupPage += r[4] == 2 ? -1 : 1;
+            else if (r[4] == 1) {
                 searching = true;
                 if (searchFocus != null) searchFocus.run();
             } else if (r[4] >= 1000) amount = r[4] - 1000;

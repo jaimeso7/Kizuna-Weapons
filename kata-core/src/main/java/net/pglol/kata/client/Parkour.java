@@ -450,6 +450,9 @@ public final class Parkour {
             // The same mode again (their heartbeat): keep when it started, note we heard it.
             Remote was = REMOTE.get(entity);
             long start = was != null && was.mode == md ? was.started : System.nanoTime();
+            // Out of a held spider catch: the burst plays from where it was held.
+            if (md == Mode.LAND && was != null && was.mode == Mode.LAND && (s & SPIDER_BURST) != 0 && (was.side & SPIDER_BURST) == 0)
+                start = System.nanoTime() - (long) (Math.round(landTicksOf(LAND_SPIDER, 0.5f) * SPIDER_SET) / 20f * 1e9f);
             REMOTE.put(entity, new Remote(md, s, start, System.nanoTime()));
             if (md == Mode.VAULT && (was == null || was.mode != Mode.VAULT)) {
                 var w = MinecraftClient.getInstance().world;
@@ -467,17 +470,21 @@ public final class Parkour {
         if (mc.player != null && p.getId() == mc.player.getId()) {
             if (mode == Mode.NONE) return View.NONE;
             float secs = (System.nanoTime() - started) / 1e9f;
-            return new View(mode, progress(mode, secs), side, phase, secs, landRough);
+            float pr = progress(mode, secs);
+            if (mode == Mode.LAND && (side & SPIDER_HOLD) != 0) pr = Math.min(pr, SPIDER_SET);
+            return new View(mode, pr, side, phase, secs, landRough);
         }
         Remote r = REMOTE.get(p.getId());
         if (r == null) return View.NONE;
         float secs = (System.nanoTime() - r.started) / 1e9f;
         // Short moves fade on their own; a hang or a ragdoll lasts until their game says otherwise (it
         // keeps saying so every second; if that stops for 4 s, they are let go of).
-        boolean lasting = r.mode == Mode.HANG || r.mode == Mode.RAGDOLL;
+        boolean lasting = r.mode == Mode.HANG || r.mode == Mode.RAGDOLL || (r.mode == Mode.LAND && (r.side & SPIDER_HOLD) != 0);
         if (lasting ? (System.nanoTime() - r.heard) / 1e9f > 4 : secs > (r.mode == Mode.SPLAT ? 3.2f : 2)) return View.NONE; // lasting: until their heartbeat stops
         float moved = (float) Math.sqrt(p.squaredDistanceTo(p.prevX, p.prevY, p.prevZ));
-        float prog = r.mode == Mode.LAND ? Math.min(1, secs / (landTicksOf(landKind(r.side), 0.5f) / 20f))
+        int landT = landTicksOf(landKind(r.side), 0.5f);
+        if ((r.side & SPIDER_BURST) != 0) landT = Math.round(landT * SPIDER_SET) + BURST_TICKS;
+        float prog = r.mode == Mode.LAND ? ((r.side & SPIDER_HOLD) != 0 ? Math.min(SPIDER_SET, secs / (landT / 20f)) : Math.min(1, secs / (landT / 20f)))
             : (r.mode == Mode.PULL || r.mode == Mode.MANTLE) && r.side == OVER ? Math.min(1, secs / ((r.mode == Mode.PULL ? OVER_TICKS : OVER_MANTLE_TICKS) / 20f))
             : progress(r.mode, secs);
         return new View(r.mode, prog, r.side, secs * 9 * Math.min(1, moved * 12), secs, 0.5f);
@@ -577,11 +584,34 @@ public final class Parkour {
         for (double dy = lo; dy <= hi + 1e-6; dy += 1 / 16.0) {
             double y = feetY + dy;
             Box hands = new Box(top.x - 0.2, y, top.z - 0.2, top.x + 0.2, y + 0.35, top.z + 0.2);
-            if (!empty(p, hands)) continue;
-            if (!ledgeUnder(p.getWorld(), new Box(top.x - 0.2, y - 0.07, top.z - 0.2, top.x + 0.2, y, top.z + 0.2))) continue;
+            boolean ok = empty(p, hands) && ledgeUnder(p.getWorld(), new Box(top.x - 0.2, y - 0.07, top.z - 0.2, top.x + 0.2, y, top.z + 0.2));
+            // A narrow lip (the top of the block a wall stands on, a sill, a step in a facade): the probe a
+            // set distance ahead lands on what stands behind it. Feel for its real front edge instead, and
+            // the room for the fingers right over that edge.
+            if (!ok) ok = narrowLip(p, at, y);
+            if (!ok) continue;
             return clearUp(p, at, feetY, y + 0.2) ? y : null;
         }
         return null;
+    }
+
+    /** A lip whose top at y is too shallow for the usual probe: its front edge found, and finger room over it. */
+    private static boolean narrowLip(ClientPlayerEntity p, Vec3d at, double y) {
+        double face = -1;
+        for (double s = 0.2; s <= 0.95; s += 0.03) {
+            Vec3d c = ahead(at, s);
+            if (!empty(p, new Box(c.x - 0.02, y - 0.06, c.z - 0.02, c.x + 0.02, y - 0.01, c.z + 0.02))) {
+                face = s;
+                break;
+            }
+        }
+        if (face < 0) return false;
+        Vec3d a = ahead(at, face + 0.005), b = ahead(at, face + 0.14);
+        double lat = 0.2, fx = Math.abs(dir.getOffsetX()), fz = Math.abs(dir.getOffsetZ());
+        double x0 = Math.min(a.x, b.x) - lat * fz, x1 = Math.max(a.x, b.x) + lat * fz, z0 = Math.min(a.z, b.z) - lat * fx, z1 = Math.max(a.z, b.z) + lat * fx;
+        // Finger room right over the edge (whatever stands further back), and the edge itself there under it.
+        if (!empty(p, new Box(x0, y + 0.005, z0, x1, y + 0.3, z1))) return false;
+        return ledgeUnder(p.getWorld(), new Box(x0, y - 0.07, z0, x1, y, z1));
     }
 
     /**
@@ -1038,14 +1068,45 @@ public final class Parkour {
                     Vec3d v = p.getVelocity();
                     p.setVelocity(landDir.x * sp, v.y, landDir.z * sp);
                 } else if (lk == LAND_SPIDER) {
-                    // The little speed there was skids out under the wide stance and dies.
-                    float k = ticks / (float) landTicks;
-                    double sp = landSpeed * Math.max(0, 0.7 - k * 2.2);
                     Vec3d v = p.getVelocity();
-                    p.setVelocity(landDir.x * sp, v.y, landDir.z * sp);
+                    float sw = p.input.movementSideways;
+                    boolean move = Math.abs(fwd) > 0.1f || Math.abs(sw) > 0.1f || jumpEdge;
+                    int set = Math.round(landTicks * SPIDER_SET);
+                    if ((side & SPIDER_BURST) != 0) {
+                        // Bursting out: driven off the planted leg into the run, quick.
+                        p.setVelocity(landDir.x * landSpeed, v.y, landDir.z * landSpeed);
+                    } else if (ticks >= set && !move) {
+                        // Settled low: it stays there, ready, until you move.
+                        ticks = set;
+                        side |= SPIDER_HOLD;
+                        started = System.nanoTime() - (long) (set / 20f * 1e9f);
+                        p.setVelocity(0, v.y, 0);
+                        p.setSprinting(false);
+                        break;
+                    } else if (ticks >= set || (move && ticks >= set / 2)) {
+                        // Moved: out of it in a burst the way you're going, into a sprint.
+                        Vec3d look = Vec3d.fromPolar(0, p.getYaw());
+                        Vec3d wish = look.multiply(fwd).add(new Vec3d(look.z, 0, -look.x).multiply(sw));
+                        if (wish.lengthSquared() < 1e-3) wish = look;
+                        landDir = wish.normalize();
+                        landSpeed = 0.46;
+                        side = (side & ~SPIDER_HOLD) | SPIDER_BURST;
+                        ticks = set;
+                        landTicks = set + BURST_TICKS;
+                        started = System.nanoTime() - (long) (set / 20f * 1e9f);
+                        if (jumpEdge) p.setVelocity(landDir.x * 0.5, 0.42, landDir.z * 0.5); // straight up out of it into a leap
+                        else p.setVelocity(landDir.x * landSpeed, v.y, landDir.z * landSpeed);
+                        if (fwd > 0.1f) p.setSprinting(true);
+                        Fight.launched(0.6f);
+                    } else {
+                        // The little speed there was skids out under the wide stance and dies.
+                        float k = ticks / (float) landTicks;
+                        double sp = landSpeed * Math.max(0, 0.7 - k * 2.2);
+                        p.setVelocity(landDir.x * sp, v.y, landDir.z * sp);
+                    }
                 }
                 if (++ticks >= landTicks) {
-                    if ((lk == LAND_ROLL || lk == LAND_SCRAMBLE) && fwd > 0.1) p.setSprinting(true); // up and running
+                    if ((lk == LAND_ROLL || lk == LAND_SCRAMBLE || (side & SPIDER_BURST) != 0) && fwd > 0.1) p.setSprinting(true); // up and running
                     set(Mode.NONE);
                 }
             }
@@ -1247,6 +1308,12 @@ public final class Parkour {
     static int landKind(int side) {
         return side & 3;
     }
+
+    /** The spider catch held (low, waiting) and bursting out of it (sent in the side's bits 16 and 32). */
+    static final int SPIDER_HOLD = 16, SPIDER_BURST = 32;
+    /** How far into the spider catch it settles and holds; how long the burst out of it takes. */
+    static final float SPIDER_SET = 0.58f;
+    static final int BURST_TICKS = 5;
 
     static int landWay(int side) {
         return (side >> 2) & 3;
@@ -2334,7 +2401,7 @@ public final class Parkour {
     private static void syncOut() {
         // Down or hanging: say so again every second, so everyone watching stays in step (a lost packet,
         // someone who just came into view).
-        boolean beat = (mode == Mode.RAGDOLL || mode == Mode.HANG) && ++beatTicks >= 20;
+        boolean beat = (mode == Mode.RAGDOLL || mode == Mode.HANG || (mode == Mode.LAND && (side & SPIDER_HOLD) != 0)) && ++beatTicks >= 20;
         if (beat) {
             beatTicks = 0;
             if (ClientPlayNetworking.canSend(KataNet.Act.ID)) ClientPlayNetworking.send(new KataNet.Act(mode.ordinal(), side));

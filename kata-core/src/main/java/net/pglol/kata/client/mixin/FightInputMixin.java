@@ -26,7 +26,7 @@ public abstract class FightInputMixin {
 
     @Inject(method = "handleBlockBreaking", at = @At("HEAD"), cancellable = true)
     private void kata$noBreaking(boolean breaking, CallbackInfo ci) {
-        if (Fight.bareHands()) ci.cancel();
+        if (Fight.bareHands() && !net.pglol.kata.client.KitClient.working()) ci.cancel(); // (at work, bare hands break blocks too)
     }
 
     @Inject(method = "doItemUse", at = @At("HEAD"), cancellable = true)
