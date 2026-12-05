@@ -344,14 +344,17 @@ public final class Cover {
         double room = lh > 0 ? f.right : f.left;
         double reachAlong = Math.min(Math.max(0.05, room - 0.03), 0.42 + 0.06 * sn * moving);
         double hy = isLow ? Math.min(f.top - 0.05, 0.9) : 1.18;
-        Vec3d leadHand = pos.add(in.multiply(wallAt)).add(r.multiply(lh * reachAlong)).add(0, hy, 0);
+        // (The palms just at the wall's face, out to the sides of the body; the elbows out and down, never
+        // twisted back behind it.)
+        double palm = wallAt - 0.1;
+        Vec3d leadHand = pos.add(in.multiply(palm)).add(r.multiply(lh * Math.max(0.3, reachAlong))).add(0, hy, 0);
         Animator.reach(out, lh > 0 ? Bone.RIGHT_ARM : Bone.LEFT_ARM, lh > 0 ? Bone.RIGHT_FOREARM : Bone.LEFT_FOREARM,
             lh > 0 ? new Vector3f(-5, 2, 0) : new Vector3f(5, 2, 0), Animator.toModel(leadHand, pos, body), inv, w,
-            new Vector3f(lh > 0 ? -1 : 1, 0, 0.5f));
-        Vec3d trail = pos.add(in.multiply(wallAt)).add(r.multiply(-lh * 0.22)).add(0, isLow ? 0.5 : 0.82, 0);
+            new Vector3f(lh > 0 ? -1 : 1, 0.7f, 0));
+        Vec3d trail = pos.add(in.multiply(palm)).add(r.multiply(-lh * 0.34)).add(0, isLow ? 0.5 : 0.8, 0);
         Animator.reach(out, lh > 0 ? Bone.LEFT_ARM : Bone.RIGHT_ARM, lh > 0 ? Bone.LEFT_FOREARM : Bone.RIGHT_FOREARM,
             lh > 0 ? new Vector3f(5, 2, 0) : new Vector3f(-5, 2, 0), Animator.toModel(trail, pos, body), inv, w * 0.9f,
-            new Vector3f(lh > 0 ? 1 : -1, 0, 0.5f));
+            new Vector3f(lh > 0 ? 1 : -1, 0.7f, 0));
     }
 
     // ---- the camera ----

@@ -68,8 +68,11 @@ public final class Steps {
         // eased up (or down) to where it is.
         boolean stepping = p.isOnGround() && Math.abs(dy) > 0.01 && Math.abs(dy) < 0.7 && Math.abs(p.getVelocity().y) < 0.2;
         if (stepping) s[1] += dy;
-        s[1] *= Math.exp(-dt * 13);
-        if (Math.abs(s[1]) > 0.7) s[1] = Math.signum(s[1]) * 0.7;
+        // Let go the quicker the faster it's going (running up, the steps come faster than a slow ease
+        // lets out, and the body would sink into them), and never more than a quarter block behind.
+        double hs = Math.hypot(p.getX() - p.prevX, p.getZ() - p.prevZ);
+        s[1] *= Math.exp(-dt * (14 + hs * 90));
+        if (Math.abs(s[1]) > 0.25) s[1] = Math.signum(s[1]) * 0.25;
         if (!p.isOnGround() && Math.abs(s[1]) > 1e-3) s[1] *= Math.exp(-dt * 20); // (off the ground: let go quickly)
         return (float) s[1];
     }

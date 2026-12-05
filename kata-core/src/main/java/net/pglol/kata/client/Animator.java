@@ -871,7 +871,10 @@ public final class Animator {
     private static Pose target(PlayerEntity p, float td, State s, float dt) {
         Pose o = new Pose();
         float t = (p.age + td) / 20f;
-        boolean ground = p.isOnGround();
+        // (On stairs and steps the game has you in the air for a moment between them: a step or less above
+        // the ground and not jumping still walks, it isn't the jump pose.)
+        boolean ground = p.isOnGround() || (p.getVelocity().y > -0.5 && p.getVelocity().y < 0.25 && !p.isClimbing()
+            && !p.getWorld().isSpaceEmpty(p, p.getBoundingBox().offset(0, -0.6, 0)) && Parkour.view(p).mode() == Parkour.Mode.NONE);
         boolean special = p.hasVehicle() || p.isFallFlying() || p.isSwimming() || (p.isInSwimmingPose() && !net.pglol.kata.KataNet.sliding(p)) || p.getAbilities().flying;
         o.gait = !special;
 
@@ -1866,8 +1869,12 @@ public final class Animator {
             }
             // Nothing under it within reach (the foot out over an edge): it goes down a little for it.
             float want = Double.isNaN(top) ? -0.3f : (float) MathHelper.clamp(top - pos.y, -0.55, 0.55);
-            g[i] += (want - g[i]) * k;
             lift[i] = Rig.FEET_Y - j[feet[i]].y - out.offset[1]; // how far the foot is up off the ground in the pose
+            // A foot finds its ground when it's put down; swinging through, its toe crossing step edges
+            // doesn't jerk it back and forth: it only lifts to clear what's higher ahead.
+            boolean planted = lift[i] < 1.6f;
+            if (!planted) want = Math.max(want, g[i]);
+            g[i] += (want - g[i]) * (want > g[i] ? k : k * 0.6f);
         }
         // The hips go down to let the lower foot stand on its ground (more for a foot carrying weight than one swinging).
         float drop = 0;
