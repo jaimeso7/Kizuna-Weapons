@@ -53,8 +53,7 @@ public abstract class PlayerModelMixin {
         // Minecraft's own walk swing (and its sneak tilt) is taken out wherever Kata poses the limbs: walking,
         // and anything else that poses them itself (a chain, a rope, a grapple, a bow). Only riding, gliding,
         // swimming and flying keep Minecraft's.
-        boolean vanillaLimbs = entity.hasVehicle() || entity.isFallFlying() || (entity.isInSwimmingPose() && !(entity instanceof net.minecraft.entity.player.PlayerEntity ps && net.pglol.kata.KataNet.sliding(ps)))
-            || (entity instanceof net.minecraft.entity.player.PlayerEntity pf && pf.getAbilities().flying);
+        boolean vanillaLimbs = entity.hasVehicle() || entity.isFallFlying() || (entity.isInSwimmingPose() && !(entity instanceof net.minecraft.entity.player.PlayerEntity ps && net.pglol.kata.KataNet.sliding(ps)));
         if (p.gait || (!vanillaLimbs && entity instanceof net.minecraft.entity.player.PlayerEntity)) {
             // Our walk cycle replaces Minecraft's stick-leg swing (everything else it does stays).
             float c = net.minecraft.util.math.MathHelper.cos(limbAngle * 0.6662f);

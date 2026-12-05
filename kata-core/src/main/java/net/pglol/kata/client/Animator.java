@@ -1066,7 +1066,10 @@ public final class Animator {
                     if (pv.side() == 3) {
                         // Off a roof in a slide: still down in it as the body whips round, then the arms
                         // reach up into the catch.
-                        want = k < 0.55f ? slidePose(0.6f) : Pose.lerp(slidePose(0.6f), Presets.REACH, ease((k - 0.55f) / 0.45f));
+                        // Off a roof in a slide: up out of it at once as the body turns (no lying back
+                        // through the turn), the arms already going up for the edge; the hands then close on
+                        // their places on it (see Parkour.hands) and hold there.
+                        want = k < 0.3f ? Pose.lerp(slidePose(0.6f), Presets.REACH, ease(k / 0.3f)) : Presets.REACH;
                         break;
                     }
                     float wind = Parkour.hopWindShare();

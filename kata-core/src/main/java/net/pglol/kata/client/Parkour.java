@@ -247,7 +247,9 @@ public final class Parkour {
             if (mode == Mode.CORNER) return MathHelper.lerpAngleDegrees(ease((progress(Mode.CORNER, (System.nanoTime() - started) / 1e9f) - 0.15f) / 0.8f), yawFrom, yawTo);
             if (mode == Mode.HOP && hopTurn != null) {
                 float k = (progress(Mode.HOP, (System.nanoTime() - started) / 1e9f) - hopWindShare()) / (1 - hopWindShare());
-                return MathHelper.lerpAngleDegrees(ease(k), yawFrom, yawTo);
+                // (Out of a slide, the turn is done early, before the hands arrive.)
+                if (side == 3) k = Math.min(1, k / 0.6f);
+                return MathHelper.lerpAngleDegrees(ease(MathHelper.clamp(k, 0, 1)), yawFrom, yawTo);
             }
             return dir.asRotation();
         }
@@ -273,7 +275,9 @@ public final class Parkour {
             case HANG, CORNER -> 1;
             case PULL -> 1 - MathHelper.clamp((v.progress() - 0.6f) / 0.25f, 0, 1);
             // The hands stay on the lip while winding up for a ledge jump, then let go.
-            case HOP -> 1 - MathHelper.clamp((v.progress() - hopWindShare()) / 0.08f, 0, 1);
+            // (Off a roof into a catch: the hands come onto their places on the edge through the turn.)
+            case HOP -> v.side() == 3 ? ease(MathHelper.clamp((v.progress() - 0.3f) / 0.45f, 0, 1))
+                : 1 - MathHelper.clamp((v.progress() - hopWindShare()) / 0.08f, 0, 1);
             case MANTLE -> 1 - MathHelper.clamp((v.progress() - 0.45f) / 0.3f, 0, 1);
             default -> 0;
         };
@@ -1374,10 +1378,16 @@ public final class Parkour {
             Vec3d hang = hangAt(p, hold, l);
             if (!empty(p, column(hang.x, hang.y, hang.z, 1.8))) continue;
             Direction faced = Direction.getFacing(slideDir.x, 0, slideDir.z);
-            hopHands = null;
+            Direction keepD = dir;
+            dir = back;
+            hopHands = handPoints(p.getWorld(), hang, back, l); // where the hands will hold: they go there
+            dir = keepD;
             hopTurn = back;
+            // Round the way you're already looking (a definite way round, never a flip-flop at 180).
+            float lookRel = MathHelper.wrapDegrees(p.getYaw() - faced.asRotation());
+            float turnSign = lookRel >= 0 ? 1 : -1;
             yawFrom = faced.asRotation();
-            yawTo = back.asRotation();
+            yawTo = yawFrom + 179.5f * turnSign;
             Parkour.from = from;
             to = hang;
             ledgeY = l;
@@ -1394,7 +1404,9 @@ public final class Parkour {
             catchSwing = (float) MathHelper.clamp(slideSpeed * 6, 1.2, 3.2);
             sneakLatch = true; // still holding crouch from the slide: that's not letting go of the edge
             // The view swings round with the body to face the wall (eased, a little each frame).
-            Fight.guide(MathHelper.wrapDegrees(back.asRotation() - p.getYaw()));
+            float turnView = MathHelper.wrapDegrees(back.asRotation() - p.getYaw());
+            if (Math.abs(turnView) > 150 && Math.signum(turnView) != turnSign) turnView += 360 * turnSign;
+            Fight.guide(turnView);
             p.fallDistance = 0;
             p.getWorld().playSound(p.getX(), p.getY(), p.getZ(), net.minecraft.sound.SoundEvents.ENTITY_PLAYER_ATTACK_SWEEP, net.minecraft.sound.SoundCategory.PLAYERS, 0.5f, 1.4f, false);
             return true;

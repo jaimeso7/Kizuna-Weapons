@@ -120,7 +120,32 @@ public final class Locomotion {
         return true;
     }
 
+    /**
+     * Flying (creative): you fly the way you look, up and down as well as across (W at the sky climbs,
+     * at the ground dives); space and crouch still rise and sink, a little quicker than Minecraft's; and a
+     * touch quicker across too.
+     */
+    private static boolean fly(ClientPlayerEntity p) {
+        if (!p.getAbilities().flying || p.isSpectator() || p.isFallFlying() || p.hasVehicle()) return false;
+        double acc = p.getAbilities().getFlySpeed() * (p.isSprinting() ? 2 : 1) * 1.12;
+        float fwd = p.input.movementForward, sw = p.input.movementSideways;
+        Vec3d look = p.getRotationVector();
+        Vec3d flat = Vec3d.fromPolar(0, p.getYaw());
+        Vec3d left = new Vec3d(flat.z, 0, -flat.x);
+        Vec3d wish = look.multiply(fwd).add(left.multiply(sw));
+        if (wish.lengthSquared() > 1) wish = wish.normalize();
+        Vec3d v = p.getVelocity(); // (space and crouch have already added their rise and sink to it)
+        double vx = (v.x + wish.x * acc) * 0.91, vz = (v.z + wish.z * acc) * 0.91;
+        double vy = (v.y + wish.y * acc * 3.3) * 0.75;
+        Vec3d nv = new Vec3d(vx, vy, vz);
+        p.move(MovementType.SELF, nv);
+        p.setVelocity(nv);
+        p.fallDistance = 0;
+        return true;
+    }
+
     public static boolean travel(ClientPlayerEntity p) {
+        if (fly(p)) return true;
         if (ladder(p)) return true;
         if (!p.isOnGround() || p.getAbilities().flying || p.isFallFlying() || p.isTouchingWater() || p.isInLava() || p.isClimbing()
             || p.hasVehicle() || p.isSleeping() || p.isSpectator() || p.isSwimming() || p.isDead()
