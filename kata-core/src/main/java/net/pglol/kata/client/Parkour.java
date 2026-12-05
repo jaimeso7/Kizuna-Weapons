@@ -848,11 +848,18 @@ public final class Parkour {
                 if (tookOff && fwd > 0.1 && p.isSprinting() && !justJumped) Fight.launched(1.0f);
                 // Crouch at a run: a slide. Down low on the hip, carried on by the run's own speed (more for a
                 // moment, then it bleeds away), under anything a crawl fits under.
-                if (ground && sneakAge == 0 && (p.isSprinting() || Move.mode == Move.Mode.RUN) && Math.max(lastVel.horizontalLength(), p.getVelocity().horizontalLength()) > 0.18 && Fight.strikeOf(p) == null) {
-                    Vec3d v = lastVel.horizontalLength() > p.getVelocity().horizontalLength() ? lastVel : p.getVelocity();
+                // (Judged by how far you really went last tick: on the ground the game's own velocity is only
+                // about half of it, and a run sat right on the line, so it took a jump first. A fast walk covers
+                // about 0.22 a tick, a run about 0.43.)
+                double moved = Math.hypot(p.getX() - p.prevX, p.getZ() - p.prevZ);
+                boolean running = p.isSprinting() || Move.mode == Move.Mode.RUN || (Move.sprintHeld(mc) && fwd > 0.1f);
+                if (ground && sneakAge <= 2 && running && Math.max(moved, Math.max(lastVel.horizontalLength(), p.getVelocity().horizontalLength()) * 1.6) > 0.3
+                    && Fight.strikeOf(p) == null) {
+                    Vec3d v = moved > 1e-3 ? new Vec3d(p.getX() - p.prevX, 0, p.getZ() - p.prevZ) : lastVel.horizontalLength() > p.getVelocity().horizontalLength() ? lastVel : p.getVelocity();
                     double hs = Math.hypot(v.x, v.z);
                     slideDir = new Vec3d(v.x / hs, 0, v.z / hs);
-                    slideSpeed = MathHelper.clamp(hs * 1.3, 0.42, 0.85);
+                    slideSpeed = MathHelper.clamp(Math.max(moved, hs) * 1.05, 0.42, 0.85);
+                    sneakAge = 99; // (the press is used: one slide for it)
                     set(Mode.SLIDE);
                     p.setSprinting(false);
                     slideGroundY = p.getY();
