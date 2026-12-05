@@ -107,6 +107,9 @@ public final class Animator {
         float backW;
         // Movement, from position (works for other players too).
         float fwd, side, accFwd, accSide, lastYaw, yawRate;
+        /** Flying (creative): how much it shows, the smoothed velocity, and the body's pitch and bank on springs. */
+        float flyW, flyPitch, flyPitchV, flyRoll, flyRollV, flyT;
+        Vec3d flyV;
         // Follow-through: the chest swings behind the body's changes of speed and turn, the arms behind
         // the chest, the legs (in the air) behind the body. {angle, speed} per axis.
         final float[] chP = new float[2], chR = new float[2], chY = new float[2];
@@ -293,6 +296,7 @@ public final class Animator {
         Meditate.pose(p, dt, out);
         KitClient.grabPose(p, out);
         Rigging.pose(p, td, out); // on a chain, bars, a rope
+        fly(p, td, s, dt, out); // flying (creative): the body flies the way it really goes
         if (Parkour.view(p).mode() == Parkour.Mode.SPLAT) {
             // Back to the wall it's stuck to (turned round to it from however it flew in).
             float bodyY = MathHelper.lerpAngleDegrees(td, p.prevBodyYaw, p.bodyYaw);
@@ -1652,6 +1656,85 @@ public final class Animator {
     private static float ease(float x) {
         x = MathHelper.clamp(x, 0, 1);
         return x * x * (3 - 2 * x);
+    }
+
+    /**
+     * Flying (creative, or any player flying about in it): the body follows where it's really going. Still,
+     * it hangs upright in the air, floating, limbs loose. Going forward it tips over into the flight, flat out
+     * at speed with one fist driving ahead and the other arm swept back along the body, legs trailing
+     * together; it banks into turns and sideways moves, rears back slowing or going backwards, rises
+     * upright with the arms down and pulls the knees up dropping. Pitch and bank ride springs (a little
+     * overshoot and settle), so a stop, a turn or a burst of speed carries through the body.
+     */
+    private static void fly(PlayerEntity p, float td, State s, float dt, Pose out) {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        boolean me = mc.player != null && p.getId() == mc.player.getId();
+        boolean flying = me ? p.getAbilities().flying
+            : p.isCreative() && !p.isOnGround() && !p.isFallFlying() && !p.isTouchingWater() && !p.hasVehicle() && p.getY() - p.prevY > -0.45;
+        if (p.isSpectator() || p.isFallFlying() || p.hasVehicle()) flying = false;
+        s.flyW = approach(s.flyW, flying ? 1 : 0, dt * (flying ? 4 : 6));
+        if (s.flyW < 0.005f) {
+            s.flyV = null;
+            return;
+        }
+        Vec3d v = new Vec3d(p.getX() - p.prevX, p.getY() - p.prevY, p.getZ() - p.prevZ);
+        if (s.flyV == null) s.flyV = v;
+        Vec3d was = s.flyV;
+        s.flyV = s.flyV.lerp(v, 1 - Math.exp(-dt * 7));
+        Vec3d acc = s.flyV.subtract(was).multiply(1 / Math.max(dt, 1e-3)); // blocks/tick per second
+        s.flyT += dt;
+        float by = MathHelper.lerpAngleDegrees(td, p.prevBodyYaw, p.bodyYaw);
+        Vec3d f = Vec3d.fromPolar(0, by), r = new Vec3d(-f.z, 0, f.x);
+        double fw = s.flyV.dotProduct(f), sd = s.flyV.dotProduct(r), up = s.flyV.y;
+        double aF = acc.dotProduct(f);
+        float go = (float) MathHelper.clamp(fw / 0.6, 0, 1);          // forward, 0..1 (flat out at sprint-flying)
+        float back = (float) MathHelper.clamp(-fw / 0.3, 0, 1);       // backing away
+        float rise = (float) MathHelper.clamp(up / 0.4, 0, 1), drop = (float) MathHelper.clamp(-up / 0.4, 0, 1);
+        float ease = go * go * (3 - 2 * go);
+        // Pitch: over into the flight going forward (less so climbing), rearing back slowing or backing off.
+        float pitchT = 84f * ease * (1 - 0.55f * rise) + 25f * drop * go - 22f * back
+            + (float) MathHelper.clamp(aF * 5, -14, 14); // a burst leans in, braking rears up
+        // Bank into a turn and into a sideways move.
+        float bankT = MathHelper.clamp(-s.yawRate * 0.11f * (0.3f + go), -42, 42) + (float) MathHelper.clamp(-sd / 0.35 * 24, -30, 30);
+        // Springs (a touch under-damped: the body carries through a stop or a turn, then settles).
+        float k = 55, c = 2 * 0.72f * (float) Math.sqrt(k);
+        s.flyPitchV += (k * (pitchT - s.flyPitch) - c * s.flyPitchV) * dt;
+        s.flyPitch += s.flyPitchV * dt;
+        s.flyRollV += (k * (bankT - s.flyRoll) - c * s.flyRollV) * dt;
+        s.flyRoll += s.flyRollV * dt;
+        float w = s.flyW;
+        float t = s.flyT;
+        float hover = 1 - Math.max(go, Math.max(back, Math.max(rise, drop)));
+        Pose f2 = new Pose();
+        f2.set(Bone.ROOT, s.flyPitch, 0, s.flyRoll);
+        // The head holds its look ahead along the flight (up as the body goes flat).
+        f2.set(Bone.HEAD, -s.flyPitch * 0.78f, 0, -s.flyRoll * 0.3f);
+        f2.set(Bone.CHEST, 4 * hover - 6 * go, 0, 0);
+        // Arms: loose and a little out hovering (a slow float in them); at speed one fist out ahead, the
+        // other swept back; rising, both down by the sides; dropping, out for balance.
+        float sway = MathHelper.sin(t * 1.7f) * 4 * hover;
+        float rP = MathHelper.lerp(ease, 12 + sway, -172) * (1 - rise * (1 - ease)) + rise * (1 - ease) * 18;
+        float lP = MathHelper.lerp(ease, 10 - sway, 26) * (1 - rise * (1 - ease)) + rise * (1 - ease) * 22;
+        float out1 = 16 * hover + 30 * drop + 6 * rise;
+        f2.set(Bone.RIGHT_ARM, rP - 20 * drop, 0, out1 + 3 * ease);
+        f2.set(Bone.LEFT_ARM, lP - 20 * drop, 0, -out1 - 10 * ease);
+        f2.set(Bone.RIGHT_FOREARM, MathHelper.lerp(ease, 22, 4), 0, 0);
+        f2.set(Bone.LEFT_FOREARM, MathHelper.lerp(ease, 24, 12), 0, 0);
+        // Legs: hanging loose and a touch apart hovering (one a little bent, drifting); trailing straight
+        // and together at speed (a flutter in them); knees up dropping; forward backing away.
+        float drift = MathHelper.sin(t * 1.3f + 1) * 5 * hover;
+        float flutter = MathHelper.sin(t * 9f) * 2.5f * ease;
+        f2.set(Bone.RIGHT_LEG, -6 * hover + drift + 4 * ease + flutter - 40 * drop - 30 * back, 0, 5 * hover + 2 * ease);
+        f2.set(Bone.LEFT_LEG, -14 * hover - drift + 8 * ease - flutter - 55 * drop - 22 * back, 0, -5 * hover - 2 * ease);
+        f2.set(Bone.RIGHT_SHIN, 10 * hover + 6 * ease + 60 * drop + 20 * back, 0, 0);
+        f2.set(Bone.LEFT_SHIN, 26 * hover + 14 * ease + 75 * drop + 28 * back, 0, 0);
+        for (Bone b : new Bone[] {Bone.ROOT, Bone.HEAD, Bone.CHEST, Bone.RIGHT_ARM, Bone.LEFT_ARM, Bone.RIGHT_FOREARM, Bone.LEFT_FOREARM,
+                Bone.RIGHT_LEG, Bone.LEFT_LEG, Bone.RIGHT_SHIN, Bone.LEFT_SHIN})
+            out.set(b, MathHelper.lerp(w, out.get(b, Pose.PITCH), f2.get(b, Pose.PITCH)), MathHelper.lerp(w, out.get(b, Pose.YAW), f2.get(b, Pose.YAW)),
+                MathHelper.lerp(w, out.get(b, Pose.ROLL), f2.get(b, Pose.ROLL)));
+        // Floating: a slow rise and fall hovering.
+        out.offset[1] += MathHelper.sin(t * 1.6f) * 0.9f * hover * w;
+        out.gait = false;
     }
 
     private static float approach(float v, float target, float step) {
