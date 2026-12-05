@@ -519,6 +519,20 @@ public final class Parkour {
 
     /** Where to hold on: centred 0.31 from the face of the block in front at height y. */
     private static Vec3d snap(Vec3d at, double y) {
+        // Against the face that's really there: found by feeling along from the body to the first solid at
+        // the edge's height (a probe a set distance ahead can land in the air just past the edge, and the
+        // body would hang a block out from the wall).
+        var wr = MinecraftClient.getInstance().world;
+        if (wr != null) {
+            double fx = dir.getOffsetX(), fz = dir.getOffsetZ();
+            for (double k = 0; k <= 1.6; k += 0.02) {
+                double qx = at.x + fx * k, qz = at.z + fz * k;
+                if (railUnder(wr, new Box(qx - 0.005, y - 0.05, qz - 0.005, qx + 0.005, y - 0.001, qz + 0.005))) {
+                    double s2 = k - 0.31;
+                    return new Vec3d(at.x + fx * s2, at.y, at.z + fz * s2);
+                }
+            }
+        }
         Vec3d a = ahead(at, 0.6);
         BlockPos b = BlockPos.ofFloored(a.x, y, a.z);
         double x = at.x, z = at.z;

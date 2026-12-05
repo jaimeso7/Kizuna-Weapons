@@ -12,6 +12,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class HurtTiltMixin {
     @Inject(method = "tiltViewWhenHurt", at = @At("HEAD"), cancellable = true)
     private void kata$jolt(MatrixStack matrices, float tickDelta, CallbackInfo ci) {
+        // Running along a wall: the whole view tilts off it.
+        float roll = net.pglol.kata.client.KataCam.roll();
+        if (Math.abs(roll) > 0.01f) matrices.multiply(net.minecraft.util.math.RotationAxis.POSITIVE_Z.rotationDegrees(roll));
         if (net.pglol.kata.client.ImpactFrames.struckRecently()) ci.cancel();
     }
 }

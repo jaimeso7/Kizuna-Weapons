@@ -23,6 +23,7 @@ public final class SpeedFx {
     /** 0 (still or walking) to 1 (flat out): eased up quickly, down more slowly. */
     private static float rush, rushPrev;
     private static Wind wind;
+    private static final boolean STREAKS = false;
 
     static float rush(float td) {
         return MathHelper.lerp(td, rushPrev, rush);
@@ -42,8 +43,8 @@ public final class SpeedFx {
         double sp = Math.max(across, Math.hypot(v.x, v.z)) + down * 0.6;
         float want = (float) MathHelper.clamp((sp - 0.24) / 0.5, 0, 1);
         if (p.isTouchingWater() || Parkour.view(p).mode() == Parkour.Mode.RAGDOLL) want *= 0.4f;
-        rush += (want - rush) * (want > rush ? 0.35f : 0.12f);
-        if (rush > 0.04f && (wind == null || wind.isDone())) {
+        rush += (want - rush) * (want > rush ? 0.08f : 0.1f); // builds over a second or so, never a slam
+        if (rush > 0.12f && (wind == null || wind.isDone())) {
             wind = new Wind();
             mc.getSoundManager().play(wind);
         }
@@ -67,6 +68,7 @@ public final class SpeedFx {
 
     /** Streaks of air past the edges of the view, thicker and longer the faster you go. */
     public static void render(DrawContext c, RenderTickCounter tick) {
+        if (!STREAKS) return; // (off: the speed is felt in the view, the air and the sound, not drawn on)
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc.player == null || mc.options.hudHidden) return;
         float r = rush(tick.getTickDelta(false));
@@ -124,9 +126,9 @@ public final class SpeedFx {
             this.x = 0;
             this.y = 0;
             this.z = 0;
-            this.volume = Math.max(0.0f, (rush - 0.05f) * 0.55f);
-            this.pitch = 0.75f + rush * 0.45f;
-            if (rush < 0.02f) setDone();
+            this.volume = Math.max(0.0f, (rush - 0.12f) * (rush - 0.12f) * 0.45f); // a soft rise, quiet until really moving
+            this.pitch = 0.7f + rush * 0.35f;
+            if (rush < 0.08f) setDone();
         }
 
         @Override

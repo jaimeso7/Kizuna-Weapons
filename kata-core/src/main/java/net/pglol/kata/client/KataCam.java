@@ -109,15 +109,28 @@ public final class KataCam {
         Vec3d leanWant = Vec3d.ZERO;
         if (p == null) return;
         var pm = Parkour.view(p).mode();
+        float rollWant = 0;
         if (Fight.wallRunning()) {
             zoomWant = 0.7f;
-            leanWant = Fight.runWall().multiply(0.6);
+            leanWant = Fight.runWall().multiply(0.3);
+            // The view tilts away from the wall you run along (which side it's on, as you face).
+            float yr = p.getYaw() * MathHelper.RADIANS_PER_DEGREE;
+            Vec3d right = new Vec3d(-MathHelper.cos(yr), 0, -MathHelper.sin(yr));
+            rollWant = (float) (-Fight.runWall().dotProduct(right)) * 9f;
         } else if (Fight.clinging() || Fight.needling()) zoomWant = 1.1f;
         else if (pm == Parkour.Mode.VAULT) zoomWant = 0.8f;
         else if (pm == Parkour.Mode.SLIDE) zoomWant = 0.45f;
         else if (!p.isOnGround() && Move.mode == Move.Mode.RUN && p.getVelocity().horizontalLength() > 0.25) zoomWant = 0.8f;
         zoomNow += (zoomWant - zoomNow) * (1 - (float) Math.exp(-dt * (zoomWant > zoomNow ? 3.5f : 2f)));
         leanNow = leanNow.lerp(leanWant, 1 - Math.exp(-dt * 3));
+        rollNow += (rollWant - rollNow) * (1 - (float) Math.exp(-dt * 4));
+    }
+
+    /** The camera's tilt (degrees), running along a wall. */
+    private static float rollNow;
+
+    public static float roll() {
+        return rollNow;
     }
 
     private static Cam shoulder(float td, float dt) {
@@ -151,7 +164,11 @@ public final class KataCam {
         float yr = yaw * MathHelper.RADIANS_PER_DEGREE;
         Vec3d right = new Vec3d(-MathHelper.cos(yr), 0, -MathHelper.sin(yr));
         Vec3d up = right.crossProduct(fwd).normalize();
-        sideNow += (sideWant - sideNow) * (1 - (float) Math.exp(-dt * 10));
+        // Running along a wall on the camera's side: it pans over to the other shoulder (where the view is
+        // open) for the run, and back after.
+        float sideEff = sideWant;
+        if (Fight.wallRunning() && right.multiply(cfg.side * sideWant).dotProduct(Fight.runWall().multiply(-1)) > 0.3) sideEff = -sideWant;
+        sideNow += (sideEff - sideNow) * (1 - (float) Math.exp(-dt * (sideEff != sideWant || Math.abs(sideNow - sideWant) > 0.05f ? 4 : 10)));
         Vec3d want = up.multiply(cfg.height).add(right.multiply(cfg.side * sideNow)).subtract(fwd.multiply(cfg.distance + zoomNow)).add(leanNow);
         // Trailing your speed (smoothed, so a knock or a boost doesn't jerk the view).
         Vec3d vel = p.getVelocity();
