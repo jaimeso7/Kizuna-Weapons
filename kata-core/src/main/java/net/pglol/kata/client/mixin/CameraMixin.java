@@ -23,6 +23,8 @@ public abstract class CameraMixin {
     private void kata$shoulder(BlockView area, Entity focusedEntity, boolean thirdPerson, boolean inverseView, float tickDelta, CallbackInfo ci) {
         KataCam.Cam cam = KataCam.camera(tickDelta);
         float[] shake = net.pglol.kata.client.ImpactFrames.shake(); // a heavy landing jolts the view
+        float[] air = net.pglol.kata.client.SpeedFx.buffet(); // the air buffeting it at speed
+        if (air != null) shake = shake == null ? air : new float[] {shake[0] + air[0], shake[1] + air[1]};
         Camera self = (Camera) (Object) this;
         if (cam == null) {
             if (shake != null) setRotation(self.getYaw() + shake[0], self.getPitch() + shake[1]);

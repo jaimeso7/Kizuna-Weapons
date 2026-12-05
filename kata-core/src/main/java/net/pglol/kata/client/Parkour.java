@@ -193,6 +193,12 @@ public final class Parkour {
     // ---- the hands ----
 
     /** Can a hand hold here: something solid just under the point, a little room above it. */
+    /** A hand can take hold here (a top edge, rails and bars included). */
+    private static boolean railHoldable(net.minecraft.world.World w, Vec3d q) {
+        return railUnder(w, new Box(q.x - 0.03, q.y - 0.1, q.z - 0.03, q.x + 0.03, q.y - 0.01, q.z + 0.03))
+            && w.isSpaceEmpty(new Box(q.x - 0.03, q.y + 0.01, q.z - 0.03, q.x + 0.03, q.y + 0.25, q.z + 0.03));
+    }
+
     private static boolean holdable(net.minecraft.world.World w, Vec3d q) {
         return ledgeUnder(w, new Box(q.x - 0.03, q.y - 0.1, q.z - 0.03, q.x + 0.03, q.y - 0.01, q.z + 0.03))
             && w.isSpaceEmpty(new Box(q.x - 0.03, q.y + 0.01, q.z - 0.03, q.x + 0.03, q.y + 0.25, q.z + 0.03));
@@ -209,9 +215,9 @@ public final class Parkour {
         double edge = 0.36;
         for (double k = 0.15; k <= 1.1; k += 0.02) {
             double qx = at.x + d.getOffsetX() * k, qz = at.z + d.getOffsetZ() * k;
-            if (ledgeUnder(w, new Box(qx - 0.01, y - 0.06, qz - 0.01, qx + 0.01, y - 0.005, qz + 0.01))) {
+            if (railUnder(w, new Box(qx - 0.01, y - 0.06, qz - 0.01, qx + 0.01, y - 0.005, qz + 0.01))) {
                 double depth = 0;
-                while (depth < 0.3 && ledgeUnder(w, new Box(qx + d.getOffsetX() * depth - 0.01, y - 0.06, qz + d.getOffsetZ() * depth - 0.01,
+                while (depth < 0.3 && railUnder(w, new Box(qx + d.getOffsetX() * depth - 0.01, y - 0.06, qz + d.getOffsetZ() * depth - 0.01,
                     qx + d.getOffsetX() * depth + 0.01, y - 0.005, qz + d.getOffsetZ() * depth + 0.01))) depth += 0.02;
                 edge = k + (depth < 0.3 ? depth / 2 : 0.05);
                 break;
@@ -225,7 +231,7 @@ public final class Parkour {
             out[i] = face;
             for (double o = 0.24; o >= -0.001; o -= 0.04) {
                 Vec3d q = face.add(r.multiply(s * o));
-                if (holdable(w, q)) {
+                if (railHoldable(w, q)) {
                     out[i] = q;
                     break;
                 }
@@ -663,7 +669,7 @@ public final class Parkour {
                     p.setSprinting(false);
                     slideGroundY = p.getY();
                     var st = p.getWorld().getBlockState(p.getBlockPos().down());
-                    p.getWorld().playSound(p.getX(), p.getY(), p.getZ(), st.getSoundGroup().getStepSound(), net.minecraft.sound.SoundCategory.PLAYERS, 0.8f, 0.6f, false);
+                    p.getWorld().playSound(p.getX(), p.getY(), p.getZ(), net.minecraft.sound.SoundEvents.BLOCK_WOOL_STEP, net.minecraft.sound.SoundCategory.PLAYERS, 0.5f, 0.7f, false);
                     p.getWorld().playSound(p.getX(), p.getY(), p.getZ(), net.minecraft.sound.SoundEvents.ENTITY_PLAYER_SMALL_FALL, net.minecraft.sound.SoundCategory.PLAYERS, 0.5f, 0.8f, false);
                     break;
                 }
@@ -693,10 +699,23 @@ public final class Parkour {
                     for (double d = 0.0; d <= 0.6 && railAt == null; d += 0.15) railAt = fenceTop(p, at.add(dv.multiply(d)), at.y);
                     if (railAt != null && vault(p, at, at.y, railAt)) break;
                 }
-                if (ground && fwd > 0.1 && Move.mode == Move.Mode.RUN && Math.max(lastVel.horizontalLength(), p.getVelocity().horizontalLength()) > 0.12 && wall(p, at, 0.1, 0.9)) {
-                    Double low = ledge(p, at, at.y, 0.62, 1.3); // (a slab or a step: just stepped up)
-                    if (low == null) low = fenceTop(p, at, at.y);
-                    if (low != null && vault(p, at, at.y, low)) break;
+                // (Looking ahead by the speed you're at: the hand goes down as the last stride lands, not
+                // after running into it.)
+                double runSp = Math.max(lastVel.horizontalLength(), p.getVelocity().horizontalLength());
+                Vec3d vaultAt = null;
+                if (ground && fwd > 0.1 && Move.mode == Move.Mode.RUN && runSp > 0.12) {
+                    Vec3d dvv = new Vec3d(dir.getOffsetX(), 0, dir.getOffsetZ());
+                    double look = MathHelper.clamp(runSp * 2.6, 0.15, 0.9);
+                    for (double d = 0; d <= look + 1e-6 && vaultAt == null; d += 0.15) {
+                        Vec3d pr = at.add(dvv.multiply(d));
+                        if (d > 0 && !empty(p, column(pr.x, at.y + 0.05, pr.z, 1.75))) break;
+                        if (wall(p, pr, 0.1, 0.9)) vaultAt = pr;
+                    }
+                }
+                if (vaultAt != null) {
+                    Double low = ledge(p, vaultAt, at.y, 0.62, 1.3); // (a slab or a step: just stepped up)
+                    if (low == null) low = fenceTop(p, vaultAt, at.y);
+                    if (low != null && vault(p, vaultAt, at.y, low)) break;
                 }
                 if (justJumped && fwd > 0.1) {
                     double feet = groundY;
@@ -895,7 +914,7 @@ public final class Parkour {
                 // The scrape of it along the ground.
                 if (ground && ticks % 4 == 0 && slideSpeed > 0.2) {
                     var st = p.getWorld().getBlockState(p.getBlockPos().down());
-                    p.getWorld().playSound(p.getX(), p.getY(), p.getZ(), st.getSoundGroup().getStepSound(), net.minecraft.sound.SoundCategory.PLAYERS, (float) (0.25 + slideSpeed * 0.3), 0.55f, false);
+                    p.getWorld().playSound(p.getX(), p.getY(), p.getZ(), net.minecraft.sound.SoundEvents.BLOCK_WOOL_STEP, net.minecraft.sound.SoundCategory.PLAYERS, (float) (0.12 + slideSpeed * 0.2), 0.65f + (float) slideSpeed * 0.3f, false); // cloth on the ground, a soft scrape
                 }
             }
             case SPLAT -> {

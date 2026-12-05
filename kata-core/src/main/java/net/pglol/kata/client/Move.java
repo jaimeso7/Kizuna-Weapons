@@ -144,6 +144,11 @@ public final class Move {
 
     /** Field of view: a fast walk barely widens it; a run pushes it out a little more than a sprint. */
     public static float fov(PlayerEntity p, float vanilla) {
+        float f = fovBase(p, vanilla);
+        return down(p) ? f : f * SpeedFx.fov(); // the rush of real speed on top
+    }
+
+    private static float fovBase(PlayerEntity p, float vanilla) {
         if (down(p)) return 1;
         // Sliding: the run's wide view kept (no zoom in as the sprint drops), a touch wider for the rush.
         if (Parkour.view(p).mode() == Parkour.Mode.SLIDE) return Math.max(vanilla, 1.2f) * (1 + 0.06f * KataCam.zoomNow);
