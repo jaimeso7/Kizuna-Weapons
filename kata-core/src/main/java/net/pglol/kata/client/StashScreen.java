@@ -198,7 +198,7 @@ public class StashScreen extends Screen implements Stash.Host {
 
     /** A small ink button; returns the x after it. */
     private int button(DrawContext c, int x, int y, String label, Runnable run, float a, float dt) {
-        int w = Ui.width(textRenderer, label, 0.6f) + 12, h = 14;
+        int w = (int) Ui.width(textRenderer, label, 0.6f) + 12, h = 14;
         boolean on = mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + h && !Stash.carrying();
         float hv = hover(label + x, on, dt);
         c.fill(x, y, x + w, y + h, Ui.alpha(0xF0E9DC, (0.06f + 0.04f * hv) * a));

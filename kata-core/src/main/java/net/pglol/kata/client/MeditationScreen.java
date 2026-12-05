@@ -613,7 +613,7 @@ public class MeditationScreen extends Screen implements Stash.Host {
         int tx = dx;
         for (int pn : panes) {
             String nm = pn == PANE_ITEM ? "ITEM" : pn == PANE_CRAFT ? "CRAFT" : "CREATIVE+";
-            int tw = Ui.width(textRenderer, nm, 0.6f) + 12;
+            int tw = (int) Ui.width(textRenderer, nm, 0.6f) + 12;
             boolean sel = pane == pn, on = over(tx, y, tw, 13);
             float hv = hover("pane" + pn, on, dt);
             c.fill(tx, y, tx + tw, y + 13, Ui.alpha(sel ? 0xD9472B : 0xF0E9DC, (sel ? 0.45f : 0.05f + 0.07f * hv) * a));

@@ -491,7 +491,7 @@ public final class Stash {
         int qy = ay + 12, qx = x;
         for (int q : new int[] {1, 8, 16, 32, 64}) {
             String s = String.valueOf(q);
-            int qw = Ui.width(tr, s, 0.6f) + 8;
+            int qw = (int) Ui.width(tr, s, 0.6f) + 8;
             boolean qon = mouseX >= qx && mouseX < qx + qw && mouseY >= qy && mouseY < qy + 11;
             c.fill(qx, qy, qx + qw, qy + 11, Ui.alpha(amount == q ? 0xD9472B : 0xF0E9DC, (amount == q ? 0.5f : qon ? 0.14f : 0.06f) * a));
             Ui.text(c, tr, s, qx + 4, qy + 3, 0.6f, Ui.alpha(PAPER, a));
