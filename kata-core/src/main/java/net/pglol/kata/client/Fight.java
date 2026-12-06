@@ -1428,7 +1428,9 @@ public final class Fight {
         boolean after = nextHit >= cur.hits() || left < 0;
         int ticks = after ? 3 : Math.max(1, Math.round(left * 20));
         Vec3d need = want.subtract(p.getPos()).multiply(1.0 / ticks);
-        double hs = Math.hypot(need.x, need.z), cap = 0.6; // (fast enough to close, not to sail past them)
+        // Fast enough to close and to keep up with them as the last hit sends them (the second and last of a
+        // string chase a flying body), never so fast it sails past: the spot is short of them, not through them.
+        double hs = Math.hypot(need.x, need.z), cap = MathHelper.clamp(Math.hypot(tgV.x, tgV.z) + 0.4, 0.6, 1.15);
         if (hs > cap) need = new Vec3d(need.x * cap / hs, need.y, need.z * cap / hs);
         // Gravity takes some of each tick back: allowed for, so the height is met, not fallen short of.
         double vy = MathHelper.clamp(need.y + 0.04, -0.4, 0.38);

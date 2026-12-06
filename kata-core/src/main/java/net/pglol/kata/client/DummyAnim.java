@@ -238,6 +238,40 @@ public final class DummyAnim {
         return out;
     }
 
+    /**
+     * Its stride, a player's: the legs swing with how fast it's really going, the knees fold through the
+     * swing (more running); running (sprinting) the arms sweep back as a player's run does, and the body
+     * leans into it. Squared up and stepping (fighting), only the legs: the hands stay up.
+     */
+    private static void gait(Dummy d, float td, Pose o, boolean squared) {
+        float speed = MathHelper.clamp(d.limbAnimator.getSpeed(td), 0, 1.2f);
+        if (speed < 0.05f || !d.isOnGround()) return;
+        float w = Math.min(1, speed * 1.4f);
+        float run = d.isSprinting() ? 1 : 0;
+        float phase = d.limbAnimator.getPos(td) * 0.6662f;
+        float c = MathHelper.cos(phase), sn = MathHelper.sin(phase);
+        float stride = (squared && run == 0 ? 22 : 32) + 26 * run;
+        o.set(Bone.RIGHT_LEG, Pose.PITCH, o.get(Bone.RIGHT_LEG, Pose.PITCH) * (1 - w) + c * stride * w);
+        o.set(Bone.LEFT_LEG, Pose.PITCH, o.get(Bone.LEFT_LEG, Pose.PITCH) * (1 - w) - c * stride * w);
+        float fold = 30 + 62 * run;
+        o.set(Bone.RIGHT_SHIN, Pose.PITCH, MathHelper.lerp(w, o.get(Bone.RIGHT_SHIN, Pose.PITCH), Math.max(0, sn) * fold + (1 - Math.abs(sn)) * 9));
+        o.set(Bone.LEFT_SHIN, Pose.PITCH, MathHelper.lerp(w, o.get(Bone.LEFT_SHIN, Pose.PITCH), Math.max(0, -sn) * fold + (1 - Math.abs(sn)) * 9));
+        o.offset[1] += w * (0.5f + 1.2f * run * Math.abs(c));
+        if (run > 0) {
+            // The run: arms swept back loose, the chest into it.
+            float k = w;
+            o.set(Bone.RIGHT_ARM, MathHelper.lerp(k, o.get(Bone.RIGHT_ARM, Pose.PITCH), 66 + c * 18), 12 * k, MathHelper.lerp(k, o.get(Bone.RIGHT_ARM, Pose.ROLL), 20));
+            o.set(Bone.LEFT_ARM, MathHelper.lerp(k, o.get(Bone.LEFT_ARM, Pose.PITCH), 66 - c * 18), -12 * k, MathHelper.lerp(k, o.get(Bone.LEFT_ARM, Pose.ROLL), -20));
+            o.set(Bone.RIGHT_FOREARM, Pose.PITCH, MathHelper.lerp(k, o.get(Bone.RIGHT_FOREARM, Pose.PITCH), 18));
+            o.set(Bone.LEFT_FOREARM, Pose.PITCH, MathHelper.lerp(k, o.get(Bone.LEFT_FOREARM, Pose.PITCH), 18));
+            o.set(Bone.CHEST, Pose.PITCH, o.get(Bone.CHEST, Pose.PITCH) + 16 * k);
+        } else if (!squared) {
+            float amp = 30 * w;
+            o.set(Bone.RIGHT_ARM, Pose.PITCH, -c * amp);
+            o.set(Bone.LEFT_ARM, Pose.PITCH, c * amp);
+        }
+    }
+
     private static Pose target(Dummy d, float td) {
         MinecraftClient mc = MinecraftClient.getInstance();
         State st = STATES.get(d.getId());
@@ -277,8 +311,10 @@ public final class DummyAnim {
             o.set(Bone.RIGHT_ARM, 0, 0, 4).set(Bone.LEFT_ARM, 0, 0, -4);
             o.set(Bone.RIGHT_FOREARM, 8, 0, 0).set(Bone.LEFT_FOREARM, 8, 0, 0);
             o.set(Bone.LEFT_LEG, -4, 0, -3).set(Bone.LEFT_SHIN, 8, 0, 0);
+            gait(d, td, o, false);
             return o;
         }
+        if (!d.guarding() && d.move() < 0) gait(d, td, o, true);
 
         // Reactions.
         int ra = d.reactionAge();

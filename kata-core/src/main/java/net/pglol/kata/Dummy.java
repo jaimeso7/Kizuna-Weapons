@@ -326,6 +326,7 @@ public class Dummy extends PathAwareEntity {
     /** A strike is coming (a player's wind-up): try to get the guard up in time, like a person would. */
     void anticipate(LivingEntity by, Fighting.Move m, int contactTicks, boolean rightLimb) {
         provoke(by);
+        sawStrike(m, contactTicks);
         if (down() > 0 || staggered() > 0 || move() >= 0) return;
         evadeOrGuard(by, m, rightLimb);
     }
@@ -376,6 +377,7 @@ public class Dummy extends PathAwareEntity {
 
     void blocked(int side) {
         react(side > 0 ? BLOCK_R : BLOCK_L);
+        foeStrikeEnd = Math.min(foeStrikeEnd, age + 2); // they're recovering now: a counter's window
         guardUntil = Math.max(guardUntil, age + 10);
         // The better it is, the sooner it hits back off a block.
         if (skill >= 2) cooldown = Math.min(cooldown, 4 - skill);
@@ -486,7 +488,7 @@ public class Dummy extends PathAwareEntity {
             dodgeAt = -1;
             if (!busy && swing == null) dodgeNow();
         }
-        if (isOnGround() && airCooldown > 0) airCooldown--;
+        if (airCooldown > 0) airCooldown--;
 
         // Its own strike: carried in behind it through the startup, then contact, then done.
         if (swing != null && lungeTicks > 0 && foe != null && isOnGround() && !busy) {
@@ -529,50 +531,276 @@ public class Dummy extends PathAwareEntity {
         }
     }
 
-    // ---- the brain: each tick it reads the fight and picks one thing to do ----
+    // ---- the mind (follows docs/NPC_FIGHTER_ONTOLOGY.md term for term) ----
 
-    /** What it means to do right now. */
-    private enum Intent { CLOSE, SPACE, ATTACK, GUARD, AERIAL, GRAB }
+    /** Range bands (ontology 2). */
+    private enum Band { CLINCH, POCKET, FRINGE, OUTSIDE, GONE }
+
+    /** Phases (ontology 3). */
+    private enum Phase { CHASE, NEUTRAL, ENTER, EXCHANGE, EXIT, PRESS, RECOVER }
+
+    private static final double CLINCH_R = 1.2, POCKET_R = 2.4, FRINGE_R = 4.5, OUTSIDE_R = 14;
+    /** Movement speeds, blocks a tick (ontology 6). */
+    private static final double WALK = 0.13, RUN = 0.27, DASH = 0.38, BACKSTEP = 0.18, CIRCLE = 0.11;
+
+    private Phase phase = Phase.NEUTRAL;
+    private int phaseAt, beatAt, lastDist100 = -1;
+    /** The last read (ontology 1): taken on a beat, acted on until the next. */
+    private double rDist, rClosing;
+    private boolean rFoeGuard, rFoeWhiffed, rFoeDown, rFoeAbove, rHurt;
+    private float rFoeBreath, rOwnBreath;
+    /** The foe's last strike seen coming (age it was seen, when it ends), and whether it touched us. */
+    private int foeStrikeAt = -999, foeStrikeEnd = -999, hurtAt = -999, guardHolds;
+    /** Footwork in neutral: which way round, in or out of the edge of their reach. */
+    private int bounce = 1, strikeReadyAt, jumpReadyAt;
+
+    private static Band band(double d) {
+        return d < CLINCH_R ? Band.CLINCH : d < POCKET_R ? Band.POCKET : d < FRINGE_R ? Band.FRINGE : d < OUTSIDE_R ? Band.OUTSIDE : Band.GONE;
+    }
+
+    private void phase(Phase p) {
+        if (phase == p) return;
+        phase = p;
+        phaseAt = age;
+    }
+
+    private int inPhase() {
+        return age - phaseAt;
+    }
+
+    /** Ontology 4: a beat, shorter the more skilled it is. */
+    private int beat() {
+        return 9 - skill - random.nextInt(2);
+    }
+
+    /** Ontology 1: what it knows of the fight, read now. */
+    private void read(LivingEntity foe) {
+        double d = Math.sqrt(squaredDistanceTo(foe.getX(), getY(), foe.getZ()));
+        rClosing = lastDist100 < 0 ? 0 : (lastDist100 / 100.0 - d) / Math.max(1, beat());
+        lastDist100 = (int) Math.round(d * 100);
+        rDist = d;
+        rFoeGuard = Fighting.guarding(foe);
+        rFoeBreath = Fighting.poise(foe);
+        rOwnBreath = Fighting.poise(this);
+        rFoeDown = Fighting.lying(foe, 40, 20) || foe instanceof Dummy fd && fd.down() > 0;
+        rFoeAbove = foe.getY() - getY() > 1.3;
+        rFoeWhiffed = age >= foeStrikeEnd - 1 && age <= foeStrikeEnd + 6 && hurtAt < foeStrikeAt;
+        rHurt = hurtAt > age - beat() - 1;
+    }
 
     private void fight(LivingEntity foe) {
-        double d = Math.sqrt(squaredDistanceTo(foe));
         face(foe);
         if (age < reelUntil || Grapple.busy(this) || Fighting.juggled(this)) {
             getNavigation().stop(); // reeling, caught in a hold, or knocked up in an air string: it goes where it's sent
             return;
         }
-        Intent intent = decide(foe, d);
-        switch (intent) {
-            case CLOSE -> close(foe, d);
-            case SPACE -> space(foe, d);
-            case ATTACK -> attack(foe, d, false);
-            case AERIAL -> aerial(foe, d);
-            case GUARD -> getNavigation().stop();
-            case GRAB -> {
-                getNavigation().stop();
-                Grapple.clinch(this, foe);
-                cooldown = 20;
+        if (hurtTime == maxHurtTime - 1) {
+            hurtAt = age;
+            if (phase == Phase.ENTER) phase(Phase.EXIT); // its entry was stuffed
+        }
+        // Ontology 4: decisions on the beat only; the body carries out the last one in between.
+        if (age >= beatAt) {
+            beatAt = age + beat();
+            read(foe);
+            decide(foe);
+        }
+        act(foe);
+    }
+
+    /** Ontology 3 and 5: which phase now, from the last read. */
+    private void decide(LivingEntity foe) {
+        Band b = band(rDist);
+        if (swing != null) return; // mid-strike: the strike finishes first
+        if (!isOnGround()) return;
+        if (b == Band.GONE || b == Band.OUTSIDE && phase != Phase.RECOVER) {
+            phase(Phase.CHASE);
+            return;
+        }
+        // Low on breath: out of it until it's back (but a gift of an opening is still taken).
+        if (rOwnBreath < 0.25f && phase != Phase.RECOVER) {
+            phase(Phase.RECOVER);
+            return;
+        }
+        if (phase == Phase.RECOVER) {
+            if (rOwnBreath > 0.55f) phase(Phase.NEUTRAL);
+            else if (!rFoeWhiffed) return;
+        }
+        boolean opening = rFoeWhiffed || rFoeBreath < 0.25f || rFoeDown && b != Band.OUTSIDE;
+        switch (phase) {
+            case CHASE -> {
+                if (b == Band.FRINGE || b == Band.POCKET || b == Band.CLINCH) phase(Phase.NEUTRAL);
             }
+            case NEUTRAL -> {
+                if (opening && b != Band.OUTSIDE) {
+                    phase(Phase.ENTER);
+                    break;
+                }
+                if (inPhase() < 10) break; // commitment
+                // Initiative: something has to happen, less eagerly into a raised guard.
+                float will = 0.16f + 0.07f * skill - (rFoeGuard ? 0.08f : 0) + (rClosing < -0.04 ? 0.1f : 0);
+                if (random.nextFloat() < will) phase(Phase.ENTER);
+                else if (random.nextFloat() < 0.2f) circle = -circle;
+            }
+            case ENTER -> {
+                if (b == Band.POCKET || b == Band.CLINCH) {
+                    phase(Phase.EXCHANGE);
+                    strikeReadyAt = age + (opening ? 0 : 1 + random.nextInt(Math.max(1, 5 - skill))); // a breath of hesitation
+                    string = 1 + random.nextInt(2 + Math.min(1, skill));
+                    guardHolds = 0;
+                } else if (inPhase() > 30) phase(Phase.NEUTRAL); // they kept away: reset
+            }
+            case EXCHANGE -> {
+                if (string <= 0 || guardHolds >= 2 || b == Band.FRINGE || b == Band.OUTSIDE) {
+                    phase(rFoeDown || rFoeBreath < 0.25f ? Phase.PRESS : Phase.EXIT);
+                    circle = random.nextBoolean() ? 1 : -1;
+                }
+            }
+            case EXIT -> {
+                if (b != Band.POCKET && b != Band.CLINCH && inPhase() > 6) phase(Phase.NEUTRAL);
+                else if (opening && inPhase() > 4) phase(Phase.ENTER);
+            }
+            case PRESS -> {
+                if (!opening && inPhase() > 12) phase(Phase.EXIT);
+                else if (!rFoeDown && (b == Band.POCKET || b == Band.CLINCH) && cooldown <= 0) {
+                    phase(Phase.EXCHANGE);
+                    strikeReadyAt = age;
+                    string = 1 + random.nextInt(2);
+                }
+            }
+            default -> { }
+        }
+        // Jumped at from above, or they've gone up on something: after them, a player's way.
+        if (rFoeAbove && rDist < 3 && age >= jumpReadyAt && skill >= 1 && foe.getY() - getY() < 4 && random.nextFloat() < 0.5f) {
+            jumpAt(foe);
+        }
+    }
+
+    /** Each tick: the body carries out the phase (ontology 3 and 6). */
+    private void act(LivingEntity foe) {
+        double d = Math.sqrt(squaredDistanceTo(foe.getX(), getY(), foe.getZ()));
+        Vec3d to = new Vec3d(foe.getX() - getX(), 0, foe.getZ() - getZ());
+        Vec3d in = to.lengthSquared() > 1e-4 ? to.normalize() : Vec3d.fromPolar(0, getYaw());
+        Vec3d side = new Vec3d(-in.z, 0, in.x).multiply(circle);
+        if (cooldown > 0) cooldown--;
+        if (!isOnGround()) {
+            if (swing == null && d < 2.6 && airCooldown <= 0) attack(foe, d, true);
+            legs(Vec3d.ZERO, 0, false);
+            return;
+        }
+        if (swing != null) {
+            legs(Vec3d.ZERO, 0, false); // planted while it throws (the lunge carries it)
+            return;
+        }
+        getNavigation().stop();
+        switch (phase) {
+            case CHASE -> {
+                if (d > OUTSIDE_R || !canSee(foe)) {
+                    // Out of sight or far: a path to them, at a run.
+                    if (age % 10 == 0) getNavigation().startMovingTo(foe, 1.3);
+                    setSprinting(true);
+                } else legs(in, d > 7 ? RUN : WALK + 0.05, true);
+            }
+            case NEUTRAL, RECOVER -> {
+                // In and out of the edge of their reach, round them.
+                double want = phase == Phase.RECOVER ? 4.2 : 2.9 + 0.35 * bounce;
+                if (age % (14 + random.nextInt(6)) == 0) bounce = -bounce;
+                double radial = MathHelper.clamp((d - want) * 0.6, -1, 1);
+                Vec3d dir = in.multiply(radial).add(side.multiply(0.8));
+                legs(dir, phase == Phase.RECOVER ? CIRCLE + 0.02 : CIRCLE, false);
+            }
+            case ENTER -> {
+                // A committed step in: a burst, then walking on in.
+                legs(in, inPhase() < 2 ? DASH : WALK + 0.04, false);
+                if (d < 1.9) phase(Phase.EXCHANGE);
+            }
+            case EXCHANGE, PRESS -> {
+                if (d < CLINCH_R) {
+                    // Chest to chest: grab (now and then), or a half step out.
+                    if (cooldown <= 0 && random.nextFloat() < 0.04f + 0.03f * skill && !Grapple.busy(foe) && !Fighting.guarding(foe) && foe.isOnGround()) {
+                        Grapple.clinch(this, foe);
+                        cooldown = 20;
+                        phase(Phase.EXIT);
+                        return;
+                    }
+                    legs(in.negate(), BACKSTEP * 0.6, false);
+                } else if (d > 2.2) legs(in, WALK, false);
+                else legs(Vec3d.ZERO, 0, false);
+                if (phase == Phase.EXCHANGE && age >= strikeReadyAt && cooldown <= 0 && d < 2.6) attack(foe, d, false);
+            }
+            case EXIT -> legs(in.negate().add(side.multiply(0.7)), BACKSTEP, false);
         }
     }
 
     /**
-     * Read the fight. Mid-strike or guarding: keep at it. Them up in the air within reach, or itself
-     * already up: take it to the air. Out of range: close in. Too close: give itself room. In range
-     * and ready: strike.
+     * Its feet (ontology 6): set as a player's input sets them (accelerating, not jumping to speed), with a
+     * player's parkour: a one-block step up, a two-block climb, a leap over a drop. In the air: its momentum,
+     * a little air control.
      */
-    private Intent decide(LivingEntity foe, double d) {
-        if (swing != null) return isOnGround() ? Intent.SPACE : Intent.AERIAL; // throwing something: feet planted (or still in the air)
-        if (guarding()) return Intent.GUARD;
-        // Up in the air (knocked there): strikes from where it is. It never jumps after anyone (it steps,
-        // dodges and grabs instead).
-        if (!isOnGround()) return Intent.AERIAL;
-        if (d < 1.7 && cooldown <= 1 && random.nextFloat() < 0.05f + 0.035f * skill && !Grapple.busy(foe) && !Fighting.guarding(foe) && foe.isOnGround())
-            return Intent.GRAB;
-        if (age < retreatUntil && d < 2.6) return Intent.SPACE; // giving ground after its string
-        if (d > 1.7) return d < 2.3 && cooldown <= 1 ? Intent.ATTACK : Intent.CLOSE;
-        if (d < 1.2) return Intent.SPACE;
-        return Intent.ATTACK;
+    private void legs(Vec3d dir, double speed, boolean chasing) {
+        Vec3d v = getVelocity();
+        boolean ground = isOnGround();
+        setSprinting(speed >= RUN - 1e-3 && dir.lengthSquared() > 1e-4);
+        if (dir.lengthSquared() < 1e-4 || speed <= 0) {
+            if (ground) {
+                setVelocity(v.x * 0.5, v.y, v.z * 0.5);
+                velocityModified = true;
+            }
+            return;
+        }
+        Vec3d h = dir.normalize().multiply(speed);
+        if (!ground) {
+            setVelocity(MathHelper.lerp(0.08, v.x, h.x), v.y, MathHelper.lerp(0.08, v.z, h.z));
+            velocityModified = true;
+            return;
+        }
+        double vy = v.y;
+        Vec3d n = dir.normalize();
+        BlockPos feet = getBlockPos();
+        BlockPos ahead = BlockPos.ofFloored(getX() + n.x * 0.75, getY() + 0.05, getZ() + n.z * 0.75);
+        boolean wall1 = solid(ahead) && blockTop(ahead) > 0.55, open1 = !solid(ahead.up()) && !solid(ahead.up(2)) && !solid(feet.up(2));
+        if (wall1 && open1) vy = 0.42; // a step up: a hop onto it
+        else if (wall1 && solid(ahead.up()) && !solid(ahead.up(2)) && !solid(ahead.up(3)) && !solid(feet.up(2)) && !solid(feet.up(3)) && chasing) {
+            vy = 0.62; // a wall, chest high: up and over it
+            h = h.multiply(0.6);
+        } else if (speed >= RUN - 1e-3 && !solid(ahead.down()) && !solid(ahead.down(2))) {
+            // A drop or a gap: if there's ground beyond (level or a little lower), leap it; else it'll drop.
+            for (double far = 2; far <= 3.5; far += 0.5) {
+                BlockPos land = BlockPos.ofFloored(getX() + n.x * far, getY() - 0.5, getZ() + n.z * far);
+                if (solid(land) || solid(land.down())) {
+                    vy = 0.42;
+                    h = h.multiply(1.35);
+                    break;
+                }
+            }
+        }
+        // Accelerating to the speed it wants (a player's ground acceleration), not snapping to it.
+        setVelocity(MathHelper.lerp(0.55, v.x, h.x), vy, MathHelper.lerp(0.55, v.z, h.z));
+        velocityModified = true;
+    }
+
+    private boolean solid(BlockPos p) {
+        return !getWorld().getBlockState(p).getCollisionShape(getWorld(), p).isEmpty();
+    }
+
+    private double blockTop(BlockPos p) {
+        var s = getWorld().getBlockState(p).getCollisionShape(getWorld(), p);
+        return s.isEmpty() ? 0 : s.getMax(net.minecraft.util.math.Direction.Axis.Y);
+    }
+
+    /** Up after them: a jump at them, a player's height. */
+    private void jumpAt(LivingEntity foe) {
+        Vec3d to = new Vec3d(foe.getX() - getX(), 0, foe.getZ() - getZ());
+        Vec3d in = to.lengthSquared() > 1e-4 ? to.normalize() : Vec3d.ZERO;
+        setVelocity(in.x * 0.25, 0.48, in.z * 0.25);
+        velocityModified = true;
+        jumpReadyAt = age + 40;
+        airCooldown = 4;
+    }
+
+    /** It saw them throw something (ontology 1: foeStriking), so it knows when that strike is over. */
+    private void sawStrike(Fighting.Move m, int contactTicks) {
+        foeStrikeAt = age;
+        foeStrikeEnd = age + Math.max(contactTicks + 2, Math.round(m.length() * 20));
     }
 
     private void face(LivingEntity foe) {
@@ -584,59 +812,23 @@ public class Dummy extends PathAwareEntity {
         headYaw = getYaw();
     }
 
-    /** Close the distance: walk in (run when far); no path (they're up on something): straight at them, hopping what's in the way. */
-    private void close(LivingEntity foe, double d) {
-        if (age % 5 == 0) getNavigation().startMovingTo(foe, d > 5 ? 1.15 : 0.9);
-        if (getNavigation().isIdle() && d > 3.2) {
-            getMoveControl().moveTo(foe.getX(), foe.getY(), foe.getZ(), d > 5 ? 1.15 : 0.9);
-            stuck = horizontalCollision ? stuck + 1 : 0;
-            if (stuck > 8 && isOnGround()) {
-                getJumpControl().setActive();
-                stuck = 0;
-            }
-        }
-        cooldown--;
-    }
-
-    /** Hold its ground (planted while striking), easing back off if it's chest to chest. */
-    private void space(LivingEntity foe, double d) {
-        getNavigation().stop();
-        stuck = 0;
-        if (swing == null && isOnGround()) {
-            Vec3d away = getPos().subtract(foe.getPos()).multiply(1, 0, 1);
-            away = away.lengthSquared() > 1e-4 ? away.normalize() : Vec3d.fromPolar(0, getYaw() + 180);
-            Vec3d side = new Vec3d(-away.z, 0, away.x).multiply(circle);
-            Vec3d v = getVelocity();
-            if (d < 1.2) {
-                // Chest to chest: out of it, firmly.
-                setVelocity(v.x * 0.5 + away.x * 0.16, v.y, v.z * 0.5 + away.z * 0.16);
-                velocityModified = true;
-            } else if (age < retreatUntil && d < 2.6) {
-                // Giving ground: back off and round, light on its feet.
-                setVelocity(v.x * 0.6 + away.x * 0.09 + side.x * 0.05, v.y, v.z * 0.6 + away.z * 0.09 + side.z * 0.05);
-                velocityModified = true;
-            }
-        }
-        cooldown--;
-    }
-
     /**
-     * Its turn: strings of one to three strikes; out of a block it counters (dropping the guard to hit
-     * back); just out of reach it steps in as it throws. In the air, air strikes.
+     * A strike (ontology 7): one of a player's moves, at a player's cost. Strings are the phase's, not
+     * its own: EXCHANGE decides how many and when.
      */
     private void attack(LivingEntity foe, double d, boolean air) {
         getNavigation().stop();
-        if (swing != null || --cooldown > 0) return;
+        if (swing != null || cooldown > 0) return;
         Fighting.Style s = Fighting.style("taijutsu");
-        String[] picks = air ? new String[] {"air_jab", "air_hook", "air_knee", "whirl_kick"}
-            : new String[] {"jab", "jab", "straight", "straight", "one_two", "lead_hook", "rear_hook", "front_kick", "roundhouse", "low_kick", "uppercut"};
+        String[] picks;
+        if (air) picks = new String[] {"air_jab", "air_hook", "air_knee", "whirl_kick"};
+        else if (guardHolds >= 1 && skill >= 1) picks = new String[] {"low_kick", "front_kick", "uppercut"}; // round the guard
+        else if (d > 1.9) picks = new String[] {"straight", "front_kick", "roundhouse", "jab"}; // long ones from the edge
+        else picks = new String[] {"jab", "jab", "straight", "one_two", "lead_hook", "rear_hook", "uppercut", "low_kick"};
         Fighting.Move m = s.move(s.index(picks[random.nextInt(picks.length)]));
         if (m == null) return;
         swing = m;
-        // Strikes cost it breath as they cost a player (everyone sees it go down on its bar).
         Fighting.setPoise(this, Fighting.poise(this) - (m.heavy() ? 0.14f : m.from() == Fighting.From.AIR ? 0.04f : 0.05f));
-        // The lunge: carried in behind the strike through its startup, to just in front of them (never
-        // into them), as a player's strike carries the player.
         if (!air && isOnGround()) {
             double stop = m.leg() ? 1.45 : 1.15, max = (m.heavy() ? 1.6 : 0.9) * Fighting.lungeScale(m);
             lungeLeft = MathHelper.clamp(d - stop, 0, max);
@@ -645,31 +837,17 @@ public class Dummy extends PathAwareEntity {
         dataTracker.set(MOVE, Fighting.id(m));
         dataTracker.set(MOVE_AT, age);
         contactAt = age + Math.max(1, Math.round(m.contact() * 20));
-        if (string <= 0) string = 1 + random.nextInt(3);
-        string--;
-        // The next strike of the string right after this one; a breather after the last.
-        cooldown = Math.round(m.length() * 20) + (string > 0 ? 1 : 6 + random.nextInt(12));
-        // The string done: it gives ground for a moment (in, out, and in again, like a fight has).
-        if (string <= 0) {
-            retreatUntil = age + Math.round(m.length() * 20) + 8 + random.nextInt(14);
-            circle = random.nextBoolean() ? 1 : -1;
-        }
+        if (air) airCooldown = 12;
+        else string--;
+        // The next strike of the string follows this one closely; then the phase moves on.
+        cooldown = Math.round(m.length() * 20) + (string > 0 ? 1 + random.nextInt(2) : 4);
     }
 
     /** Not before then: it holds off (a referee's hajime, a breather). */
     public void rest(int ticks) {
         cooldown = Math.max(cooldown, ticks);
-        retreatUntil = Math.max(retreatUntil, age + ticks / 2);
-    }
-
-    /**
-     * After them into the air: a jump at them, a second jump near the top of the first if they're still
-     * above, and air strikes once they're in reach. Lands, and waits a moment before going up again.
-     */
-    private void aerial(LivingEntity foe, double d) {
-        getNavigation().stop();
-        if (isOnGround()) return;
-        if (d < 2.4) attack(foe, d, true);
+        phase(Phase.NEUTRAL);
+        beatAt = age + ticks / 2;
     }
 
     /**
@@ -757,6 +935,8 @@ public class Dummy extends PathAwareEntity {
             : random.nextFloat() < 0.6f ? Fighting.Part.HEAD : Fighting.Part.TORSO;
         Vec3d look = foe.getPos().subtract(getPos()).multiply(1, 0, 1);
         look = look.lengthSquared() > 1e-4 ? look.normalize() : Vec3d.fromPolar(0, getYaw());
+        // Their guard held it: the exchange learns (ontology 3: two held and it gets out, or goes round it).
+        if (Fighting.guarding(foe)) guardHolds++;
         // The limb it's drawn throwing (as every screen draws it): that's the side it comes in on.
         Fighting.land(this, foe, m, 1, part, look, strikeSource(), Fighting.rightLimb(m, Fighting.TR, 0));
     }
