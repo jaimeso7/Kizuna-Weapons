@@ -1070,6 +1070,9 @@ public final class Fighting {
         int id = packed & 0xFF;
         if (id >= MOVES.length) return;
         Move m = MOVES[id];
+        // Winding up: open to a counter until the strike goes out.
+        WINDING.put(p.getUuid(), p.getServer().getTicks() + Math.round(m.contact() * 20) + 2);
+        if (WINDING.size() > 1024) WINDING.clear();
         Entity e = target >= 0 ? p.getWorld().getEntityById(target) : null;
         if (!(e instanceof Dummy)) {
             // Whoever's in front, in reach.
@@ -1102,6 +1105,20 @@ public final class Fighting {
     private static final Map<UUID, Integer> ARMOUR_UNTIL = new HashMap<>();
 
     /** Mid-heavy (charging it or throwing it): lights don't stop it. */
+    /** Players winding a strike up (heard as its wind-up), until its contact: open to a counter. */
+    private static final Map<UUID, Integer> WINDING = new HashMap<>();
+
+    /** In the wind-up of their own strike right now (a player's heard wind-up, a dummy's strike before contact). */
+    static boolean windingUp(LivingEntity t) {
+        if (t instanceof Dummy d) {
+            int id = d.move();
+            return id >= 0 && id < MOVES.length && d.moveAge() < Math.round(MOVES[id].contact() * 20);
+        }
+        if (!(t instanceof ServerPlayerEntity p)) return false;
+        Integer u = WINDING.get(p.getUuid());
+        return u != null && p.getServer().getTicks() <= u;
+    }
+
     static boolean armoured(LivingEntity t) {
         if (!(t instanceof ServerPlayerEntity p)) return false;
         Integer u = ARMOUR_UNTIL.get(p.getUuid());
@@ -1184,6 +1201,7 @@ public final class Fighting {
             }
         }
         LAST.put(p.getUuid(), now);
+        WINDING.remove(p.getUuid()); // it's out: no longer winding up
         if (LAST.size() > 1024) LAST.clear();
         // Still reeling from a hit (a little slack for lag): nothing thrown lands.
         Integer fl = FLINCH_UNTIL.get(p.getUuid());
@@ -1284,6 +1302,16 @@ public final class Fighting {
         Meditation.combat(t);
         float dmg = DAMAGE_SCALE * m.damage() * (m.heavy() ? 0.5f + 0.5f * power : 1) * part.share * Injuries.strikeScale(by, m.leg())
             * baseOf(by).power() / Math.max(0.5f, baseOf(t).sturdiness()); // the styles they fight in
+        // Caught winding up their own strike (stepping into it, the guard open): a counter hit. It lands harder,
+        // rocks them longer, and whatever they were throwing is gone.
+        boolean counter = windingUp(t) && !guarding(t) && !armoured(t);
+        if (counter) {
+            dmg *= 1.3f;
+            WINDING.remove(t.getUuid());
+            if (by instanceof ServerPlayerEntity sp && ServerPlayNetworking.canSend(sp, KataNet.FightOf.ID))
+                ServerPlayNetworking.send(sp, new KataNet.FightOf(t.getId(), KataNet.COUNTER, 0));
+            afterStop(t, 0, () -> flinch(t, m.heavy() ? 22 : 14));
+        }
         // A light into someone throwing a heavy: they take it (a little less) and keep going.
         boolean tanked = !m.heavy() && armoured(t);
         if (tanked) dmg *= 0.75f;

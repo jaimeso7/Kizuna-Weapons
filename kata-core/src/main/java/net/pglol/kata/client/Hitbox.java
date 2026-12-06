@@ -41,8 +41,21 @@ public final class Hitbox {
 
     public record Hit(Part part, Vec3d point, double along) { }
 
-    /** The body's parts, in the world, now. */
+    private record Cached(long frame, float td, List<Box> boxes) { }
+
+    private static final java.util.Map<Integer, Cached> CACHE = new java.util.HashMap<>();
+
+    /** The body's parts, in the world, now (worked out once a frame per body, however many ask). */
     public static List<Box> of(Entity e, float td) {
+        Cached c = CACHE.get(e.getId());
+        if (c != null && c.frame == Animator.frame && c.td == td) return c.boxes;
+        List<Box> b = build(e, td);
+        if (CACHE.size() > 128) CACHE.clear();
+        CACHE.put(e.getId(), new Cached(Animator.frame, td, b));
+        return b;
+    }
+
+    private static List<Box> build(Entity e, float td) {
         Vec3d pos = e.getLerpedPos(td);
         // (A dummy is drawn a touch behind where it is, smoothing the server's corrections: the boxes go where
         // the body is drawn, not where the entity is.)

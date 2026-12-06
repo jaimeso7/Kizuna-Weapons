@@ -319,6 +319,11 @@ public final class Fight {
         if (cur != null && secs(curStart) < cur.contactOf(0)) {
             cur = null; // still winding up: the dodge wins
             lungeTicks = 0;
+        } else if (cur != null && p.isOnGround() && nextHit >= cur.hits() && secs(curStart) > cur.contactOf(cur.hits() - 1) + 0.06f) {
+            // Its work done, coming back from it: the recovery cut short by a step out (a little more breath).
+            cur = null;
+            lungeTicks = 0;
+            net.pglol.kata.client.Move.spend(0.03f);
         }
         // Pressed a beat too soon (a strike past its contact, the last dodge's step): it isn't lost, it
         // goes the moment it can.
@@ -1094,10 +1099,13 @@ public final class Fight {
                     if (cur.path() == Path.UPPER && (cur.heavy() || launcher) && p.isOnGround()) p.addVelocity(0, launcher && hit >= 0 ? 0.38 : 0.3, 0);
                 }
             }
-            if (s >= cur.length()) {
+            // Hit-confirm: a strike that landed flows into the next one pressed for, through its own recovery
+            // (the body's already moving on): the string reads as one motion, not a list of moves.
+            boolean flow = curLanded && pendingLight && nextHit >= cur.hits() && !cur.heavy() && s >= cur.length() * 0.68f;
+            if (s >= cur.length() || flow) {
                 stanceTo(Fighting.end(cur, curStance));
-                // A beat before the next: longer after a heavy, longer still after a miss.
-                readyAt = clock() + (long) (((cur.heavy() ? 0.12 : 0.04) + (curLanded ? 0 : 0.05)) * 1e9);
+                // A beat before the next: longer after a heavy, longer still after a miss (none flowing on a hit).
+                readyAt = flow ? clock() : clock() + (long) (((cur.heavy() ? 0.12 : 0.04) + (curLanded ? 0 : 0.05)) * 1e9);
                 cur = null;
                 lastEnd = clock();
             }
@@ -2555,6 +2563,11 @@ public final class Fight {
                         Vec3d v = mc.player.getVelocity();
                         mc.player.setVelocity(v.x, Math.max(v.y, 0.16), v.z);
                     }
+                }
+                case KataNet.COUNTER -> {
+                    // Caught them winding up: a counter hit. It reads as one (a word, a harder jolt).
+                    Hud.pop("COUNTER", 0xFFFFC54A);
+                    ImpactFrames.jolt(0, -2, 0.9f);
                 }
                 case KataNet.CONCUSS -> {
                     CONCUSSED.put(entity, clock() + a * 50_000_000L);
