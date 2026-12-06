@@ -680,10 +680,19 @@ public final class Fighting {
     static void launch(LivingEntity by, LivingEntity t, Vec3d look) {
         Vec3d flat = new Vec3d(look.x, 0, look.z);
         if (flat.lengthSquared() > 1e-4) flat = flat.normalize();
-        t.setVelocity(flat.x * 0.08, 0.27, flat.z * 0.08);
+        // Popped up hard off their feet (real weight behind it, the body snapping up), then, near the top of the
+        // pop, held light in the air for the one who sent them to jump up after.
+        t.setVelocity(flat.x * 0.12, 0.62, flat.z * 0.12);
         t.velocityModified = true;
-        hold(t, FLOAT_TICKS + 14);
         t.fallDistance = 0;
+        if (t.getServer() != null) AFTER_STOP.add(new Later(t, t.getServer().getTicks() + 5, () -> {
+            if (!t.isAlive()) return;
+            Vec3d v = t.getVelocity();
+            t.setVelocity(v.x * 0.5, Math.min(v.y, 0.12), v.z * 0.5);
+            t.velocityModified = true;
+            hold(t, FLOAT_TICKS + 12);
+        }));
+        // (Helpless from the moment it lands: the tether below marks them held in the string.)
         TETHER.put(t.getUuid(), by);
         relayAround(t, KataNet.TETHER, by.getId());
         tell(by, KataNet.AIR_HIT, FLOAT_TICKS + 14);
@@ -1269,7 +1278,8 @@ public final class Fighting {
     static boolean land(LivingEntity by, LivingEntity t, Move m, float power, Part part, Vec3d look, net.minecraft.entity.damage.DamageSource src) {
         if (Meditation.untouchable(t)) return false; // settled in meditation: nothing touches them
         // Every blow carries them the way it was travelling when it met them (see drive).
-        look = drive(m, look, strikeRight == null || strikeRight);
+        // (In the air the string keeps them in front of you, driven straight on: no sliding off to a side.)
+        if (m.from() != From.AIR) look = drive(m, look, strikeRight == null || strikeRight);
         Meditation.combat(by);
         Meditation.combat(t);
         float dmg = DAMAGE_SCALE * m.damage() * (m.heavy() ? 0.5f + 0.5f * power : 1) * part.share * Injuries.strikeScale(by, m.leg())

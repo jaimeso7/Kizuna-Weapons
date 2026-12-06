@@ -168,7 +168,7 @@ public final class Parkour {
     /** A ledge jump that turns you round (to the wall behind), or null. */
     private static Direction hopTurn;
     private static double peakY;
-    private static int sneakAge = 99, landTicks = 12;
+    private static int sneakAge = 99, landTicks = 12, slideChain;
     private static boolean lastSneak;
     private static float landRough;
 
@@ -852,8 +852,13 @@ public final class Parkour {
                 // about half of it, and a run sat right on the line, so it took a jump first. A fast walk covers
                 // about 0.22 a tick, a run about 0.43.)
                 double moved = Math.hypot(p.getX() - p.prevX, p.getZ() - p.prevZ);
-                boolean running = p.isSprinting() || Move.mode == Move.Mode.RUN || (Move.sprintHeld(mc) && fwd > 0.1f);
-                if (ground && sneakAge <= 3 && running && Math.max(moved, Math.max(lastVel.horizontalLength(), p.getVelocity().horizontalLength()) * 1.6) > 0.3
+                // (Just up out of a slide and still pushing on: still running, whatever the sprint flag says, and the
+                // next crouch slides again at once: slides chain back to back as long as there's breath for them.)
+                if (slideChain > 0) slideChain--;
+                boolean chaining = slideChain > 0 && fwd > 0.1f;
+                boolean running = p.isSprinting() || Move.mode == Move.Mode.RUN || (Move.sprintHeld(mc) && fwd > 0.1f) || chaining;
+                double need = chaining ? 0.15 : 0.3;
+                if (ground && sneakAge <= 3 && running && !Move.winded() && Math.max(moved, Math.max(lastVel.horizontalLength(), p.getVelocity().horizontalLength()) * 1.6) > need
                     && Fight.strikeOf(p) == null) {
                     Vec3d v = moved > 1e-3 ? new Vec3d(p.getX() - p.prevX, 0, p.getZ() - p.prevZ) : lastVel.horizontalLength() > p.getVelocity().horizontalLength() ? lastVel : p.getVelocity();
                     double hs = Math.hypot(v.x, v.z);
@@ -861,6 +866,7 @@ public final class Parkour {
                     slideSpeed = MathHelper.clamp(Math.max(moved, hs) * 1.05, 0.42, 0.85);
                     sneakAge = 99; // (the press is used: one slide for it)
                     Move.crouchOn = false; // (a slide's press is never a crouch left on after it)
+                    Move.spend(0.08f); // each slide costs breath: back to back until there's none left
                     set(Mode.SLIDE);
                     p.setSprinting(false);
                     slideGroundY = p.getY();
@@ -1144,6 +1150,10 @@ public final class Parkour {
                 if (slideAir > 7 || slideSpeed < 0.1 || (!sneak && ticks > 5)) {
                     set(Mode.NONE);
                     Move.crouchOn = false; // up out of it on your feet, ready to run (and slide again)
+                    if (ground && fwd > 0.1) {
+                        p.setSprinting(true); // straight back into the run
+                        slideChain = 30;
+                    }
                     if (!ground) p.setVelocity(slideDir.x * slideSpeed, p.getVelocity().y, slideDir.z * slideSpeed);
                     else if (fwd > 0.1 && slideSpeed > 0.15) p.setSprinting(true); // up and running
                     break;

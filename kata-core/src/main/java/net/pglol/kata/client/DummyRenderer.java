@@ -11,6 +11,12 @@ import net.pglol.kata.Dummy;
 public class DummyRenderer extends BipedEntityRenderer<Dummy, PlayerEntityModel<Dummy>> {
     private static final java.util.Map<Integer, net.minecraft.util.math.Vec3d> SHOWN = new java.util.HashMap<>();
     private static final java.util.Map<Integer, Long> LAST = new java.util.HashMap<>();
+    /** How far from its real position the body was last drawn (the smoothing): its hitbox goes with the body. */
+    private static final java.util.Map<Integer, net.minecraft.util.math.Vec3d> DRAWN_OFF = new java.util.HashMap<>();
+
+    static net.minecraft.util.math.Vec3d drawnOffset(Dummy d) {
+        return DRAWN_OFF.getOrDefault(d.getId(), net.minecraft.util.math.Vec3d.ZERO);
+    }
     private static final Identifier SKIN = Identifier.of("kata_core", "textures/entity/kata_bot.png"); // a karateka in a white gi (slim arms)
 
     public DummyRenderer(EntityRendererFactory.Context ctx) {
@@ -34,8 +40,10 @@ public class DummyRenderer extends BipedEntityRenderer<Dummy, PlayerEntityModel<
         if (shown == null || shown.squaredDistanceTo(at) > 4 || d.down() > 0) shown = at;
         else shown = shown.lerp(at, 1 - Math.exp(-dt * 14));
         SHOWN.put(d.getId(), shown);
+        DRAWN_OFF.put(d.getId(), shown.subtract(at));
         if (SHOWN.size() > 128) {
             SHOWN.clear();
+            DRAWN_OFF.clear();
             LAST.clear();
         }
         ms.push();

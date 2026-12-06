@@ -412,6 +412,7 @@ public class Dummy extends PathAwareEntity {
     }
 
     void flinch(int ticks) {
+        hurtAt = age; // rattled: it reads what comes next worse for a moment
         // Reeling: it goes where the hit sent it (its own feet don't cancel the push), a player's way.
         reelUntil = age + Math.min(ticks, 10);
         lungeTicks = 0;
@@ -557,6 +558,8 @@ public class Dummy extends PathAwareEntity {
     private int bounce = 1, strikeReadyAt, jumpReadyAt;
     /** The ground speed its feet were last asked for, and the way it faces while running (NaN: at the foe). */
     private Vec3d lastLegs = Vec3d.ZERO;
+    /** How hard its heavy was held (lights go at 1). */
+    private float swingPower = 1;
     private float runFacing = Float.NaN;
 
     private static Band band(double d) {
@@ -837,6 +840,10 @@ public class Dummy extends PathAwareEntity {
         Fighting.Style s = Fighting.style("taijutsu");
         String[] picks;
         if (air) picks = new String[] {"air_jab", "air_hook", "air_knee", "whirl_kick"};
+        // A heavy now and then: more into a guard that's holding (to break it), when they're hurt or winded (to
+        // finish), and at the end of a string; less when it's low on breath itself. Charged a while (the tell).
+        else if (Fighting.poise(this) > 0.35f && random.nextFloat() < 0.14f + 0.12f * guardHolds + (rFoeBreath < 0.35f ? 0.2f : 0) + (string <= 1 ? 0.08f : 0))
+            picks = d > 1.9 ? new String[] {"push_kick", "side_kick", "driving_palm"} : new String[] {"overhand", "rising_upper", "driving_palm", "spinning_hook_kick", "spinning_elbow"};
         else if (guardHolds >= 1 && skill >= 1) picks = new String[] {"low_kick", "front_kick", "uppercut"}; // round the guard
         else if (d > 1.9) picks = new String[] {"straight", "front_kick", "roundhouse", "jab"}; // long ones from the edge
         else picks = new String[] {"jab", "jab", "straight", "one_two", "lead_hook", "rear_hook", "uppercut", "low_kick"};
@@ -849,13 +856,16 @@ public class Dummy extends PathAwareEntity {
             lungeLeft = MathHelper.clamp(d - stop, 0, max);
             lungeTicks = Math.max(2, Math.round(m.contactOf(0) * 20 * 0.7f));
         }
+        // A heavy goes with more or less behind it (its own long wind-up is the tell); now and then a full one.
+        int hold = 0;
+        swingPower = m.heavy() ? (random.nextFloat() < 0.2f + 0.05f * skill ? 0.85f : 0.45f + random.nextFloat() * 0.3f) : 1;
         dataTracker.set(MOVE, Fighting.id(m));
         dataTracker.set(MOVE_AT, age);
         contactAt = age + Math.max(1, Math.round(m.contact() * 20));
         if (air) airCooldown = 12;
         else string--;
         // The next strike of the string follows this one closely; then the phase moves on.
-        cooldown = Math.round(m.length() * 20) + (string > 0 ? 1 + random.nextInt(2) : 4);
+        cooldown = hold + Math.round(m.length() * 20) + (string > 0 ? 1 + random.nextInt(2) : 4);
     }
 
     /** Not before then: it holds off (a referee's hajime, a breather). */
@@ -877,7 +887,13 @@ public class Dummy extends PathAwareEntity {
         }
         boolean spam = m.heavy() && heavyRun >= 2;
         float roll = random.nextFloat();
-        if (!spam && roll > 0.72f + 0.07f * skill) return; // didn't read it
+        // How well it reads what's coming: better the more skilled; worse just after being hit (rattled, a string
+        // gets through), worse low on breath, worse against a string you keep going. A person, not a wall.
+        float read = 0.5f + 0.08f * skill;
+        if (age - hurtAt < 14) read *= 0.45f;
+        if (Fighting.poise(this) < 0.3f) read *= 0.7f;
+        if (age - foeStrikeAt < 12) read *= 0.8f; // strikes coming one on another
+        if (!spam && roll > read) return; // didn't read it
         if (spam) roll *= 0.5f;
         // Kicks (flying ones most) are got out of the way of more often than blocked: a step back out of
         // their reach or aside, never a jump.
@@ -889,7 +905,8 @@ public class Dummy extends PathAwareEntity {
             return;
         }
         raiseAt = age + Math.max(1, 3 - skill) + random.nextInt(Math.max(2, 8 - 2 * skill));
-        blockSide(by, m, rightLimb);
+        // Now and then it reads the wrong side (and the strike comes in round the guard).
+        blockSide(by, m, random.nextFloat() < 0.18f - 0.04f * skill ? !rightLimb : rightLimb);
     }
 
     /**
@@ -953,7 +970,7 @@ public class Dummy extends PathAwareEntity {
         // Their guard held it: the exchange learns (ontology 3: two held and it gets out, or goes round it).
         if (Fighting.guarding(foe)) guardHolds++;
         // The limb it's drawn throwing (as every screen draws it): that's the side it comes in on.
-        Fighting.land(this, foe, m, 1, part, look, strikeSource(), Fighting.rightLimb(m, Fighting.TR, 0));
+        Fighting.land(this, foe, m, swingPower, part, look, strikeSource(), Fighting.rightLimb(m, Fighting.TR, 0));
     }
 
     /** Its own kind of damage: a fighter's strike, the same on every difficulty (mob attacks do nothing on Peaceful). */

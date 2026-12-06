@@ -70,9 +70,9 @@ public final class HitDebug {
     /** The strike went out (to the server): the line for it. */
     static void sent(Move m, int hit, boolean byTouch) {
         if (!on()) return;
-        String s = String.format(Locale.ROOT, "%s: %s; closest %s at %.2f m %s",
-            m.name(), hit >= 0 ? (byTouch ? "limb touched" : "landed along its line") : "touched nobody",
-            best == Double.MAX_VALUE ? "(no swing seen)" : bestWhat, Math.max(0, best), best < 0 ? "(overlapping)" : "(apart)");
+        String what = hit >= 0 ? (byTouch ? "limb touched" : "landed along its line") : best <= 0 ? "slipped (they were mid-dodge as it met them)" : "touched nobody";
+        String s = best == Double.MAX_VALUE ? m.name() + ": " + what + "; no swing seen near anyone (the limb wasn't drawn in its window)"
+            : String.format(Locale.ROOT, "%s: %s; closest %s at %.2f m %s", m.name(), what, bestWhat, Math.max(0, best), best < 0 ? "(overlapping)" : "(apart)");
         log(s);
         best = Double.MAX_VALUE;
         bestWhat = "";

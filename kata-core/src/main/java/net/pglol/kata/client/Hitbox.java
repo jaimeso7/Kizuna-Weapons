@@ -44,6 +44,9 @@ public final class Hitbox {
     /** The body's parts, in the world, now. */
     public static List<Box> of(Entity e, float td) {
         Vec3d pos = e.getLerpedPos(td);
+        // (A dummy is drawn a touch behind where it is, smoothing the server's corrections: the boxes go where
+        // the body is drawn, not where the entity is.)
+        if (e instanceof net.pglol.kata.Dummy dm) pos = pos.add(DummyRenderer.drawnOffset(dm));
         // Limp (knocked flying, held up in an air string, down): where its ragdoll's points are.
         Ragdoll rd = e instanceof LivingEntity le ? Ragdoll.of(le) : null;
         if (rd != null && !rd.resting()) {
@@ -75,6 +78,7 @@ public final class Hitbox {
     }
 
     private static boolean slim(Entity e) {
+        if (e instanceof net.pglol.kata.Dummy) return true; // drawn slim-armed (see DummyRenderer)
         return e instanceof net.minecraft.client.network.AbstractClientPlayerEntity cp
             && cp.getSkinTextures().model() == net.minecraft.client.util.SkinTextures.Model.SLIM;
     }

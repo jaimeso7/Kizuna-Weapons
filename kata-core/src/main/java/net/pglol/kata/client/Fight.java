@@ -1075,7 +1075,7 @@ public final class Fight {
                         predictHit(mc, p, hit, packed, right, stop);
                         // The view kicks the way the strike went: a hook from the right swings it left, a
                         // straight or a kick drives it in.
-                        ImpactFrames.jolt(joltYaw(cur, right, true), joltPitch(cur, true), cur.heavy() ? 0.6f + 0.6f * curPower : 0.45f);
+                        ImpactFrames.jolt(joltYaw(cur, right, true), joltPitch(cur, true), cur.heavy() ? 0.6f + 0.6f * curPower : launcher ? 0.85f : 0.45f); // (the launcher lands like a heavy)
                         // Landing it gives back half of what it cost (the first contact only).
                         // (Fighting well keeps you in it: three quarters back, and a little more breath besides.)
                         if (!curLanded) net.pglol.kata.client.Move.stamina = Math.min(1, net.pglol.kata.client.Move.stamina + curCost * 0.75f + 0.02f);
@@ -1089,7 +1089,9 @@ public final class Fight {
                         p.setVelocity(v.x * 0.3, -0.9, v.z * 0.3); // down after them
                     }
                     // A rising strike lifts you with it.
-                    if (cur.path() == Path.UPPER && cur.heavy() && p.isOnGround()) p.addVelocity(0, 0.3, 0);
+                    // The launcher's uppercut: the whole body drives up through it, the feet coming off the floor with
+                    // the blow (a real jump behind the power), then down again under them.
+                    if (cur.path() == Path.UPPER && (cur.heavy() || launcher) && p.isOnGround()) p.addVelocity(0, launcher && hit >= 0 ? 0.38 : 0.3, 0);
                 }
             }
             if (s >= cur.length()) {
@@ -1665,7 +1667,7 @@ public final class Fight {
         lungeTicks = 0;
         lungeLeft = 0;
         Vec3d v = p.getVelocity();
-        p.setVelocity(v.x * 0.15, v.y, v.z * 0.15);
+        p.setVelocity(v.x * 0.4, v.y, v.z * 0.4); // the weight checks on contact, it doesn't stop dead (the press carries on in after)
     }
 
     // ---- hit-stop: both bodies freeze for a beat when a strike lands ----

@@ -81,9 +81,9 @@ public final class Fluid {
      * How quickly a join settles (seconds to half way). Short enough that nothing reads as late, long
      * enough that a change of move is a body changing direction, not a cut.
      */
-    private static final float HALF_LIFE = 0.085f;
+    private static final float HALF_LIFE = 0.11f; // (a join between one move and the next eases over about a tenth of a second)
     /** A frame-to-frame turn bigger than this (degrees) is a join, not motion (strikes move far less a frame). */
-    private static final float JUMP = 16, JUMP_HINGE = 22, JUMP_MOVE = 1.6f, JUMP_ROOT = 30; // (the body spins fast in a spinning kick: a bigger turn a frame is still motion)
+    private static final float JUMP = 12, JUMP_HINGE = 16, JUMP_MOVE = 1.6f, JUMP_ROOT = 30; // (the body spins fast in a spinning kick: a bigger turn a frame is still motion)
 
     private static final class Last {
         final Quaternionf[] target = new Quaternionf[LIMBS.length], shown = new Quaternionf[LIMBS.length];
