@@ -890,6 +890,13 @@ public final class Fight {
         if (dodgeQueued != 0 && secs(dodgeQueued) < 0.4f && cur == null && !charging && !recovering()) dodge(p);
         else if (dodgeQueued != 0 && secs(dodgeQueued) >= 0.4f) dodgeQueued = 0;
         dodgeStep(p);
+        // Guard held while a strike's coming back from its last hit: straight into the guard, the recovery cut.
+        if (free && cur != null && !cur.heavy() && mc.options.useKey.isPressed() && mc.currentScreen == null
+            && nextHit >= cur.hits() && secs(curStart) > cur.contactOf(cur.hits() - 1) + 0.1f) {
+            stanceTo(Fighting.end(cur, curStance));
+            cur = null;
+            lastEnd = clock();
+        }
         guard = free && !Cover.active() && !juggled() && !Parkour.splatted() && !Grip.involved() && !net.pglol.kata.client.Move.winded() && mc.options.useKey.isPressed() && cur == null && !charging && !staggered() && !recovering() && clock() > brokenUntil;
         if (guard && target < 0) target = pick(p, 8, 50); // raising a guard locks onto whoever's in front
         // The guard covers the side of your stance (a left stance on the diamond guards the left); pressing
