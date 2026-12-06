@@ -730,7 +730,14 @@ public final class Ragdoll {
     }
 
     /** Where the pelvis lies now (for standing the player up there). */
-    Vec3d pelvis() {
+    /** Every point of the body in the world, between the last physics step and this one. */
+    Vec3d[] points(float td) {
+        Vec3d[] w = new Vec3d[N];
+        for (int i = 0; i < N; i++) w[i] = new Vec3d(x[i], y[i], z[i]);
+        return w;
+    }
+
+        Vec3d pelvis() {
         return new Vec3d(x[PELVIS], y[PELVIS], z[PELVIS]);
     }
 

@@ -408,6 +408,8 @@ public final class Fighting {
     public static final int PERFECT = 3;
 
     public static boolean guarding(Entity e) {
+        // Held up in someone's air string: helpless, no guard (whatever was up when they were launched).
+        if (e instanceof LivingEntity l && juggled(l)) return false;
         if (e instanceof Dummy d) return d.guarding();
         return e instanceof ServerPlayerEntity p && GUARD.getOrDefault(p.getUuid(), false);
     }
@@ -634,11 +636,32 @@ public final class Fighting {
         t.velocityModified = true;
         hold(t, FLOAT_TICKS);
         t.fallDistance = 0;
+        by.fallDistance = 0; // (the striker hangs with them: no fall taken from the string itself)
         // Tethered: while the string goes on, they stay right in front of the one hitting them.
         TETHER.put(t.getUuid(), by);
         relayAround(t, KataNet.TETHER, by.getId());
         tell(by, KataNet.AIR_HIT, FLOAT_TICKS);
         tell(t, KataNet.AIR_HIT, FLOAT_TICKS | 1 << 16); // (marked: this one took it, and hangs helpless)
+    }
+
+    /** A launcher landed: this strike's the launcher (see strike). */
+    private static boolean launching;
+
+    /**
+     * The launcher: sent up off their feet (a couple of blocks, rising slowly in the light air), held there
+     * helpless, tethered to the one who launched them, for them to jump up after and string.
+     */
+    static void launch(LivingEntity by, LivingEntity t, Vec3d look) {
+        Vec3d flat = new Vec3d(look.x, 0, look.z);
+        if (flat.lengthSquared() > 1e-4) flat = flat.normalize();
+        t.setVelocity(flat.x * 0.08, 0.27, flat.z * 0.08);
+        t.velocityModified = true;
+        hold(t, FLOAT_TICKS + 14);
+        t.fallDistance = 0;
+        TETHER.put(t.getUuid(), by);
+        relayAround(t, KataNet.TETHER, by.getId());
+        tell(by, KataNet.AIR_HIT, FLOAT_TICKS + 14);
+        tell(t, KataNet.AIR_HIT, (FLOAT_TICKS + 14) | 1 << 16);
     }
 
     private static void hold(LivingEntity t, int ticks) {
@@ -1169,6 +1192,8 @@ public final class Fighting {
         // Anywhere a limb really reached them counts (behind too): the touch was judged on the striker's side.
         Part part = Part.values()[Math.min(3, (packed >> 16) & 0x3)];
         strikeRight = (packed & 1 << 8) != 0;
+        // The launcher (space held with it, planted): an uppercut or a rising kick that sends them up.
+        launching = (packed & 1 << 20) != 0 && (m.path() == Path.UPPER || m.path() == Path.FRONT_KICK) && m.from() != From.AIR && p.isOnGround();
         int geo = (packed >> 18) & 3;
         strikeSide = geo == 2 ? 1 : geo == 1 ? -1 : 0;
         try {
@@ -1179,6 +1204,7 @@ public final class Fighting {
         } finally {
             strikeRight = null;
             strikeSide = 0;
+            launching = false;
         }
     }
 
@@ -1307,6 +1333,11 @@ public final class Fighting {
         // one it hits on with it.
         Vec3d mom = by.getPos().subtract(by.prevX, by.prevY, by.prevZ);
         double momH = Math.hypot(mom.x, mom.z);
+        if (launching && t.isOnGround()) {
+            launch(by, t, look);
+            t.getWorld().playSound(null, t.getX(), t.getY(), t.getZ(), SoundEvents.ENTITY_PLAYER_ATTACK_KNOCKBACK, SoundCategory.PLAYERS, 0.9f, 1.2f);
+            return true;
+        }
         if (m.from() == From.AIR) {
             if (m.heavy() && m.path() == Path.DROPKICK) {
                 // Both feet into them at flying speed: they go the way it was going, off their feet.

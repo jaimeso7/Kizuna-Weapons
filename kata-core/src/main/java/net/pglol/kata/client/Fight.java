@@ -102,7 +102,7 @@ public final class Fight {
     private static long hangUntil;
     private static int parryKind, lastHurt;
     /** Where the striking fist or foot is in the world, this frame and last (what it runs into on the way). */
-    private static Vec3d limbNow, limbPrev, limbMid, limbMidPrev;
+    private static Vec3d limbNow, limbPrev, limbMid, limbMidPrev, limbRoot;
     private static Fighting.Part lastPart = Fighting.Part.TORSO;
     /** One air attack per jump, unless it lands (then the air chain can carry on). */
     private static boolean airUsed, airLanded;
@@ -208,6 +208,58 @@ public final class Fight {
 
     /** When the last launcher went up (space + click): it counts as in the air from that moment. */
     private static long launchAt;
+    /** The strike in progress is a launcher (planted: no hop, and it sends them up). */
+    private static boolean launcher, launcherNext;
+    /** A jump held back a moment in a fight (space might be the start of a launcher), and when. */
+    private static long jumpDeferAt;
+    private static boolean jumpBypass;
+
+    /**
+     * The launcher for the style you fight in: an uppercut for the hands, a kick rising from the ground up
+     * through them for the kicking styles. Planted: it never leaves the ground.
+     */
+    private static Move launcherMove() {
+        String st = Deck.style() == null ? "" : Deck.style().id();
+        String[] want = switch (st) {
+            case "tenkyaku" -> new String[] {"tenkyaku", "skyward_kick"};
+            case "senpu" -> new String[] {"senpu", "rising_crescent"};
+            default -> new String[] {"taijutsu", "uppercut"};
+        };
+        Fighting.Style s = Fighting.style(want[0]);
+        if (s == null) return null;
+        int i = s.index(want[1]);
+        return i < 0 ? null : s.move(i);
+    }
+
+    /**
+     * Space in a fight, on your feet with someone right in front: the jump waits a breath (a tenth of a
+     * second) in case a click comes with it (then it's the launcher, not a jump). Otherwise it jumps.
+     */
+    public static boolean deferJump(ClientPlayerEntity p) {
+        if (jumpBypass) return false;
+        if (jumpDeferAt != 0) return secs(jumpDeferAt) < 0.1f; // still waiting on a click
+        if (!p.isOnGround() || cur != null || !fists(p)) return false;
+        if (MinecraftClient.getInstance().currentScreen != null) return false;
+        Entity tg = targetEntity(MinecraftClient.getInstance());
+        if (tg == null) tg = softTarget(p, null);
+        if (tg == null || !tg.isOnGround() || tg.squaredDistanceTo(p) > 3.4 * 3.4) return false;
+        jumpDeferAt = clock();
+        return true;
+    }
+
+    /** The held-back jump goes, if no launcher took it. */
+    private static void deferredJump(ClientPlayerEntity p) {
+        if (jumpDeferAt == 0 || secs(jumpDeferAt) < 0.1f) return;
+        jumpDeferAt = 0;
+        // (Still held: the game's own jump goes now. Tapped and let go already: it's jumped for you.)
+        if (cur != null || !p.isOnGround() || MinecraftClient.getInstance().options.jumpKey.isPressed()) return;
+        jumpBypass = true;
+        try {
+            p.jump();
+        } finally {
+            jumpBypass = false;
+        }
+    }
 
     /**
      * The fight's own clock (nanoseconds): real time, except through a slow-down (a dodged strike), when
@@ -758,6 +810,7 @@ public final class Fight {
                 pendingHopMove = null;
             }
         }
+        deferredJump(p);
         lungeTick(p);
         pushOnTick(p);
         separate(p);
@@ -912,8 +965,7 @@ public final class Fight {
         }
         // Debug: the striking limb's path, as it goes.
         if (debug && cur != null && mc.world != null) {
-            if (limbNow != null) mc.world.addParticle(net.minecraft.particle.ParticleTypes.END_ROD, limbNow.x, limbNow.y, limbNow.z, 0, 0, 0);
-            if (limbMid != null) mc.world.addParticle(net.minecraft.particle.ParticleTypes.ELECTRIC_SPARK, limbMid.x, limbMid.y, limbMid.z, 0, 0, 0);
+            // (The limb itself is drawn as its hitbox: see HitDebug.)
             if (limbNow == null && mc.world.getTime() % 4 == 0) say("no limb to follow (your body isn't being drawn this frame)");
         }
         // The move in progress: each of its hits lands (on whatever it first touches), then it's done.
@@ -936,6 +988,9 @@ public final class Fight {
                     Hitbox.Contact touch = limbPrev != null && limbPrev.squaredDistanceTo(limbNow) > 1e-6 ? Hitbox.sweep(others, td, limbPrev, tip, r) : null;
                     if (touch == null && limbMid != null) touch = Hitbox.sweep(others, td, limbMid, tip, r);
                     if (touch == null && limbMid != null && limbMidPrev != null) touch = Hitbox.sweep(others, td, limbMidPrev, limbMid, r); // the elbow (or knee) on its way
+                    // The whole limb counts: the upper arm (or thigh) as it is now, shoulder (hip) to elbow (knee).
+                    if (touch == null && limbMid != null && limbRoot != null && limbRoot.squaredDistanceTo(limbMid) > 1e-6) touch = Hitbox.sweep(others, td, limbRoot, limbMid, r + 0.02);
+                    HitDebug.swing(p, cur, limbRoot, limbMid, tip, limbPrev, r, touch, others, td);
                     if (touch != null) {
                         lastPart = touch.hit().part();
                         early = touch.entity().getId();
@@ -970,11 +1025,12 @@ public final class Fight {
                         if (dg != null && secs(dg.at()) < (net.pglol.kata.Fighting.DODGE_IFRAMES + 5) / 20f) hit = -1;
                     }
                     boolean right = Fighting.rightLimb(cur, curStance, nextHit);
-                    int packed = Fighting.id(cur) | (right ? 1 << 8 : 0) | (Math.round(curPower * 100) << 9) | (lastPart.ordinal() << 16);
+                    int packed = Fighting.id(cur) | (right ? 1 << 8 : 0) | (Math.round(curPower * 100) << 9) | (lastPart.ordinal() << 16) | (launcher ? 1 << 20 : 0);
                     // Which side of them the limb as drawn actually came in on (the server blocks by that).
                     if (hit >= 0 && limbNow != null && mc.world.getEntityById(hit) instanceof LivingEntity hv)
                         packed |= (Contact.sideOf(hv, limbNow) > 0 ? 2 : 1) << 18;
                     send(KataNet.STRIKE, packed, hit);
+                    HitDebug.sent(cur, hit, early >= 0);
                     if (hit < 0 && wallTouch(p, right)) {
                         // Into a wall: it stops the limb dead (a shorter hold than a body), and it rebounds.
                         float stop = stopOf(cur.heavy(), curPower) * 0.5f;
@@ -1165,23 +1221,21 @@ public final class Fight {
             if (cur == Fighting.RUN_THRUST) p.setSprinting(false); // the run ends in the punch
             return;
         }
-        // Space held with the click (on the ground, or just off it), someone on their feet in front: the
-        // launcher. Up off the floor with an air strike that lifts them with you, the start of an air string.
+        // Space with the click, on your feet: the launcher. An uppercut (or a rising kick) from the ground that
+        // sends them up off theirs, planted, for you to jump up after and string them.
         MinecraftClient lmc = MinecraftClient.getInstance();
-        if (lmc.options.jumpKey.isPressed() && (p.isOnGround() || airTicks < 6) && !airUsed) {
-            Entity tg = targetEntity(lmc);
-            if (tg == null) tg = softTarget(p, null);
-            if (tg != null && tg.isOnGround() && tg.squaredDistanceTo(p) < 3.2 * 3.2) {
-                Vec3d v = p.getVelocity();
-                if (p.isOnGround()) p.setVelocity(v.x * 0.4, 0.42, v.z * 0.4);
-                launchAt = clock();
+        if ((lmc.options.jumpKey.isPressed() || secs(jumpDeferAt) < 0.2f) && p.isOnGround()) {
+            Move lm = launcherMove();
+            if (lm != null) {
+                jumpDeferAt = 0; // the space was the launcher's: no jump after it
+                launcherNext = true;
                 chain = 0;
-                begin(p, Deck.pick(Fighting.AIR, false, 0), 1);
-                if (cur != null) {
-                    airTarget = tg.getId();
+                begin(p, lm, 1);
+                if (cur == lm) {
                     pendingLight = false;
                     return;
                 }
+                launcherNext = false;
             }
         }
         if (secs(lastEnd) > 0.55f) chain = 0;
@@ -1202,6 +1256,8 @@ public final class Fight {
 
     private static void begin(ClientPlayerEntity p, Move m, float power) {
         lastBegin = clock();
+        launcher = launcherNext;
+        launcherNext = false;
         // Holding on to something: the strike that fits it (a swing kick hanging, nothing that leaves a rope).
         if (Rigging.active()) {
             m = Rigging.adapt(m);
@@ -1245,7 +1301,7 @@ public final class Fight {
         // (A spinning one keeps its whole turn: the spin is timed from the start; other kicks skip less.)
         if (m.heavy() && m.from() != Fighting.From.AIR && !m.turns()) curStart -= (long) (m.contact() * (m.leg() ? 0.3f : 0.6f) * 1e9);
         nextHit = 0;
-        limbNow = limbPrev = limbMid = limbMidPrev = null;
+        limbNow = limbPrev = limbMid = limbMidPrev = limbRoot = null;
         if (m.heavy()) {
             chain = 0;
             pendingLight = false; // a light queued before the hold doesn't follow the heavy
@@ -1294,7 +1350,7 @@ public final class Fight {
         } else if (p.isOnGround()) {
             startLunge(p, m);
             // A flying kick: up off the floor with it (it floats at the top, see lungeTick).
-            float hop = Fighting.hop(m);
+            float hop = launcher ? 0 : Fighting.hop(m); // (the launcher stays planted)
             if (hop > 0 && !m.heavy() && pressing) {
                 // Thrown on the press: it only leaves the ground once the press is plainly a light (let go),
                 // so a hold that turns into a heavy charges on the ground, not mid-hop.
@@ -2422,7 +2478,7 @@ public final class Fight {
                 case KataNet.DODGE -> { }
                 case KataNet.DEBUG -> {
                     int code = a & 0xF, v = a >>> 4;
-                    say("server: " + switch (code) {
+                    String why = switch (code) {
                         case 0 -> "landed (their health now " + (v / 10f) + ")";
                         case 1 -> "refused: too soon after the last packet (" + v + " ticks)";
                         case 2 -> "refused: a new strike before the last had run its course (" + v + " ticks)";
@@ -2440,7 +2496,9 @@ public final class Fight {
                         case 15 -> "refused: another heavy too soon after the last (" + v + " ticks)";
                         case 14 -> "landed (forced: Minecraft thought they couldn't be hurt right now; health " + (v / 10f) + ")";
                         default -> "code " + code;
-                    });
+                    };
+                    say("server: " + why);
+                    HitDebug.server(why);
                 }
                 case KataNet.AIR_HIT -> {
                     // An air hit, given or taken: hang there for the next.
@@ -2585,8 +2643,11 @@ public final class Fight {
     /** Is this player fighting (guard up, a strike going, or squared up to someone)? */
     private static boolean engaged(PlayerEntity p) {
         if (mine(p) && previewing) return true; // the deck's preview: squared up to someone in front
-        if (mine(p)) return guard || cur != null || charging || target >= 0 || staggered() || (lastEnd != 0 && secs(lastEnd) < 2.5f);
+        // Running (really running, not a strike's lunge): out of the stance at once, into the run.
+        boolean running = p.isSprinting() && Math.hypot(p.getX() - p.prevX, p.getZ() - p.prevZ) > 0.12;
+        if (mine(p)) return guard || cur != null || charging || !running && (target >= 0 || staggered() || (lastEnd != 0 && secs(lastEnd) < 2.5f));
         Act a = MOVES.get(p.getId());
+        if (running && !GUARDS.getOrDefault(p.getId(), false) && !(a != null && secs(a.start) < a.move.length())) return false;
         Long at = STANCE_AT.get(p.getId());
         return GUARDS.getOrDefault(p.getId(), false) || (a != null && secs(a.start) < a.move.length()) || (at != null && secs(at) < 2.5f)
             || othersStaggered(p) || (PARRIES.containsKey(p.getId()) && secs(PARRIES.get(p.getId()).at) < 0.5f);
@@ -3209,6 +3270,7 @@ public final class Fight {
             limbNow = Ragdoll.toWorld(jt[right ? Ragdoll.RH : Ragdoll.LH], pos, bodyYaw);
             limbMidPrev = limbMid;
             limbMid = Ragdoll.toWorld(jt[right ? Ragdoll.RE : Ragdoll.LE], pos, bodyYaw); // the elbow: the forearm hits too
+            limbRoot = Ragdoll.toWorld(jt[right ? Ragdoll.RS : Ragdoll.LS], pos, bodyYaw); // the shoulder: the upper arm too
         }
     }
 
@@ -3384,6 +3446,7 @@ public final class Fight {
             limbNow = Ragdoll.toWorld(m.path() == Path.KNEE ? j[right ? Ragdoll.RK : Ragdoll.LK] : j[right ? Ragdoll.RF : Ragdoll.LF], pos, bodyYaw);
             limbMidPrev = limbMid;
             limbMid = Ragdoll.toWorld(m.path() == Path.KNEE ? j[right ? Ragdoll.RHIP : Ragdoll.LHIP] : j[right ? Ragdoll.RK : Ragdoll.LK], pos, bodyYaw); // the shin (the thigh for a knee)
+            limbRoot = Ragdoll.toWorld(j[right ? Ragdoll.RHIP : Ragdoll.LHIP], pos, bodyYaw); // the hip: the thigh too
         }
     }
 
@@ -4077,14 +4140,7 @@ public final class Fight {
                 it.remove();
                 continue;
             }
-            Entity held = mc.world.getEntityById(en.getKey()), by = mc.world.getEntityById((int) en.getValue()[0]);
-            if (held == null || by == null || (held.isOnGround() && by.isOnGround())) continue;
-            Vec3d a = by.getPos().add(0, by.getHeight() * 0.6, 0), b = held.getPos().add(0, held.getHeight() * 0.6, 0);
-            for (int i = 1; i < 8; i++) {
-                double f = i / 8.0 + mc.world.random.nextDouble() * 0.06;
-                Vec3d q = a.lerp(b, f);
-                mc.world.addParticle(i % 3 == 0 ? net.minecraft.particle.ParticleTypes.END_ROD : net.minecraft.particle.ParticleTypes.ELECTRIC_SPARK, q.x, q.y, q.z, 0, 0, 0);
-            }
+            // (No line drawn between them: the string reads from the bodies themselves.)
         }
     }
 

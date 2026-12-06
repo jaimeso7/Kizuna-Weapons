@@ -29,6 +29,21 @@ public final class Hitbox {
     public static List<Capsule> of(Entity e, float td) {
         List<Capsule> out = new ArrayList<>();
         Vec3d pos = e.getLerpedPos(td);
+        // Limp (knocked flying, held up in an air string, down): the body is where its ragdoll's points are,
+        // not where a standing pose would put it. Struck where it's drawn.
+        Ragdoll rd = e instanceof LivingEntity le ? Ragdoll.of(le) : null;
+        if (rd != null && !rd.resting()) {
+            Vec3d[] w = rd.points(td);
+            out.add(new Capsule(Part.HEAD, w[Ragdoll.HEAD], w[Ragdoll.NECK].lerp(w[Ragdoll.HEAD], 1.3), 0.24));
+            out.add(new Capsule(Part.TORSO, w[Ragdoll.NECK], w[Ragdoll.PELVIS], 0.2));
+            arm(out, w, Ragdoll.RS, Ragdoll.RE, Ragdoll.RH);
+            arm(out, w, Ragdoll.LS, Ragdoll.LE, Ragdoll.LH);
+            out.add(new Capsule(Part.LEG, w[Ragdoll.RHIP], w[Ragdoll.RK], 0.11));
+            out.add(new Capsule(Part.LEG, w[Ragdoll.RK], w[Ragdoll.RF], 0.1));
+            out.add(new Capsule(Part.LEG, w[Ragdoll.LHIP], w[Ragdoll.LK], 0.11));
+            out.add(new Capsule(Part.LEG, w[Ragdoll.LK], w[Ragdoll.LF], 0.1));
+            return out;
+        }
         if (e instanceof PlayerEntity || e instanceof net.pglol.kata.Dummy) {
             LivingEntity p = (LivingEntity) e;
             float yaw = MathHelper.lerpAngleDegrees(td, p.prevBodyYaw, p.bodyYaw);

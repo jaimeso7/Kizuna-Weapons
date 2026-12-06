@@ -14,6 +14,6 @@ public abstract class JumpMixin {
     @Inject(method = "jump", at = @At("HEAD"), cancellable = true, require = 0)
     private void kata$jump(CallbackInfo ci) {
         MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc.player != null && (Object) this == mc.player && (net.pglol.kata.client.Rigging.preJump(mc.player) || Parkour.preJump(mc.player))) ci.cancel();
+        if (mc.player != null && (Object) this == mc.player && (net.pglol.kata.client.Rigging.preJump(mc.player) || Parkour.preJump(mc.player) || net.pglol.kata.client.Fight.deferJump(mc.player))) ci.cancel();
     }
 }
