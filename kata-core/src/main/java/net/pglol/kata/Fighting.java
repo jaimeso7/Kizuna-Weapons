@@ -644,6 +644,32 @@ public final class Fighting {
         tell(t, KataNet.AIR_HIT, FLOAT_TICKS | 1 << 16); // (marked: this one took it, and hangs helpless)
     }
 
+    /**
+     * The way a strike's force goes into the body it lands on: a straight drives straight back, a hook (or a
+     * roundhouse, a horizontal elbow) sweeps across from the side it was thrown from (a right hook carries
+     * them to the striker's left), a backfist the other way, an overhand down and across, an uppercut up
+     * and back. Flat, unit length (the lift is added by the blow itself).
+     */
+    static Vec3d drive(Move m, Vec3d look, boolean rightLimb) {
+        Vec3d f = new Vec3d(look.x, 0, look.z);
+        if (f.lengthSquared() < 1e-6) return look;
+        f = f.normalize();
+        Vec3d left = new Vec3d(f.z, 0, -f.x);
+        double across = switch (m.path()) {
+            case HOOK -> 0.8;
+            case ROUNDHOUSE -> 0.75;
+            case ELBOW -> 0.6;
+            case LOW_KICK -> 0.55;
+            case OVERHAND -> 0.35;
+            case BACKFIST -> -0.6;
+            default -> 0;
+        };
+        // A spinning strike comes round the other way (the body turned through it).
+        if (m.turns()) across = -across;
+        double side = (rightLimb ? 1 : -1) * across;
+        return f.multiply(Math.sqrt(Math.max(0.15, 1 - side * side))).add(left.multiply(side)).normalize();
+    }
+
     /** A launcher landed: this strike's the launcher (see strike). */
     private static boolean launching;
 
@@ -1242,6 +1268,8 @@ public final class Fighting {
 
     static boolean land(LivingEntity by, LivingEntity t, Move m, float power, Part part, Vec3d look, net.minecraft.entity.damage.DamageSource src) {
         if (Meditation.untouchable(t)) return false; // settled in meditation: nothing touches them
+        // Every blow carries them the way it was travelling when it met them (see drive).
+        look = drive(m, look, strikeRight == null || strikeRight);
         Meditation.combat(by);
         Meditation.combat(t);
         float dmg = DAMAGE_SCALE * m.damage() * (m.heavy() ? 0.5f + 0.5f * power : 1) * part.share * Injuries.strikeScale(by, m.leg())
@@ -1367,6 +1395,8 @@ public final class Fighting {
             Vec3d flat = new Vec3d(look.x, 0, look.z);
             double k = m.heavy() ? 0.38 + 0.45 * power : 0.16; // a light: a step back, still in range (the striker follows in)
             float lift = m.lift() > 0 ? m.lift() * (m.heavy() ? 0.6f + 0.6f * power : 1) : 0;
+            // An uppercut under the chin rocks them up onto their toes (a little air under the heels).
+            if (m.path() == Path.UPPER && part == Part.HEAD) lift = Math.max(lift, m.heavy() ? 0.2f : 0.12f);
             // Coming in at speed, the body takes some of it with the blow (a light carries them a step; a
             // heavy, a good way), on the line the striker was moving.
             double carry = momH > 0.25 ? (momH - 0.15) * (m.heavy() ? 0.7 : 0.3) : 0;

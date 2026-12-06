@@ -237,7 +237,7 @@ public final class Fight {
      */
     public static boolean deferJump(ClientPlayerEntity p) {
         if (jumpBypass) return false;
-        if (jumpDeferAt != 0) return secs(jumpDeferAt) < 0.1f; // still waiting on a click
+        if (jumpDeferAt != 0) return secs(jumpDeferAt) < 0.2f; // still waiting on a click
         if (!p.isOnGround() || cur != null || !fists(p)) return false;
         if (MinecraftClient.getInstance().currentScreen != null) return false;
         Entity tg = targetEntity(MinecraftClient.getInstance());
@@ -249,7 +249,7 @@ public final class Fight {
 
     /** The held-back jump goes, if no launcher took it. */
     private static void deferredJump(ClientPlayerEntity p) {
-        if (jumpDeferAt == 0 || secs(jumpDeferAt) < 0.1f) return;
+        if (jumpDeferAt == 0 || secs(jumpDeferAt) < 0.2f) return;
         jumpDeferAt = 0;
         // (Still held: the game's own jump goes now. Tapped and let go already: it's jumped for you.)
         if (cur != null || !p.isOnGround() || MinecraftClient.getInstance().options.jumpKey.isPressed()) return;
@@ -1018,6 +1018,10 @@ public final class Fight {
                     // still lands on whoever is right there along its line, in reach.
                     // (That line is only as long as the limb really got: no landing on someone it never came near.)
                     int hit = early >= 0 ? early : drawn ? lineStruck(mc, p, limbReach(p)) : struck(mc, p);
+                    // An air strike at the one you're stringing (or a launcher at the one in front of you) lands
+                    // whenever they're truly in that strike's reach: only a dodge (or, for the launcher, a guard)
+                    // stops it. Their limp body twisting in the air never makes a strike that reached them miss.
+                    if (hit < 0) hit = assured(p);
                     // Slipping it in a dodge: the limb passes through nothing (no crack, no hold), as the
                     // server will have it.
                     if (hit >= 0) {
@@ -1224,7 +1228,7 @@ public final class Fight {
         // Space with the click, on your feet: the launcher. An uppercut (or a rising kick) from the ground that
         // sends them up off theirs, planted, for you to jump up after and string them.
         MinecraftClient lmc = MinecraftClient.getInstance();
-        if ((lmc.options.jumpKey.isPressed() || secs(jumpDeferAt) < 0.2f) && p.isOnGround()) {
+        if ((lmc.options.jumpKey.isPressed() || secs(jumpDeferAt) < 0.25f) && p.isOnGround()) {
             Move lm = launcherMove();
             if (lm != null) {
                 jumpDeferAt = 0; // the space was the launcher's: no jump after it
@@ -1940,6 +1944,32 @@ public final class Fight {
     /** Along the strike's line: from the shoulder (the hip for a kick) to the one it's at, in reach. -1 for a miss. */
     private static int lineStruck(MinecraftClient mc, ClientPlayerEntity p) {
         return lineStruck(mc, p, Fighting.REACH + (cur.leg() ? Fighting.KICK_EXTRA : 0));
+    }
+
+    /**
+     * Who an air strike (or the launcher) is sure to land on: the body it's at, if that body is really within
+     * the strike's reach of you (from the eyes to the nearest point of their box), in front of you. -1 if none.
+     */
+    private static int assured(ClientPlayerEntity p) {
+        if (cur == null) return -1;
+        Entity tg = null;
+        if (cur.from() == Fighting.From.AIR) {
+            tg = heldByMe(p);
+            if (tg == null && airTarget >= 0 && p.getWorld() != null) tg = p.getWorld().getEntityById(airTarget);
+        } else if (launcher) {
+            tg = lungeAt >= 0 && p.getWorld() != null ? p.getWorld().getEntityById(lungeAt) : null;
+            if (tg == null) tg = softTarget(p, cur);
+        }
+        if (!(tg instanceof LivingEntity l) || !l.isAlive()) return -1;
+        Vec3d eye = p.getEyePos();
+        var b = tg.getBoundingBox();
+        Vec3d near = new Vec3d(MathHelper.clamp(eye.x, b.minX, b.maxX), MathHelper.clamp(eye.y, b.minY, b.maxY), MathHelper.clamp(eye.z, b.minZ, b.maxZ));
+        double reach = cur.leg() ? 2.0 : 1.7;
+        if (eye.distanceTo(near) > reach) return -1;
+        Vec3d to = tg.getPos().subtract(p.getPos()).multiply(1, 0, 1);
+        if (to.lengthSquared() > 0.04 && to.normalize().dotProduct(Vec3d.fromPolar(0, p.getYaw())) < 0.3) return -1; // (in front)
+        lastPart = launcher && cur.path() == Path.UPPER ? Fighting.Part.HEAD : Fighting.Part.TORSO;
+        return tg.getId();
     }
 
     /** How far the drawn limb got from where it starts (shoulder or hip), a fist's width more. */
@@ -3778,6 +3808,23 @@ public final class Fight {
         Fighting.Part part = Fighting.Part.values()[(r.packed & 3) % Fighting.Part.values().length];
         Path path = Path.values()[Math.min(Path.values().length - 1, (r.packed >> 2) & 0x1F)];
         float side = (r.packed & 1 << 7) != 0 ? 1 : -1; // it came from their right (+1) or left
+        // The whole body takes it, not only where it landed: a blow from the side shoves the hips and shoulders
+        // over, away from it, the far foot taking the weight; a straight one rocks them back; an uppercut up.
+        boolean across = path == Path.HOOK || path == Path.ROUNDHOUSE || path == Path.ELBOW || path == Path.BACKFIST || path == Path.LOW_KICK || path == Path.OVERHAND;
+        if (across) {
+            out.offset[0] += 1.6f * side * w;                    // (model +x is their left: hit from the right goes left)
+            add(out, Bone.ROOT, Pose.ROLL, -5 * side * w);
+            add(out, Bone.CHEST, Pose.ROLL, -9 * side * w);
+            Bone far = side > 0 ? Bone.LEFT_LEG : Bone.RIGHT_LEG, farShin = side > 0 ? Bone.LEFT_SHIN : Bone.RIGHT_SHIN;
+            add(out, far, Pose.ROLL, -6 * side * w);           // the far leg braces out under the shove
+            add(out, farShin, Pose.PITCH, 10 * w);
+        } else if (path == Path.UPPER) {
+            out.offset[1] -= 0.8f * w;                           // up onto the toes
+            add(out, Bone.ROOT, Pose.PITCH, -5 * w);
+        } else {
+            out.offset[2] += 1.0f * w;                           // rocked back
+            add(out, Bone.ROOT, Pose.PITCH, -4 * w);
+        }
         switch (part) {
             case HEAD -> {
                 if (path == Path.UPPER) {
