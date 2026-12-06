@@ -94,3 +94,15 @@ momentum with only a little air control.
 
 `strike(move)`, `guard`, `dodge(back|left|right)`, `grab`, `jump`, `airStrike` — the same moves,
 costs (breath) and rules a player has. It never does what a player couldn't.
+
+## 8. Weight, mistakes and adapting
+
+- **Heavies**: 14% of strikes, more into a guard that's holding (12% per held strike), against a winded
+  foe (+20%) and at the end of a string; never when low on breath itself. Thrown with 0.45 to 0.75 power,
+  sometimes a full 0.85.
+- **Reading** a strike coming: 50% + 8% per skill level; ×0.45 for 0.7 s after being hit (rattled, so
+  strings get through), ×0.7 when low on breath, ×0.8 against strikes coming one on another.
+- **Wrong side**: 18% − 4% per skill level of reads guard the wrong side.
+- **Riposte**: off a parry it strikes straight back (a counter).
+- **Adapting**: its read is scaled by how the fight is going, ×0.82 (well ahead) to ×1.15 (well behind),
+  reset when it calms down.
