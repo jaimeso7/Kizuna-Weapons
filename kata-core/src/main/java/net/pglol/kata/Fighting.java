@@ -1394,9 +1394,9 @@ public final class Fighting {
             // knockdowns send anyone flying.
             Vec3d flat = new Vec3d(look.x, 0, look.z);
             double k = m.heavy() ? 0.38 + 0.45 * power : 0.16; // a light: a step back, still in range (the striker follows in)
-            float lift = m.lift() > 0 ? m.lift() * (m.heavy() ? 0.6f + 0.6f * power : 1) : 0;
+            float lift0 = m.lift() > 0 ? m.lift() * (m.heavy() ? 0.6f + 0.6f * power : 1) : 0;
             // An uppercut under the chin rocks them up onto their toes (a little air under the heels).
-            if (m.path() == Path.UPPER && part == Part.HEAD) lift = Math.max(lift, m.heavy() ? 0.2f : 0.12f);
+            final float lift = m.path() == Path.UPPER && part == Part.HEAD ? Math.max(lift0, m.heavy() ? 0.2f : 0.12f) : lift0;
             // Coming in at speed, the body takes some of it with the blow (a light carries them a step; a
             // heavy, a good way), on the line the striker was moving.
             double carry = momH > 0.25 ? (momH - 0.15) * (m.heavy() ? 0.7 : 0.3) : 0;
