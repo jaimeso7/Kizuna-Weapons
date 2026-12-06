@@ -550,6 +550,8 @@ public final class Fighting {
 
     /** A perfect block: a punch is turned aside and the attacker staggers; a kick is caught and they're thrown. */
     private static void parry(net.minecraft.entity.LivingEntity victim, Entity by, Move m) {
+        // A riposte is theirs: the next strike in the moment after it lands as a counter.
+        if (victim.getServer() != null) RIPOSTE.put(victim.getUuid(), victim.getServer().getTicks() + 14);
         var w = victim.getWorld();
         w.playSound(null, victim.getX(), victim.getY(), victim.getZ(), SoundEvents.ITEM_SHIELD_BLOCK, SoundCategory.PLAYERS, 1f, 1.7f);
         boolean kick = m != null && m.leg();
@@ -1105,6 +1107,9 @@ public final class Fighting {
     private static final Map<UUID, Integer> ARMOUR_UNTIL = new HashMap<>();
 
     /** Mid-heavy (charging it or throwing it): lights don't stop it. */
+    /** Who just parried, and until when their riposte is open (server tick). */
+    private static final Map<UUID, Integer> RIPOSTE = new HashMap<>();
+
     /** The string each body's in: hits so far, the tick of the last, who's landing them. */
     private static final Map<UUID, int[]> COMBO = new HashMap<>();
 
@@ -1307,7 +1312,9 @@ public final class Fighting {
             * baseOf(by).power() / Math.max(0.5f, baseOf(t).sturdiness()); // the styles they fight in
         // Caught winding up their own strike (stepping into it, the guard open): a counter hit. It lands harder,
         // rocks them longer, and whatever they were throwing is gone.
-        boolean counter = windingUp(t) && !guarding(t) && !armoured(t);
+        Integer rip = RIPOSTE.remove(by.getUuid());
+        boolean riposte = rip != null && by.getServer() != null && by.getServer().getTicks() <= rip;
+        boolean counter = (windingUp(t) || riposte) && !guarding(t) && !armoured(t);
         // A string: each hit more in it does a little less (to half at most), so a fight is won over many
         // exchanges, not one long string. Strings end after a beat without a hit.
         int now0 = t.getServer() == null ? 0 : t.getServer().getTicks();
