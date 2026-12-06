@@ -13,36 +13,45 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Bodies as their limbs: a capsule for the head, the torso, each upper arm, forearm, thigh and shin,
- * where they really are this frame. For players they come from the posed skeleton, so a raised guard
- * puts the forearms in front of the face; other bodies get a standing human layout scaled to them.
- * A strike is traced along its line and lands on the first part it meets.
+ * Bodies as the boxes they're drawn with: the head's 8-pixel cube, the 8x12x4 torso, each arm's 4x4
+ * (3x4 slim) box split at the elbow, each leg's 4x4 box split at the knee, posed where they really
+ * are this frame (from the skeleton as drawn, or the ragdoll's points when limp). A strike's limb is
+ * a moving segment with the limb's own thickness; it touches a part when it comes within that
+ * thickness of the part's box. Pixel for pixel with what's on screen.
  */
 public final class Hitbox {
     private Hitbox() {}
 
-    public record Capsule(Part part, Vec3d a, Vec3d b, double r) { }
+    /** One model pixel, in blocks (the player model is drawn at 15/16 scale). */
+    static final double PX = 0.9375 / 16;
+
+    /** A part as its box: centre, three unit axes (x across, y along, z through), half sizes along them. */
+    public record Box(Part part, Vec3d c, Vec3d ax, Vec3d ay, Vec3d az, double hx, double hy, double hz) {
+        /** The world corners (for drawing). */
+        public Vec3d[] corners() {
+            Vec3d[] out = new Vec3d[8];
+            int i = 0;
+            for (int sx = -1; sx <= 1; sx += 2)
+                for (int sy = -1; sy <= 1; sy += 2)
+                    for (int sz = -1; sz <= 1; sz += 2)
+                        out[i++] = c.add(ax.multiply(sx * hx)).add(ay.multiply(sy * hy)).add(az.multiply(sz * hz));
+            return out;
+        }
+    }
 
     public record Hit(Part part, Vec3d point, double along) { }
 
     /** The body's parts, in the world, now. */
-    public static List<Capsule> of(Entity e, float td) {
-        List<Capsule> out = new ArrayList<>();
+    public static List<Box> of(Entity e, float td) {
         Vec3d pos = e.getLerpedPos(td);
-        // Limp (knocked flying, held up in an air string, down): the body is where its ragdoll's points are,
-        // not where a standing pose would put it. Struck where it's drawn.
+        // Limp (knocked flying, held up in an air string, down): where its ragdoll's points are.
         Ragdoll rd = e instanceof LivingEntity le ? Ragdoll.of(le) : null;
         if (rd != null && !rd.resting()) {
             Vec3d[] w = rd.points(td);
-            out.add(new Capsule(Part.HEAD, w[Ragdoll.HEAD], w[Ragdoll.NECK].lerp(w[Ragdoll.HEAD], 1.3), 0.24));
-            out.add(new Capsule(Part.TORSO, w[Ragdoll.NECK], w[Ragdoll.PELVIS], 0.2));
-            arm(out, w, Ragdoll.RS, Ragdoll.RE, Ragdoll.RH);
-            arm(out, w, Ragdoll.LS, Ragdoll.LE, Ragdoll.LH);
-            out.add(new Capsule(Part.LEG, w[Ragdoll.RHIP], w[Ragdoll.RK], 0.11));
-            out.add(new Capsule(Part.LEG, w[Ragdoll.RK], w[Ragdoll.RF], 0.1));
-            out.add(new Capsule(Part.LEG, w[Ragdoll.LHIP], w[Ragdoll.LK], 0.11));
-            out.add(new Capsule(Part.LEG, w[Ragdoll.LK], w[Ragdoll.LF], 0.1));
-            return out;
+            Vec3d up = w[Ragdoll.HEAD].subtract(w[Ragdoll.NECK]);
+            Vec3d across = w[Ragdoll.LS].subtract(w[Ragdoll.RS]);
+            Vec3d fwd = across.crossProduct(up);
+            return body(w, up, fwd, slim(e), true);
         }
         if (e instanceof PlayerEntity || e instanceof net.pglol.kata.Dummy) {
             LivingEntity p = (LivingEntity) e;
@@ -51,57 +60,123 @@ public final class Hitbox {
             Vector3f[] j = Ragdoll.joints(pose);
             Vec3d[] w = new Vec3d[j.length];
             for (int i = 0; i < j.length; i++) w[i] = Ragdoll.toWorld(j[i], pos, yaw);
-            out.add(new Capsule(Part.HEAD, w[Ragdoll.HEAD], w[Ragdoll.HEAD].add(0, 0.12, 0), 0.24));
-            out.add(new Capsule(Part.TORSO, w[Ragdoll.NECK], w[Ragdoll.PELVIS], 0.2));
-            arm(out, w, Ragdoll.RS, Ragdoll.RE, Ragdoll.RH);
-            arm(out, w, Ragdoll.LS, Ragdoll.LE, Ragdoll.LH);
-            out.add(new Capsule(Part.LEG, w[Ragdoll.RHIP], w[Ragdoll.RK], 0.11));
-            out.add(new Capsule(Part.LEG, w[Ragdoll.RK], w[Ragdoll.RF], 0.1));
-            out.add(new Capsule(Part.LEG, w[Ragdoll.LHIP], w[Ragdoll.LK], 0.11));
-            out.add(new Capsule(Part.LEG, w[Ragdoll.LK], w[Ragdoll.LF], 0.1));
-            return out;
+            // The head turns with the look (yaw and pitch), on the neck.
+            float hy = MathHelper.lerpAngleDegrees(td, p.prevHeadYaw, p.headYaw), hp = p.getPitch(td);
+            Vec3d fwd = Vec3d.fromPolar(hp, hy), up = Vec3d.fromPolar(hp - 90, hy);
+            return body(w, up, fwd, slim(e), false);
         }
-        // Anyone else: standing, arms at the sides, scaled to their size and turned to face their way.
-        float yaw = e instanceof LivingEntity l ? MathHelper.lerpAngleDegrees(td, l.prevBodyYaw, l.bodyYaw) : e.getYaw();
-        double h = e.getHeight(), half = Math.max(0.2, e.getWidth() / 2);
-        double rx = -Math.cos(Math.toRadians(yaw)), rz = -Math.sin(Math.toRadians(yaw));
-        Vec3d up = new Vec3d(0, 1, 0), right = new Vec3d(rx, 0, rz);
-        Vec3d neck = pos.add(up.multiply(h * 0.75)), pelvis = pos.add(up.multiply(h * 0.42));
-        out.add(new Capsule(Part.HEAD, pos.add(up.multiply(h * 0.84)), pos.add(up.multiply(h * 0.93)), half * 0.8));
-        out.add(new Capsule(Part.TORSO, neck, pelvis, half * 0.7));
-        for (int s = -1; s <= 1; s += 2) {
-            Vec3d sh = neck.add(right.multiply(s * half * 1.05)), el = sh.add(up.multiply(-h * 0.17)), ha = el.add(up.multiply(-h * 0.17));
-            out.add(new Capsule(Part.ARM, sh, el, half * 0.33));
-            out.add(new Capsule(Part.ARM, el, ha, half * 0.3));
-            Vec3d hip = pelvis.add(right.multiply(s * half * 0.38)), kn = hip.add(up.multiply(-h * 0.21)), ft = pos.add(right.multiply(s * half * 0.38));
-            out.add(new Capsule(Part.LEG, hip, kn, half * 0.37));
-            out.add(new Capsule(Part.LEG, kn, ft, half * 0.33));
-        }
+        // Anything else: its box, the top quarter of it the head.
+        List<Box> out = new ArrayList<>();
+        double h = e.getHeight(), half = Math.max(0.1, e.getWidth() / 2);
+        Vec3d X = new Vec3d(1, 0, 0), Y = new Vec3d(0, 1, 0), Z = new Vec3d(0, 0, 1);
+        out.add(new Box(Part.HEAD, pos.add(0, h * 0.875, 0), X, Y, Z, half * 0.8, h * 0.125, half * 0.8));
+        out.add(new Box(Part.TORSO, pos.add(0, h * 0.375, 0), X, Y, Z, half, h * 0.375, half));
         return out;
     }
 
-    private static void arm(List<Capsule> out, Vec3d[] w, int s, int e, int h) {
-        out.add(new Capsule(Part.ARM, w[s], w[e], 0.1));
-        out.add(new Capsule(Part.ARM, w[e], w[h], 0.09));
+    private static boolean slim(Entity e) {
+        return e instanceof net.minecraft.client.network.AbstractClientPlayerEntity cp
+            && cp.getSkinTextures().model() == net.minecraft.client.util.SkinTextures.Model.SLIM;
     }
 
-    /** The first part a strike from `from` towards `to` (no further than reach) meets, fist radius included; null if it misses. */
+    /** The model's boxes on the skeleton's points (world), the head turned to headUp / headFwd. */
+    private static List<Box> body(Vec3d[] w, Vec3d headUp, Vec3d headFwd, boolean slim, boolean limp) {
+        List<Box> out = new ArrayList<>();
+        Vec3d across = w[Ragdoll.LS].subtract(w[Ragdoll.RS]); // shoulder to shoulder: the chest's own twist and lean
+        // Head: an 8-pixel cube sitting on the neck.
+        Vec3d hu = norm(headUp, new Vec3d(0, 1, 0)), hf = perp(headFwd, hu, new Vec3d(0, 0, 1)), hx = hu.crossProduct(hf);
+        Vec3d headC = limp ? w[Ragdoll.HEAD] : w[Ragdoll.NECK].add(hu.multiply(4 * PX));
+        out.add(new Box(Part.HEAD, headC, hx, hu, hf, 4 * PX, 4 * PX, 4 * PX));
+        // Torso: 8 across, 12 down, 4 through, neck to pelvis.
+        Vec3d ty = norm(w[Ragdoll.NECK].subtract(w[Ragdoll.PELVIS]), new Vec3d(0, 1, 0));
+        Vec3d tx = perp(across, ty, new Vec3d(1, 0, 0)), tz = tx.crossProduct(ty);
+        out.add(new Box(Part.TORSO, w[Ragdoll.NECK].add(w[Ragdoll.PELVIS]).multiply(0.5), tx, ty, tz, 4 * PX, 6 * PX, 2 * PX));
+        // Arms: 4 (3 slim) across, the top 2 pixels over the shoulder joint, split at the elbow; a pixel out from
+        // the joint's line (half a pixel slim), as the model has them.
+        double aw = slim ? 1.5 : 2, out1 = slim ? 0.5 : 1;
+        limb(out, Part.ARM, w[Ragdoll.RS], w[Ragdoll.RE], w[Ragdoll.RH], tx.multiply(-1), aw, 2, out1);
+        limb(out, Part.ARM, w[Ragdoll.LS], w[Ragdoll.LE], w[Ragdoll.LH], tx, aw, 2, out1);
+        // Legs: 4 x 4, hip to knee to foot.
+        limb(out, Part.LEG, w[Ragdoll.RHIP], w[Ragdoll.RK], w[Ragdoll.RF], tx.multiply(-1), 2, 0, 0);
+        limb(out, Part.LEG, w[Ragdoll.LHIP], w[Ragdoll.LK], w[Ragdoll.LF], tx, 2, 0, 0);
+        return out;
+    }
+
+    /** Upper (root to mid, starting `over` pixels before root) and lower (mid to end) boxes of a limb. */
+    private static void limb(List<Box> out, Part part, Vec3d root, Vec3d mid, Vec3d end, Vec3d outward, double halfW, double over, double shift) {
+        seg(out, part, root, mid, outward, halfW, over, shift);
+        seg(out, part, mid, end, outward, halfW, 0, shift);
+    }
+
+    private static void seg(List<Box> out, Part part, Vec3d a, Vec3d b, Vec3d outward, double halfW, double over, double shift) {
+        Vec3d d = b.subtract(a);
+        double len = d.length();
+        if (len < 1e-4) return;
+        Vec3d ay = d.multiply(1 / len);
+        Vec3d ax = perp(outward, ay, Math.abs(ay.y) < 0.9 ? new Vec3d(0, 1, 0) : new Vec3d(1, 0, 0)), az = ax.crossProduct(ay);
+        Vec3d start = a.subtract(ay.multiply(over * PX));
+        double full = len + over * PX;
+        Vec3d c = start.add(ay.multiply(full / 2)).add(ax.multiply(shift * PX));
+        out.add(new Box(part, c, ax, ay, az, halfW * PX, full / 2, halfW * PX));
+    }
+
+    private static Vec3d norm(Vec3d v, Vec3d fallback) {
+        return v.lengthSquared() < 1e-10 ? fallback : v.normalize();
+    }
+
+    /** v made square to the unit axis (its part along the axis taken out), unit length. */
+    private static Vec3d perp(Vec3d v, Vec3d axis, Vec3d fallback) {
+        Vec3d p = v.subtract(axis.multiply(v.dotProduct(axis)));
+        if (p.lengthSquared() < 1e-8) {
+            p = fallback.subtract(axis.multiply(fallback.dotProduct(axis)));
+            if (p.lengthSquared() < 1e-8) p = axis.crossProduct(new Vec3d(0, 0, 1));
+        }
+        return p.normalize();
+    }
+
+    // ---- touching ----
+
+    /**
+     * How far the segment a-b passes from the box (0 inside it), where along a-b (0..1) that is, and the point
+     * of the box nearest it. The distance along a segment to a box is convex, so its least is found exactly.
+     */
+    public static double[] near(Box bx, Vec3d a, Vec3d b) {
+        double[] la = local(bx, a), lb = local(bx, b);
+        double lo = 0, hi = 1;
+        for (int i = 0; i < 40; i++) {
+            double m1 = lo + (hi - lo) / 3, m2 = hi - (hi - lo) / 3;
+            if (dist(bx, la, lb, m1) <= dist(bx, la, lb, m2)) hi = m2;
+            else lo = m1;
+        }
+        double t = (lo + hi) / 2;
+        double x = la[0] + (lb[0] - la[0]) * t, y = la[1] + (lb[1] - la[1]) * t, z = la[2] + (lb[2] - la[2]) * t;
+        double cx = MathHelper.clamp(x, -bx.hx(), bx.hx()), cy = MathHelper.clamp(y, -bx.hy(), bx.hy()), cz = MathHelper.clamp(z, -bx.hz(), bx.hz());
+        Vec3d onBox = bx.c().add(bx.ax().multiply(cx)).add(bx.ay().multiply(cy)).add(bx.az().multiply(cz));
+        return new double[] {dist(bx, la, lb, t), t, onBox.x, onBox.y, onBox.z};
+    }
+
+    private static double[] local(Box bx, Vec3d p) {
+        Vec3d d = p.subtract(bx.c());
+        return new double[] {d.dotProduct(bx.ax()), d.dotProduct(bx.ay()), d.dotProduct(bx.az())};
+    }
+
+    private static double dist(Box bx, double[] la, double[] lb, double t) {
+        double x = la[0] + (lb[0] - la[0]) * t, y = la[1] + (lb[1] - la[1]) * t, z = la[2] + (lb[2] - la[2]) * t;
+        double dx = Math.max(0, Math.abs(x) - bx.hx()), dy = Math.max(0, Math.abs(y) - bx.hy()), dz = Math.max(0, Math.abs(z) - bx.hz());
+        return Math.sqrt(dx * dx + dy * dy + dz * dz);
+    }
+
+    /** The first part a strike from `from` towards `to` (no further than reach) meets, a fist's width included; null if it misses. */
     public static Hit trace(Entity target, float td, Vec3d from, Vec3d to, double reach) {
         Vec3d dir = to.subtract(from);
         double len = dir.length();
         if (len < 1e-4) return null;
         Vec3d end = from.add(dir.multiply(reach / len));
         Hit best = null;
-        for (Capsule c : of(target, td)) {
-            double[] st = closest(from, end, c.a, c.b);
-            Vec3d p1 = from.add(end.subtract(from).multiply(st[0]));
-            Vec3d p2 = c.a.add(c.b.subtract(c.a).multiply(st[1]));
-            if (p1.distanceTo(p2) > c.r + 0.06) continue;
-            if (best == null || st[0] < best.along) {
-                // Where the fist meets the surface: back from the bone along the line by the part's thickness.
-                Vec3d contact = p2.add(p1.subtract(p2).normalize().multiply(c.r));
-                best = new Hit(c.part, contact, st[0]);
-            }
+        for (Box bx : of(target, td)) {
+            double[] n = near(bx, from, end);
+            if (n[0] > 0.06) continue;
+            if (best == null || n[1] < best.along) best = new Hit(bx.part(), new Vec3d(n[2], n[3], n[4]), n[1]);
         }
         return best;
     }
@@ -109,21 +184,16 @@ public final class Hitbox {
     public record Contact(Entity entity, Hit hit) { }
 
     /**
-     * The first body among others that a moving fist (from a to b, radius r) touches: any part of anyone,
-     * whoever it was aimed at. null if it touches nobody.
+     * The first body among others that a moving limb (from a to b, its thickness r) touches: any part of
+     * anyone, whoever it was aimed at. null if it touches nobody.
      */
     public static Contact sweep(Iterable<Entity> others, float td, Vec3d a, Vec3d b, double r) {
         Contact best = null;
         for (Entity e : others) {
-            for (Capsule c : of(e, td)) {
-                double[] st = closest(a, b, c.a, c.b);
-                Vec3d p1 = a.add(b.subtract(a).multiply(st[0]));
-                Vec3d p2 = c.a.add(c.b.subtract(c.a).multiply(st[1]));
-                if (p1.distanceTo(p2) > c.r + r) continue;
-                if (best == null || st[0] < best.hit.along()) {
-                    Vec3d contact = p2.add(p1.subtract(p2).normalize().multiply(c.r));
-                    best = new Contact(e, new Hit(c.part, contact, st[0]));
-                }
+            for (Box bx : of(e, td)) {
+                double[] n = near(bx, a, b);
+                if (n[0] > r) continue;
+                if (best == null || n[1] < best.hit.along()) best = new Contact(e, new Hit(bx.part(), new Vec3d(n[2], n[3], n[4]), n[1]));
             }
         }
         return best;
@@ -135,35 +205,5 @@ public final class Hitbox {
         double len = dir.length();
         if (len < 1e-4) return null;
         return sweep(others, td, from, from.add(dir.multiply(reach / len)), 0.06);
-    }
-
-    /** Closest points between segments p1-q1 and p2-q2, as their parameters (0..1) along each. */
-    private static double[] closest(Vec3d p1, Vec3d q1, Vec3d p2, Vec3d q2) {
-        Vec3d d1 = q1.subtract(p1), d2 = q2.subtract(p2), r = p1.subtract(p2);
-        double a = d1.dotProduct(d1), e = d2.dotProduct(d2), f = d2.dotProduct(r);
-        double s, t;
-        if (a < 1e-9 && e < 1e-9) return new double[] {0, 0};
-        if (a < 1e-9) {
-            s = 0;
-            t = MathHelper.clamp(f / e, 0, 1);
-        } else {
-            double c = d1.dotProduct(r);
-            if (e < 1e-9) {
-                t = 0;
-                s = MathHelper.clamp(-c / a, 0, 1);
-            } else {
-                double b = d1.dotProduct(d2), den = a * e - b * b;
-                s = den > 1e-9 ? MathHelper.clamp((b * f - c * e) / den, 0, 1) : 0;
-                t = (b * s + f) / e;
-                if (t < 0) {
-                    t = 0;
-                    s = MathHelper.clamp(-c / a, 0, 1);
-                } else if (t > 1) {
-                    t = 1;
-                    s = MathHelper.clamp((b - c) / a, 0, 1);
-                }
-            }
-        }
-        return new double[] {s, t};
     }
 }

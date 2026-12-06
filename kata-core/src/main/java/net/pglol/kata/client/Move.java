@@ -57,7 +57,9 @@ public final class Move {
         boolean movingNow = Math.abs(p.input.movementForward) + Math.abs(p.input.movementSideways) > 0.1f;
         if (key && !sneakWas) {
             sneakDownAt = now;
-            sneakMoved = false;
+            // Pressed on the move (running into a slide, walking): never a tap that leaves you crouched.
+            sneakMoved = movingNow || p.isSprinting() || p.getVelocity().horizontalLengthSquared() > 0.01
+                || Parkour.view(p).mode() == Parkour.Mode.SLIDE;
         }
         if (key && movingNow) sneakMoved = true;
         if (!key && sneakWas) {

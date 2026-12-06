@@ -853,13 +853,14 @@ public final class Parkour {
                 // about 0.22 a tick, a run about 0.43.)
                 double moved = Math.hypot(p.getX() - p.prevX, p.getZ() - p.prevZ);
                 boolean running = p.isSprinting() || Move.mode == Move.Mode.RUN || (Move.sprintHeld(mc) && fwd > 0.1f);
-                if (ground && sneakAge <= 2 && running && Math.max(moved, Math.max(lastVel.horizontalLength(), p.getVelocity().horizontalLength()) * 1.6) > 0.3
+                if (ground && sneakAge <= 3 && running && Math.max(moved, Math.max(lastVel.horizontalLength(), p.getVelocity().horizontalLength()) * 1.6) > 0.3
                     && Fight.strikeOf(p) == null) {
                     Vec3d v = moved > 1e-3 ? new Vec3d(p.getX() - p.prevX, 0, p.getZ() - p.prevZ) : lastVel.horizontalLength() > p.getVelocity().horizontalLength() ? lastVel : p.getVelocity();
                     double hs = Math.hypot(v.x, v.z);
                     slideDir = new Vec3d(v.x / hs, 0, v.z / hs);
                     slideSpeed = MathHelper.clamp(Math.max(moved, hs) * 1.05, 0.42, 0.85);
                     sneakAge = 99; // (the press is used: one slide for it)
+                    Move.crouchOn = false; // (a slide's press is never a crouch left on after it)
                     set(Mode.SLIDE);
                     p.setSprinting(false);
                     slideGroundY = p.getY();
@@ -1142,6 +1143,7 @@ public final class Parkour {
                 // Off an edge: falling on with the speed; let go of crouch, or slowed right down: up.
                 if (slideAir > 7 || slideSpeed < 0.1 || (!sneak && ticks > 5)) {
                     set(Mode.NONE);
+                    Move.crouchOn = false; // up out of it on your feet, ready to run (and slide again)
                     if (!ground) p.setVelocity(slideDir.x * slideSpeed, p.getVelocity().y, slideDir.z * slideSpeed);
                     else if (fwd > 0.1 && slideSpeed > 0.15) p.setSprinting(true); // up and running
                     break;

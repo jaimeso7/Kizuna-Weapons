@@ -54,10 +54,10 @@ public final class HitDebug {
         // The nearest approach of each segment of the limb to each part of each body.
         Vec3d[][] segs = {{r0, m0}, {m0, t0}, {prev, t0}};
         for (Entity e : others) {
-            for (Hitbox.Capsule c : Hitbox.of(e, td)) {
+            for (Hitbox.Box c : Hitbox.of(e, td)) {
                 for (Vec3d[] sg : segs) {
                     if (sg[0] == null || sg[1] == null) continue;
-                    double gap = segDist(sg[0], sg[1], c.a(), c.b()) - c.r() - r;
+                    double gap = Hitbox.near(c, sg[0], sg[1])[0] - r;
                     if (gap < best) {
                         best = gap;
                         bestWhat = e.getName().getString() + " " + c.part().name().toLowerCase(Locale.ROOT);
@@ -103,13 +103,20 @@ public final class HitDebug {
         MatrixStack.Entry en = ms.peek();
         for (Entity e : mc.world.getOtherEntities(null, mc.player.getBoundingBox().expand(8))) {
             if (!(e instanceof LivingEntity) || !e.isAlive()) continue;
-            for (Hitbox.Capsule c : Hitbox.of(e, td)) capsule(vc, en, c.a().subtract(cam), c.b().subtract(cam), c.r(), 255, 220, 40);
+            for (Hitbox.Box c : Hitbox.of(e, td)) box(vc, en, c, cam, 255, 220, 40);
         }
         if (root != null && System.nanoTime() - seenAt < 600_000_000L) {
             int g = touched ? 255 : 40, r = touched ? 40 : 255;
             capsule(vc, en, root.subtract(cam), mid.subtract(cam), radius, r, g, 40);
             capsule(vc, en, mid.subtract(cam), tip.subtract(cam), radius, r, g, 40);
         }
+    }
+
+    /** A part's box as its twelve edges. */
+    private static void box(VertexConsumer vc, MatrixStack.Entry en, Hitbox.Box b, Vec3d cam, int r, int g, int bl) {
+        Vec3d[] k = b.corners(); // index: x * 4 + y * 2 + z (each 0 or 1)
+        int[][] edges = {{0, 1}, {2, 3}, {4, 5}, {6, 7}, {0, 2}, {1, 3}, {4, 6}, {5, 7}, {0, 4}, {1, 5}, {2, 6}, {3, 7}};
+        for (int[] e : edges) line(vc, en, k[e[0]].subtract(cam), k[e[1]].subtract(cam), r, g, bl);
     }
 
     /** A capsule as lines: its axis, and a ring at each end the size of its radius. */
