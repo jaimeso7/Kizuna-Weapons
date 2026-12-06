@@ -1105,6 +1105,9 @@ public final class Fighting {
     private static final Map<UUID, Integer> ARMOUR_UNTIL = new HashMap<>();
 
     /** Mid-heavy (charging it or throwing it): lights don't stop it. */
+    /** The string each body's in: hits so far, the tick of the last, who's landing them. */
+    private static final Map<UUID, int[]> COMBO = new HashMap<>();
+
     /** Players winding a strike up (heard as its wind-up), until its contact: open to a counter. */
     private static final Map<UUID, Integer> WINDING = new HashMap<>();
 
@@ -1305,6 +1308,13 @@ public final class Fighting {
         // Caught winding up their own strike (stepping into it, the guard open): a counter hit. It lands harder,
         // rocks them longer, and whatever they were throwing is gone.
         boolean counter = windingUp(t) && !guarding(t) && !armoured(t);
+        // A string: each hit more in it does a little less (to half at most), so a fight is won over many
+        // exchanges, not one long string. Strings end after a beat without a hit.
+        int now0 = t.getServer() == null ? 0 : t.getServer().getTicks();
+        int[] cs = COMBO.get(t.getUuid());
+        if (cs == null || now0 - cs[1] > 30 || cs[2] != by.getId()) cs = new int[] {0, now0, by.getId()};
+        int inString = cs[0];
+        dmg *= Math.max(0.5f, 1 - 0.08f * inString);
         if (counter) {
             dmg *= 1.3f;
             WINDING.remove(t.getUuid());
@@ -1392,7 +1402,16 @@ public final class Fighting {
         // Hitstun: long enough for the attacker's next strike in the string to arrive first.
         int stop = stopTicks(m, power);
         int stun = Math.round(m.length() * 20 * 0.85f) + (m.heavy() ? 6 : 3) + stop;
+        // The longer the string, the less each hit holds them (they come back into it): no endless strings.
+        stun = Math.max(stop + 3, Math.round(stun * Math.max(0.55f, 1 - 0.06f * inString)));
         flinch(t, stun);
+        // The string counted: the striker sees how many have gone in.
+        cs[0] = inString + 1;
+        cs[1] = now0;
+        COMBO.put(t.getUuid(), cs);
+        if (COMBO.size() > 1024) COMBO.clear();
+        if (cs[0] >= 3 && by instanceof ServerPlayerEntity sp && ServerPlayNetworking.canSend(sp, KataNet.FightOf.ID))
+            ServerPlayNetworking.send(sp, new KataNet.FightOf(t.getId(), KataNet.COMBO, cs[0]));
         if (by instanceof Dummy d) d.hitStop(stop); // its strike holds where it met, as a player's does
         // In the air: hits keep them up there (a juggle); the held one smashes them into the ground.
         // The striker's own momentum (where they really went this tick): a body coming in fast carries the

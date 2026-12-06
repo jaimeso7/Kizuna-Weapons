@@ -2564,6 +2564,7 @@ public final class Fight {
                         mc.player.setVelocity(v.x, Math.max(v.y, 0.16), v.z);
                     }
                 }
+                case KataNet.COMBO -> Hud.pop(a + " HITS", a >= 6 ? 0xFFFF5A4A : a >= 4 ? 0xFFFFC54A : 0xFFFFFFFF);
                 case KataNet.COUNTER -> {
                     // Caught them winding up: a counter hit. It reads as one (a word, a harder jolt).
                     Hud.pop("COUNTER", 0xFFFFC54A);

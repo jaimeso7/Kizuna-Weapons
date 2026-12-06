@@ -188,6 +188,8 @@ public final class KataNet {
     public static final int ANIM = 60;
     /** Server -> the striker (FightOf): their strike caught someone mid wind-up (a counter hit). */
     public static final int COUNTER = 70;
+    /** Server -> the striker (FightOf, a: hits): how many have gone into this string. */
+    public static final int COMBO = 71;
     /** Powers and skills (see net.pglol.kata.api.Skills). Server -> the player: SKILL_RANK (a: ability << 8 | rank),
      * SKILL_POINTS, SKILL_LEVEL, SKILL_SLOT (a: slot << 16 | ability + 1), SKILL_COOL (a: slot << 16 | ticks), SKILL_RESET,
      * STYLE_TEACH (a: style). Client -> server (Fight): SKILL_LEARN (a: ability), SKILL_USE (a: slot), SKILL_SLOT (a: slot, b: ability + 1). */
