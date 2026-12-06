@@ -203,8 +203,11 @@ public final class Fight {
     }
 
     private static boolean airborne(ClientPlayerEntity p) {
-        return !p.isOnGround() && !p.isTouchingWater() && !p.getAbilities().flying;
+        return (!p.isOnGround() || secs(launchAt) < 0.15f) && !p.isTouchingWater() && !p.getAbilities().flying;
     }
+
+    /** When the last launcher went up (space + click): it counts as in the air from that moment. */
+    private static long launchAt;
 
     /**
      * The fight's own clock (nanoseconds): real time, except through a slow-down (a dodged strike), when
@@ -716,8 +719,14 @@ public final class Fight {
             // (Once it's going, more presses are ignored: no cancelling it, no paying for it twice.)
             // (resting() is the get-up already under way: a press then does nothing, it never starts over.)
             if (rd != null && !rd.comeRound && !rd.resting() && !rd.inWater() && p.isOnGround()) {
-                rd.comeRound = true;
-                rd.quickUp = true;
+                // A way pressed: rolled out of it that way (any way). None: straight up where you lie.
+                float f = p.input.movementForward, sw = p.input.movementSideways;
+                Vec3d look = Vec3d.fromPolar(0, p.getYaw());
+                Vec3d wish = look.multiply(f).add(new Vec3d(look.z, 0, -look.x).multiply(sw));
+                if (!(Math.abs(f) + Math.abs(sw) > 0.2f && Parkour.techRoll(p, wish))) {
+                    rd.comeRound = true;
+                    rd.quickUp = true;
+                }
                 net.pglol.kata.client.Move.stamina -= 0.2f; net.pglol.kata.client.Move.exert();
             }
         }
@@ -1156,6 +1165,25 @@ public final class Fight {
             if (cur == Fighting.RUN_THRUST) p.setSprinting(false); // the run ends in the punch
             return;
         }
+        // Space held with the click (on the ground, or just off it), someone on their feet in front: the
+        // launcher. Up off the floor with an air strike that lifts them with you, the start of an air string.
+        MinecraftClient lmc = MinecraftClient.getInstance();
+        if (lmc.options.jumpKey.isPressed() && (p.isOnGround() || airTicks < 6) && !airUsed) {
+            Entity tg = targetEntity(lmc);
+            if (tg == null) tg = softTarget(p, null);
+            if (tg != null && tg.isOnGround() && tg.squaredDistanceTo(p) < 3.2 * 3.2) {
+                Vec3d v = p.getVelocity();
+                if (p.isOnGround()) p.setVelocity(v.x * 0.4, 0.42, v.z * 0.4);
+                launchAt = clock();
+                chain = 0;
+                begin(p, Deck.pick(Fighting.AIR, false, 0), 1);
+                if (cur != null) {
+                    airTarget = tg.getId();
+                    pendingLight = false;
+                    return;
+                }
+            }
+        }
         if (secs(lastEnd) > 0.55f) chain = 0;
         begin(p, Deck.pick(row(p), false, chain), 1);
         chain++;
@@ -1422,6 +1450,9 @@ public final class Fight {
         double reach = cur.leg() ? 1.25 : 0.95;
         // Punches at their head and chest, kicks from a little above (the leg comes up from the hip).
         double wantY = tgAt.y + (cur.leg() ? 0.05 : 0.2);
+        // On their feet (the launcher, or jumping in at them): from just above their height, rising, not
+        // pulled down onto the floor (that would land you and end it).
+        if (tg.isOnGround()) wantY = Math.max(p.getY(), tgAt.y + 0.45);
         Vec3d want = new Vec3d(tgAt.x - dir.x * reach, wantY, tgAt.z - dir.z * reach);
         int i = Math.min(nextHit, cur.hits() - 1);
         float left = cur.contactOf(i) - secs(curStart);
@@ -1453,8 +1484,8 @@ public final class Fight {
     private static void lungeTick(ClientPlayerEntity p) {
         if (airPullTicks > 0) {
             airPullTicks--;
-            if (p.isOnGround() || cur == null || cur.from() != Fighting.From.AIR || cur.heavy() || frozen(p)) {
-                if (p.isOnGround() || cur == null) airPullTicks = 0;
+            if ((p.isOnGround() && secs(launchAt) > 0.2f) || cur == null || cur.from() != Fighting.From.AIR || cur.heavy() || frozen(p)) {
+                if ((p.isOnGround() && secs(launchAt) > 0.2f) || cur == null) airPullTicks = 0;
             } else airSteer(p);
         }
         // A flying kick: up off the floor, then it hangs at the top (nearly weightless) through the kick.
@@ -4097,11 +4128,26 @@ public final class Fight {
             Vec3d at = h != null ? h.point() : want;
             Vec3d from = origin(p, td, m);
             Vec3d d = at.subtract(from);
+            // A real technique goes straight, with the body behind it: the line never swings out more than
+            // a few degrees from where you face (someone off to the side is missed, not reached for).
+            d = straighten(d, p.getYaw(td), m);
+            at = from.add(d);
             double max = m.leg() ? 1.3 : 1.2;
             return d.length() > max ? from.add(d.normalize().multiply(max)) : at; // past full reach the limb just points at it
         }
         Vec3d look = Vec3d.fromPolar(0, p.getYaw(td));
         return eye.add(look.multiply(m.leg() ? 1.1 : 1.0)).add(0, aimDrop(m), 0);
+    }
+
+    /** The strike's line turned back to within a few degrees of the facing (its height kept). */
+    private static Vec3d straighten(Vec3d d, float yaw, Move m) {
+        double hl = Math.hypot(d.x, d.z);
+        if (hl < 1e-3) return d;
+        float limit = m.path() == Path.HOOK || m.path() == Path.ROUNDHOUSE || m.path() == Path.BACKFIST ? 14 : 8;
+        float want = (float) Math.toDegrees(Math.atan2(-d.x, d.z));
+        float diff = MathHelper.clamp(MathHelper.wrapDegrees(want - yaw), -limit, limit);
+        Vec3d f = Vec3d.fromPolar(0, yaw + diff);
+        return new Vec3d(f.x * hl, d.y, f.z * hl);
     }
 
     /** How far below the eyes a strike aims when there's no one to aim at (blocks). */

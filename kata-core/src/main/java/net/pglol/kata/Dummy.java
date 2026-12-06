@@ -523,6 +523,8 @@ public class Dummy extends PathAwareEntity {
         if (Grapple.busy(this)) getNavigation().stop(); // caught in a hold (or holding one): it goes where it's taken
         else if (foe != null) fight(foe);
         else {
+            setSprinting(false);
+            runFacing = Float.NaN;
             // Back to its spot, then stands easy and rests.
             if (home != null && home.getSquaredDistance(getPos()) > 2.5) {
                 if (age % 20 == 0) getNavigation().startMovingTo(home.getX() + 0.5, home.getY(), home.getZ() + 0.5, 0.8);
@@ -553,6 +555,9 @@ public class Dummy extends PathAwareEntity {
     private int foeStrikeAt = -999, foeStrikeEnd = -999, hurtAt = -999, guardHolds;
     /** Footwork in neutral: which way round, in or out of the edge of their reach. */
     private int bounce = 1, strikeReadyAt, jumpReadyAt;
+    /** The ground speed its feet were last asked for, and the way it faces while running (NaN: at the foe). */
+    private Vec3d lastLegs = Vec3d.ZERO;
+    private float runFacing = Float.NaN;
 
     private static Band band(double d) {
         return d < CLINCH_R ? Band.CLINCH : d < POCKET_R ? Band.POCKET : d < FRINGE_R ? Band.FRINGE : d < OUTSIDE_R ? Band.OUTSIDE : Band.GONE;
@@ -696,9 +701,11 @@ public class Dummy extends PathAwareEntity {
             case CHASE -> {
                 if (d > OUTSIDE_R || !canSee(foe)) {
                     // Out of sight or far: a path to them, at a run.
-                    if (age % 10 == 0) getNavigation().startMovingTo(foe, 1.3);
+                    if (age % 10 == 0) getNavigation().startMovingTo(foe, 2.1); // a run's pace along the path
                     setSprinting(true);
-                } else legs(in, d > 7 ? RUN : WALK + 0.05, true);
+                    Vec3d pv = getVelocity();
+                    runFacing = pv.horizontalLengthSquared() > 0.004 ? (float) Math.toDegrees(Math.atan2(-pv.x, pv.z)) : Float.NaN;
+                } else legs(in, d > FRINGE_R ? RUN : WALK + 0.05, true);
             }
             case NEUTRAL, RECOVER -> {
                 // In and out of the edge of their reach, round them.
@@ -740,7 +747,9 @@ public class Dummy extends PathAwareEntity {
         Vec3d v = getVelocity();
         boolean ground = isOnGround();
         setSprinting(speed >= RUN - 1e-3 && dir.lengthSquared() > 1e-4);
+        runFacing = Float.NaN;
         if (dir.lengthSquared() < 1e-4 || speed <= 0) {
+            lastLegs = lastLegs.multiply(0.4);
             if (ground) {
                 setVelocity(v.x * 0.5, v.y, v.z * 0.5);
                 velocityModified = true;
@@ -773,9 +782,14 @@ public class Dummy extends PathAwareEntity {
                 }
             }
         }
-        // Accelerating to the speed it wants (a player's ground acceleration), not snapping to it.
-        setVelocity(MathHelper.lerp(0.55, v.x, h.x), vy, MathHelper.lerp(0.55, v.z, h.z));
+        // Accelerating to the speed it wants (a player's ground acceleration), not snapping to it. (From what
+        // it was asked for last tick, not the velocity left after the ground's friction, or it never gets
+        // past two thirds of it: running at a walk.)
+        lastLegs = new Vec3d(MathHelper.lerp(0.6, lastLegs.x, h.x), 0, MathHelper.lerp(0.6, lastLegs.z, h.z));
+        setVelocity(lastLegs.x, vy, lastLegs.z);
         velocityModified = true;
+        // Running: the body turns the way it's going (a person runs facing where they run).
+        if (speed >= RUN - 1e-3) runFacing = (float) Math.toDegrees(Math.atan2(-n.x, n.z));
     }
 
     private boolean solid(BlockPos p) {
@@ -807,6 +821,7 @@ public class Dummy extends PathAwareEntity {
         getLookControl().lookAt(foe, 40, 40);
         double dx = foe.getX() - getX(), dz = foe.getZ() - getZ();
         float yaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
+        if (!Float.isNaN(runFacing)) yaw = runFacing; // running: facing where it runs
         setYaw(MathHelper.stepUnwrappedAngleTowards(getYaw(), yaw, 15));
         bodyYaw = MathHelper.stepUnwrappedAngleTowards(bodyYaw, getYaw(), 15);
         headYaw = getYaw();

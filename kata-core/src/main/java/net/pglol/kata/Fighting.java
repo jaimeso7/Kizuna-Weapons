@@ -1100,13 +1100,18 @@ public final class Fighting {
                 dbg(p, 1, now - last); // faster than any string allows
                 return;
             }
-            if (lastId != null && lastStart != null && lastId < MOVES.length && now - lastStart < Math.round(MOVES[lastId].length() * 20 * 0.75f)) {
+            // (Both are heard at their contact, not their start: the soonest the next can land is the rest of
+            // the last one after its contact plus this one's own wind-up, with room for the network's jitter.
+            // Timed from the last one's start, a quick strike straight after a slow one was refused.)
+            Move prev = lastId != null && lastId < MOVES.length ? MOVES[lastId] : null;
+            int soonest = prev == null ? 0 : Math.round((prev.length() - prev.contactOf(0) + m.contactOf(0) * (m.heavy() ? 0.3f : 1)) * 20 * 0.6f) - 3;
+            if (prev != null && lastStart != null && now - lastStart < soonest) {
                 dbg(p, 2, now - lastStart);
                 return;
             }
             // Heavies can't be chained one into the next: a beat between them (a string of them is spam).
             Integer lh = LAST_HEAVY.get(p.getUuid());
-            if (m.heavy() && lh != null && now - lh < 24) {
+            if (m.heavy() && lh != null && now - lh < 18) { // (the client keeps 25 between their starts; heard at contact, less)
                 dbg(p, 15, now - lh);
                 return;
             }

@@ -1310,6 +1310,32 @@ public final class Parkour {
 
     /** Kinds of caught landing (sent as the LAND act's side). */
     static final int LAND_CAUGHT = 0, LAND_ROLL = 1, LAND_SCRAMBLE = 2, LAND_SPIDER = 3;
+
+    /**
+     * Down and pressing a way with space: out of it in a roll that way (any way at all: forward, back, to
+     * a side or between), up on the feet at the end of it. False if the body can't (not down, in water,
+     * not on the ground).
+     */
+    static boolean techRoll(ClientPlayerEntity p, Vec3d wish) {
+        if (mode != Mode.RAGDOLL || wish.lengthSquared() < 1e-4) return false;
+        Ragdoll r = Ragdoll.of(p);
+        if (r == null || r.inWater() || !p.isOnGround()) return false;
+        Vec3d pel = r.pelvis();
+        if (empty(p, column(pel.x, p.getY(), pel.z, 1.8))) p.setPosition(pel.x, p.getY(), pel.z);
+        Ragdoll.stop(p);
+        stoodUp = true;
+        landRough = 0;
+        landTicks = landTicksOf(LAND_ROLL, 0);
+        landSpeed = 0.34;
+        landDir = new Vec3d(wish.x, 0, wish.z).normalize();
+        float rel = MathHelper.wrapDegrees((float) Math.toDegrees(Math.atan2(-landDir.x, landDir.z)) - p.getYaw());
+        int way = Math.abs(rel) < 55 ? WAY_FWD : Math.abs(rel) > 125 ? WAY_BACK : rel > 0 ? WAY_LEFT : WAY_RIGHT;
+        p.setBodyYaw(p.getYaw());
+        set(Mode.LAND);
+        side = LAND_ROLL | way << 2;
+        p.setVelocity(landDir.x * landSpeed, p.getVelocity().y, landDir.z * landSpeed);
+        return true;
+    }
     /** Which way the body was going as it came down, against where it faced (sent in the side's top bits). */
     static final int WAY_FWD = 0, WAY_BACK = 1, WAY_LEFT = 2, WAY_RIGHT = 3;
 

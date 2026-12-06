@@ -247,7 +247,8 @@ public final class DummyAnim {
         float speed = MathHelper.clamp(d.limbAnimator.getSpeed(td), 0, 1.2f);
         if (speed < 0.05f || !d.isOnGround()) return;
         float w = Math.min(1, speed * 1.4f);
-        float run = d.isSprinting() ? 1 : 0;
+        // (Running only while it really goes at a run: a walk is a walk, whatever was last set.)
+        float run = d.isSprinting() && speed > 0.55f ? MathHelper.clamp((speed - 0.55f) / 0.25f, 0, 1) : 0;
         float phase = d.limbAnimator.getPos(td) * 0.6662f;
         float c = MathHelper.cos(phase), sn = MathHelper.sin(phase);
         float stride = (squared && run == 0 ? 22 : 32) + 26 * run;
