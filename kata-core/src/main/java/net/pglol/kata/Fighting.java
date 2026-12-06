@@ -1329,6 +1329,14 @@ public final class Fighting {
                 ServerPlayNetworking.send(sp, new KataNet.FightOf(t.getId(), KataNet.COUNTER, 0));
             afterStop(t, 0, () -> flinch(t, m.heavy() ? 22 : 14));
         }
+        // The weight behind it: stepping in (the body moving into them) lands harder, backing off softer;
+        // and a fighter out of breath hits softer (no legs, no hips in it).
+        {
+            Vec3d fl = new Vec3d(look.x, 0, look.z);
+            double closing = fl.lengthSquared() < 1e-6 ? 0 : by.getPos().subtract(by.prevX, by.prevY, by.prevZ).dotProduct(fl.normalize());
+            dmg *= (float) (1 + MathHelper.clamp(closing * 1.2, -0.15, 0.25));
+            dmg *= 0.75f + 0.25f * Math.min(1, poise(by) * 2);
+        }
         // A light into someone throwing a heavy: they take it (a little less) and keep going.
         boolean tanked = !m.heavy() && armoured(t);
         if (tanked) dmg *= 0.75f;
