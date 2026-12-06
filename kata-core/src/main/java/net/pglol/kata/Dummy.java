@@ -274,6 +274,7 @@ public class Dummy extends PathAwareEntity {
         if (source.isOf(DamageTypes.GENERIC_KILL) || source.isOf(DamageTypes.OUT_OF_WORLD)) return super.damage(source, amount);
         if (!getWorld().isClient && source.getAttacker() instanceof LivingEntity l && l != this) {
             provoke(l);
+            taken += amount;
             if (down() > 0 && !relaunched) {
                 // Hit while it's down: knocked flying again, and it stays down longer (once: it isn't kept
                 // on the floor by being hit over and over).
@@ -306,6 +307,7 @@ public class Dummy extends PathAwareEntity {
 
     /** Leave off whoever it's fighting (a referee's "yame"). */
     public void calm() {
+        dealt = taken = 0;
         foe = null;
         dataTracker.set(FOE, -1);
         cancelSwing();
@@ -521,6 +523,7 @@ public class Dummy extends PathAwareEntity {
         if (foe != null && (!foe.isAlive() || foe.isSpectator() || Meditation.untouchable(foe) || age > calmAt || foe.squaredDistanceTo(this) > 20 * 20
             || (foe instanceof PlayerEntity pl && pl.isCreative() && age > calmAt - 100))) {
             foe = null;
+            dealt = taken = 0; // (a new fight starts even)
             dataTracker.set(FOE, -1);
         }
 
@@ -565,6 +568,8 @@ public class Dummy extends PathAwareEntity {
     private Vec3d lastLegs = Vec3d.ZERO;
     /** How hard its heavy was held (lights go at 1). */
     private float swingPower = 1;
+    /** This fight's damage dealt and taken (it adapts to how it's going); reset when it calms down. */
+    private float dealt, taken;
     private float runFacing = Float.NaN;
 
     private static Band band(double d) {
@@ -895,6 +900,10 @@ public class Dummy extends PathAwareEntity {
         // How well it reads what's coming: better the more skilled; worse just after being hit (rattled, a string
         // gets through), worse low on breath, worse against a string you keep going. A person, not a wall.
         float read = 0.5f + 0.08f * skill;
+        // Adapting to the fight like a person does: well ahead, it gets a touch careless; well behind, it
+        // sharpens up. Every fight stays a fight.
+        float lead = (dealt - taken) / Math.max(12f, dealt + taken);
+        read *= MathHelper.clamp(1 - 0.35f * lead, 0.82f, 1.15f);
         if (age - hurtAt < 14) read *= 0.45f;
         if (Fighting.poise(this) < 0.3f) read *= 0.7f;
         if (age - foeStrikeAt < 12) read *= 0.8f; // strikes coming one on another
@@ -975,7 +984,9 @@ public class Dummy extends PathAwareEntity {
         // Their guard held it: the exchange learns (ontology 3: two held and it gets out, or goes round it).
         if (Fighting.guarding(foe)) guardHolds++;
         // The limb it's drawn throwing (as every screen draws it): that's the side it comes in on.
+        float before = foe.getHealth();
         Fighting.land(this, foe, m, swingPower, part, look, strikeSource(), Fighting.rightLimb(m, Fighting.TR, 0));
+        dealt += Math.max(0, before - foe.getHealth());
     }
 
     /** Its own kind of damage: a fighter's strike, the same on every difficulty (mob attacks do nothing on Peaceful). */
