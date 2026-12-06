@@ -37,7 +37,7 @@ public final class KataClient implements ClientModInitializer {
         ClientCommandRegistrationCallback.EVENT.register((d, reg) -> d.register(ClientCommandManager.literal("kdebug").executes(c -> {
             Fight.debug = !Fight.debug;
             Fight.send(net.pglol.kata.KataNet.DEBUG, Fight.debug ? 1 : 0, 0);
-            c.getSource().sendFeedback(net.minecraft.text.Text.literal("Kata strike debug " + (Fight.debug ? "on: your limb's path shows, and every strike reports what happened" : "off")));
+            c.getSource().sendFeedback(net.minecraft.text.Text.literal("Kata strike debug " + (Fight.debug ? "on: every body's limb hitboxes are drawn (yellow), your striking limb red (green when it touches); every strike is reported here and in kata_hits.log in your game folder" : "off")));
             return 1;
         })));
         ClientCommandRegistrationCallback.EVENT.register((d, reg) -> d.register(ClientCommandManager.literal("kclimb").executes(c -> {
