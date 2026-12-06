@@ -385,6 +385,11 @@ public class Dummy extends PathAwareEntity {
 
     void parried(boolean kick) {
         react(kick ? CATCH : PARRY);
+        // It parried you: straight back in with the riposte (the counter's open for it too).
+        cooldown = Math.min(cooldown, 2);
+        phase(Phase.EXCHANGE);
+        strikeReadyAt = age + 1;
+        string = Math.max(string, 1);
     }
 
     void guardBroken() {
