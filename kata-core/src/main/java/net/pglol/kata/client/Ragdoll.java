@@ -333,7 +333,10 @@ public final class Ragdoll {
         // while, whatever happened).
         boolean lying = afloat || supported(w);
         if (!lying) still = 0;
-        if (comeRound || (!followsOwner && (afloat ? wake && age > 1.0f : lying && ((age > (combat ? 0.3f : MIN_TIME) && still > (combat ? 0.06 : 0.12)) || age > (combat ? 1.4f : MAX_TIME)) || age > 12)))) {
+        boolean settled = age > (combat ? 0.3f : MIN_TIME) && still > (combat ? 0.06 : 0.12);
+        boolean longDown = age > (combat ? 1.4f : MAX_TIME);
+        boolean ready = afloat ? wake && age > 1.0f : (lying && (settled || longDown)) || age > 12;
+        if (comeRound || (!followsOwner && ready)) {
             getUp = 0;
             // Which way up it ended: chest towards the sky (on its back) or not.
             double ux = x[NECK] - x[PELVIS], uy = y[NECK] - y[PELVIS], uz = z[NECK] - z[PELVIS];
