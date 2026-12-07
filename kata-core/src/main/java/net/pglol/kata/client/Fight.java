@@ -4353,7 +4353,7 @@ public final class Fight {
         tipAboutWaist(out, axis, deg);
     }
 
-    private static void tipAboutWaist(Pose out, Vector3f axis, float deg) {
+    static void tipAboutWaist(Pose out, Vector3f axis, float deg) {
         if (axis.lengthSquared() < 1e-6f) return;
         org.joml.Quaternionf tip = new org.joml.Quaternionf().rotationAxis((float) Math.toRadians(deg), new Vector3f(axis).normalize());
         org.joml.Quaternionf was = new org.joml.Quaternionf().rotationZYX(out.rad(Bone.ROOT, Pose.ROLL), out.rad(Bone.ROOT, Pose.YAW), out.rad(Bone.ROOT, Pose.PITCH));

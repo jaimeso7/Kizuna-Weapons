@@ -470,7 +470,7 @@ public final class Parkour {
         if (mc.player != null && p.getId() == mc.player.getId()) {
             if (mode == Mode.NONE) return View.NONE;
             float secs = (System.nanoTime() - started) / 1e9f;
-            float pr = progress(mode, secs);
+            float pr = mode == Mode.VAULT ? Math.min(1, secs / (vaultTicks(side) / 20f)) : progress(mode, secs);
             if (mode == Mode.LAND && (side & SPIDER_HOLD) != 0) pr = Math.min(pr, SPIDER_SET);
             return new View(mode, pr, side, phase, secs, landRough);
         }
@@ -486,6 +486,7 @@ public final class Parkour {
         if ((r.side & SPIDER_BURST) != 0) landT = Math.round(landT * SPIDER_SET) + BURST_TICKS;
         float prog = r.mode == Mode.LAND ? ((r.side & SPIDER_HOLD) != 0 ? Math.min(SPIDER_SET, secs / (landT / 20f)) : Math.min(1, secs / (landT / 20f)))
             : (r.mode == Mode.PULL || r.mode == Mode.MANTLE) && r.side == OVER ? Math.min(1, secs / ((r.mode == Mode.PULL ? OVER_TICKS : OVER_MANTLE_TICKS) / 20f))
+            : r.mode == Mode.VAULT ? Math.min(1, secs / (vaultTicks(r.side) / 20f))
             : progress(r.mode, secs);
         return new View(r.mode, prog, r.side, secs * 9 * Math.min(1, moved * 12), secs, 0.5f);
     }
@@ -904,12 +905,16 @@ public final class Parkour {
                 // jump needed, however close it is.
                 // A rail (a fence, bars) coming up on a run: off the last stride before it, a hand going down
                 // on its top, not up against it first.
-                if (ground && fwd > 0.1 && Move.mode == Move.Mode.RUN && Math.max(lastVel.horizontalLength(), p.getVelocity().horizontalLength()) > 0.12) {
+                if (ground && fwd > 0.1 && (Move.mode == Move.Mode.RUN || p.isSprinting()) && Math.max(recentRun, Math.max(lastVel.horizontalLength(), p.getVelocity().horizontalLength())) > 0.12) {
                     Vec3d dv = new Vec3d(dir.getOffsetX(), 0, dir.getOffsetZ());
                     Double railAt = null;
-                    for (double d = 0.0; d <= 0.6 && railAt == null; d += 0.15) railAt = fenceTop(p, at.add(dv.multiply(d)), at.y);
+                    // (Seen a stride or two out by the speed you're at: the hand goes down on it, the body never meets it.)
+                    double railLook = MathHelper.clamp(Math.max(recentRun, p.getVelocity().horizontalLength()) * 3.2, 0.6, 1.4);
+                    for (double d = 0.0; d <= railLook && railAt == null; d += 0.15) railAt = fenceTop(p, at.add(dv.multiply(d)), at.y);
                     if (railAt != null && vault(p, at, at.y, railAt)) break;
                 }
+                // Running at a gap: over it in a stride (as far as a stride carries; further than that, jump it).
+                if (ground && !jump && fwd > 0.1 && Move.mode == Move.Mode.RUN && leap(p, at)) break;
                 // (Looking ahead by the speed you're at: the hand goes down as the last stride lands, not
                 // after running into it.)
                 double runSp = Math.max(lastVel.horizontalLength(), p.getVelocity().horizontalLength());
@@ -933,6 +938,12 @@ public final class Parkour {
                     Double low = ledge(p, at, feet, 0.62, 1.6);
                     if (low == null) low = fenceTop(p, at, feet);
                     if (low != null && Move.mode != Move.Mode.WALK && vault(p, at, feet, low)) break;
+                    // Chest high (up to a little over two): straight up and over it on the hands, quick, the hands on
+                    // its real top (no run up the face reaching for a ledge higher up).
+                    if (low == null) {
+                        Double chest = ledge(p, at, feet, 1.6, 2.3);
+                        if (chest != null && startPath(p, Mode.MANTLE, chest)) break;
+                    }
                     // Full run into a wall with nothing low to get onto: run up it.
                     if (low == null && Move.mode == Move.Mode.RUN && wall(p, at, 0.2, 1.8) && (Move.stamina > RUNUP_COST || p.isCreative())) {
                         if (!p.isCreative()) Move.stamina -= RUNUP_COST;
@@ -1021,14 +1032,18 @@ public final class Parkour {
                 }
                 // Over the top of a wall with a long drop the far side: the hands catch its far edge on the way
                 // down, the body turning in to hang from it (not a fall off the building).
-                if (!ground && ticks > 2 && p.getY() < vaultTop - 0.35 && p.getVelocity().y < 0 && dropUnder(p) > 3) {
+                if (side >= VAULT_LEAP && !ground && p.getVelocity().y < 0 && p.getY() < vaultTop - 0.7) {
+                    set(Mode.NONE); // short of it: the hands go for the edge instead (the air's own catch)
+                    break;
+                }
+                if (side < VAULT_FLIP && !ground && ticks > 2 && p.getY() < vaultTop - 0.35 && p.getVelocity().y < 0 && dropUnder(p) > 3) {
                     slideDir = new Vec3d(dir.getOffsetX(), 0, dir.getOffsetZ());
                     slideGroundY = vaultTop;
                     slideSpeed = Math.max(0.3, vaultSpeed);
                     if (edgeCatch(p, false)) break;
                     if (Rigging.trace) p.sendMessage(net.minecraft.text.Text.literal("vault: no edge to catch behind"), false);
                 }
-                if (ticks > VAULT_TICKS + 4 || (ground && ticks > 3 && (!vaultRail || railDone))) set(Mode.NONE);
+                if (ticks > vaultTicks(side) + 6 || (ground && ticks > 3 && (!vaultRail || railDone))) set(Mode.NONE);
             }
             case HANG -> {
                 Vec3d at = p.getPos();
@@ -1298,6 +1313,7 @@ public final class Parkour {
         }
         lastGround = ground;
         lastVel = p.getVelocity();
+        recentRun = Math.max(recentRun * 0.8, ground ? lastVel.horizontalLength() : 0);
         lastFlying = p.getAbilities().flying;
         updateMarker(p, ground);
         syncOut();
@@ -1509,6 +1525,18 @@ public final class Parkour {
 
     /** Vaults: over it with one hand down (right or left), a dive over on both hands, or up onto a deep top. */
     static final int VAULT_RIGHT = 0, VAULT_LEFT = 1, VAULT_KONG = 2, VAULT_STEP = 3;
+    /** A deep box (up to four long) taken at a run: a step up onto its edge and a front flip clean over the rest,
+     *  one leg out long. A gap taken at a run: a stride leap over it (lead leg right or left), no jump needed. */
+    static final int VAULT_FLIP = 4, VAULT_LEAP = 5, VAULT_LEAP_L = 6;
+    private static final int FLIP_TICKS = 15, LEAP_TICKS = 13;
+
+    /** How long a vault of this kind takes (ticks). */
+    static int vaultTicks(int kind) {
+        return kind == VAULT_FLIP ? FLIP_TICKS : kind >= VAULT_LEAP ? LEAP_TICKS : VAULT_TICKS;
+    }
+
+    /** The best run speed of the last moments (a stride's bump into a rail doesn't take your speed away). */
+    private static double recentRun;
     private static boolean vaultAlt, vaultRail;
     /** A rail vault's path: from where you took off, the rail's near and far faces (along the way), its top. */
     private static double railNear, railFar, railTop, railFeet, vaultTop;
@@ -1528,12 +1556,46 @@ public final class Parkour {
         Vec3d over = ahead(at, 1.05);
         if (!empty(p, column(over.x, low + 0.05, over.z, 1.8))) return false;
         boolean thin = empty(p, column(ahead(at, 1.9).x, feet, ahead(at, 1.9).z, 1.8));
-        double speed = Math.max(0.4, Math.max(lastVel.horizontalLength(), p.getVelocity().horizontalLength()) * 1.05);
+        double speed = Math.max(0.4, Math.max(recentRun, Math.max(lastVel.horizontalLength(), p.getVelocity().horizontalLength())) * 1.05);
         int kind;
-        if (!thin) kind = VAULT_STEP;
+        double boxFar = -1;
+        if (!thin) {
+            // How deep it is: a box you can flip over (up to about four long, room above it), or something to
+            // step up onto and run on.
+            for (double d = 1.0; d <= 4.4; d += 0.1) {
+                Vec3d a = ahead(at, d);
+                if (empty(p, column(a.x, feet + 0.05, a.z, Math.max(0.3, h - 0.1)))) {
+                    boxFar = d;
+                    break;
+                }
+            }
+            Vec3d midTop = ahead(at, Math.max(1, boxFar / 2));
+            boolean roomOver = boxFar > 0 && empty(p, column(midTop.x, low + 0.05, midTop.z, 2.1));
+            boolean landing = boxFar > 0 && !empty(p, column(ahead(at, boxFar + 1.0).x, feet - 3.2, ahead(at, boxFar + 1.0).z, 3.15));
+            kind = boxFar > 0 && boxFar <= 4.1 && h <= 1.35 && speed > 0.42 && roomOver && landing && Move.mode == Move.Mode.RUN ? VAULT_FLIP : VAULT_STEP;
+        }
         else if (speed > 0.52 && h > 0.8) kind = VAULT_KONG;
         else kind = (vaultAlt = !vaultAlt) ? VAULT_RIGHT : VAULT_LEFT;
         vaultSpeed = kind == VAULT_STEP ? Math.max(0.34, speed * 0.92) : speed;
+        if (kind == VAULT_FLIP) vaultSpeed = MathHelper.clamp(Math.max(speed * 0.95, (boxFar + 1.2) / 13.0), 0.34, 0.5);
+        // Another low one just past this one (a wall, a gap, a wall): the vault carries over both.
+        double reachOn = 0;
+        if (thin && kind != VAULT_FLIP) {
+            double next = -1, nextFar = -1;
+            for (double d = 1.3; d <= 3.0; d += 0.1) {
+                Vec3d a = ahead(at, d);
+                boolean solid = !empty(p, column(a.x, feet + 0.05, a.z, 0.5));
+                if (solid && next < 0) next = d;
+                if (!solid && next > 0) {
+                    nextFar = d;
+                    break;
+                }
+            }
+            if (next > 0 && nextFar > 0 && nextFar < 4.2 && empty(p, column(ahead(at, next).x, low + 0.05, ahead(at, next).z, 1.8))) {
+                reachOn = nextFar;
+                vaultSpeed = Math.max(vaultSpeed, (nextFar + 0.7) / 11.0);
+            }
+        }
         vaultTop = low;
         vaultRail = false;
         for (double d = 0.3; d <= 1.6 && kind != VAULT_STEP; d += 0.1) {
@@ -1546,7 +1608,9 @@ public final class Parkour {
         Vec3d[] rh = vaultRail ? railHands(p.getWorld(), at, dir, low) : null;
         if (rh == null) vaultRail = false;
         vaultHands = rh != null ? rh : handPoints(p.getWorld(), at, dir, low);
-        double vy = (kind == VAULT_STEP ? 0.44 : 0.4) + Math.max(0, h - 1.0) * 0.32;
+        if (kind == VAULT_FLIP) vaultRail = false;
+        double vy = (kind == VAULT_STEP ? 0.44 : kind == VAULT_FLIP ? 0.6 : 0.4) + Math.max(0, h - 1.0) * 0.32 + (reachOn > 0 ? 0.07 : 0);
+        if (kind == VAULT_FLIP) vaultHands = null;
         if (vaultRail) {
             // Over a rail: only as high as clears it (the hips just over the top, the hand pressing the body
             // over), not a jump into the air. The kick off the ground fits the height.
@@ -1565,6 +1629,52 @@ public final class Parkour {
         vaultRail = wasRail;
         side = kind;
         Fight.launched(1.2f);
+        return true;
+    }
+
+    /**
+     * At a run with the ground ending a step ahead and somewhere to land across the gap (level, a little up,
+     * or down to three below), near enough for a stride: a leap over it, timed to land just past the far
+     * edge. Too far for a stride: nothing (jump it).
+     */
+    private static boolean leap(ClientPlayerEntity p, Vec3d at) {
+        if (Math.max(recentRun, p.getVelocity().horizontalLength()) < 0.2 || p.isSneaking()) return false;
+        Vec3d e1 = ahead(at, 0.5);
+        if (!empty(p, column(e1.x, at.y - 0.55, e1.z, 0.5))) return false;   // still ground under the next step
+        if (!empty(p, column(e1.x, at.y + 0.05, e1.z, 1.8))) return false;   // (a wall, not a gap)
+        Vec3d e0 = ahead(at, 0.2);
+        if (empty(p, column(e0.x, at.y - 0.55, e0.z, 0.5))) return false;    // (not right at the edge yet)
+        var w = p.getWorld();
+        double land = -1, landY = 0;
+        for (double d = 1.0; d <= 4.4 && land < 0; d += 0.1) {
+            Vec3d a = ahead(at, d);
+            for (int by = MathHelper.floor(at.y + 0.6); by >= MathHelper.floor(at.y - 3.0); by--) {
+                BlockPos b = BlockPos.ofFloored(a.x, by, a.z);
+                var shape = w.getBlockState(b).getCollisionShape(w, b);
+                if (shape.isEmpty()) continue;
+                double top = by + shape.getMax(Direction.Axis.Y);
+                if (top > at.y + 0.6 || top < at.y - 3.0) break;
+                if (!empty(p, column(a.x, top + 0.02, a.z, 1.8))) break;
+                land = d;
+                landY = top;
+                break;
+            }
+        }
+        if (land < 0 || land > 3.7) return false; // a drop, or too far for a stride
+        // Nothing overhead along the way.
+        Vec3d mid = ahead(at, land / 2);
+        if (!empty(p, column(mid.x, Math.max(at.y, landY) + 0.05, mid.z, 2.2))) return false;
+        double up = Math.max(0, landY - at.y);
+        double vy = 0.36 + up * 0.36 + Math.min(0.08, (land - 1.0) * 0.03);
+        vaultSpeed = MathHelper.clamp(Math.max(p.getVelocity().horizontalLength(), (land + 0.6) / 11.0), 0.26, 0.46);
+        vaultTop = at.y;
+        vaultHands = null;
+        p.setVelocity(dir.getOffsetX() * vaultSpeed, vy, dir.getOffsetZ() * vaultSpeed);
+        p.setOnGround(false);
+        set(Mode.VAULT);
+        vaultRail = false;
+        side = (vaultAlt = !vaultAlt) ? VAULT_LEAP : VAULT_LEAP_L;
+        Fight.launched(2.2f);
         return true;
     }
 

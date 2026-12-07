@@ -231,7 +231,7 @@ public final class Tutorial {
 
     /** 1: low walls in a line, run straight through them (each one a different vault). */
     private static void vaultLane(int cx) {
-        label(cx + 0.5, G + 3.5, -11.5, "1 · VAULT", "Sprint at them and keep going: over, never stop.\\nLow wall, kong box, rail, then the double.");
+        label(cx + 0.5, G + 3.5, -11.5, "1 · VAULT", "Sprint at them and keep going: over, never stop.\\nLow wall, the long box (flip it), rail, the double (one vault), the high wall.");
         int x0 = cx - 2, x1 = cx + 2;
         fill(x0, G, -18, x1, G, -18, RED);              // a low wall
         fill(x0, G, -26, x1, G, -28, RED);              // a kong box (deep: dive over it hands first)
@@ -258,7 +258,7 @@ public final class Tutorial {
 
     /** 3: up onto a rooftop, then roof to roof over gaps 2 to 5, and a drop across to a lower one. */
     private static void gapLane(int cx) {
-        label(cx + 0.5, G + 3.5, -11.5, "3 · GAPS", "Up the stairs, then roof to roof. Jump from the red rim:\\n2, 3, 4, then 5 (only at a run), then down across to the low roof.");
+        label(cx + 0.5, G + 3.5, -11.5, "3 · GAPS", "Up the stairs, then roof to roof. Run and you stride the near ones\\n(2, 3) by yourself; 4 and 5 need the jump. Then down across to the low roof.");
         int x0 = cx - 2, x1 = cx + 2, h = 6;
         // stairs up the side
         for (int i = 0; i < h; i++) {

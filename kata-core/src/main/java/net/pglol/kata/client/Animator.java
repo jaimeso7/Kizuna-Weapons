@@ -341,7 +341,7 @@ public final class Animator {
         }
         // Vaulting: the hand goes down on top of it and stays there as the body passes over, then lifts off.
         Vec3d[] vh = Parkour.vaultHands(p);
-        if (vh != null && vh[0] != null && vh[1] != null) {
+        if (vh != null && vh[0] != null && vh[1] != null && Parkour.view(p).side() < Parkour.VAULT_FLIP) {
             Parkour.View vv = Parkour.view(p);
             float vk = vv.progress();
             int kind = vv.side();
@@ -1162,7 +1162,12 @@ public final class Animator {
             switch (pv.mode()) {
                 case VAULT -> {
                     int vk = pv.side();
-                    if (vk == Parkour.VAULT_KONG) {
+                    if (vk == Parkour.VAULT_FLIP) {
+                        want = flipVault(k);
+                    } else if (vk == Parkour.VAULT_LEAP || vk == Parkour.VAULT_LEAP_L) {
+                        want = strideLeap(k);
+                        if (vk == Parkour.VAULT_LEAP_L) want = mirror(want);
+                    } else if (vk == Parkour.VAULT_KONG) {
                         // A dive over on both hands: arms out ahead, hands down on the top, knees tucked
                         // through between them, then opened out to land running.
                         Pose dive = new Pose();
@@ -1210,7 +1215,8 @@ public final class Animator {
                         if (vk == Parkour.VAULT_LEFT) want = mirror(want);
                     }
                     weight = k > 0.88f ? MathHelper.clamp((1.05f - k) / 0.17f, 0, 1) : 1;
-                    want.offset[1] += (vk == Parkour.VAULT_STEP ? 1.0f : Parkour.vaultRail(p) ? 0f : 2.2f) * MathHelper.sin(MathHelper.PI * Math.min(1, k / 0.9f)); // carried a little lower over it
+                    if (vk < Parkour.VAULT_FLIP)
+                        want.offset[1] += (vk == Parkour.VAULT_STEP ? 1.0f : Parkour.vaultRail(p) ? 0f : 2.2f) * MathHelper.sin(MathHelper.PI * Math.min(1, k / 0.9f)); // carried a little lower over it
                 }
                 case SPLAT -> {
                     // Slammed flat against it, back to it: arched into it, arms thrown out against it, the
@@ -1326,6 +1332,55 @@ public final class Animator {
     }
 
     /** Landing out of a vault: legs opening to take it, arms out. */
+    /**
+     * The flip vault: a step up onto the box's near edge, the lead knee driving up and the arms swinging up
+     * and through, then over forwards round the waist, the lead leg out long and the other tucked under,
+     * and opened out to land running.
+     */
+    private static Pose flipVault(float k) {
+        Pose step = new Pose();
+        step.set(Bone.CHEST, 18, 0, 0).set(Bone.HEAD, -6, 0, 0);
+        step.set(Bone.RIGHT_ARM, 40, 0, 10).set(Bone.LEFT_ARM, 36, 0, -10);           // arms back, loading
+        step.set(Bone.RIGHT_LEG, -88, 0, 3).set(Bone.RIGHT_SHIN, 96, 0, 0);            // the lead knee up
+        step.set(Bone.LEFT_LEG, 20, 0, -3).set(Bone.LEFT_SHIN, 36, 0, 0);
+        Pose air = new Pose();
+        air.set(Bone.CHEST, 26, 0, 0).set(Bone.HEAD, -14, 0, 0);
+        air.set(Bone.RIGHT_ARM, -132, 0, 22).set(Bone.LEFT_ARM, -128, 0, -22);         // swung up and through
+        air.set(Bone.RIGHT_FOREARM, 30, 0, 0).set(Bone.LEFT_FOREARM, 30, 0, 0);
+        air.set(Bone.RIGHT_LEG, -38, 0, 7).set(Bone.RIGHT_SHIN, 8, 0, 0);              // the lead leg out long
+        air.set(Bone.LEFT_LEG, -104, 0, -6).set(Bone.LEFT_SHIN, 118, 0, 0);            // the other tucked
+        Pose want;
+        if (k < 0.18f) want = Pose.lerp(new Pose(), step, ease(k / 0.18f));
+        else if (k < 0.34f) want = Pose.lerp(step, air, ease((k - 0.18f) / 0.16f));
+        else if (k < 0.78f) want = air.copy();
+        else want = Pose.lerp(air, vaultOpen(), ease(Math.min(1, (k - 0.78f) / 0.2f)));
+        // Over forwards round the waist, starting off the step, all the way round by the landing.
+        float turn = ease(MathHelper.clamp((k - 0.14f) / 0.68f, 0, 1));
+        if (turn > 0 && turn < 1) Fight.tipAboutWaist(want, new Vector3f(1, 0, 0), 360 * turn);
+        return want;
+    }
+
+    /**
+     * The stride leap over a gap: off the last stride, the lead leg reaching far out ahead, the trail leg
+     * stretched back behind, the arms swinging opposite (the far arm forward), held through the flight,
+     * and the lead foot set down to run on.
+     */
+    private static Pose strideLeap(float k) {
+        Pose leap = new Pose();
+        leap.set(Bone.ROOT, 8, 0, 0).set(Bone.CHEST, 14, 4, 0).set(Bone.HEAD, -8, 0, 0);
+        leap.set(Bone.RIGHT_LEG, -78, 0, 4).set(Bone.RIGHT_SHIN, 24, 0, 0);            // lead leg out
+        leap.set(Bone.LEFT_LEG, 52, 0, -4).set(Bone.LEFT_SHIN, 62, 0, 0);              // trail leg back
+        leap.set(Bone.LEFT_ARM, -70, 0, -12).set(Bone.LEFT_FOREARM, 34, 0, 0);         // the other arm forward
+        leap.set(Bone.RIGHT_ARM, 46, 0, 14).set(Bone.RIGHT_FOREARM, 22, 0, 0);
+        Pose reach = leap.copy();                                                       // reaching for the landing
+        reach.set(Bone.RIGHT_LEG, -52, 0, 4).set(Bone.RIGHT_SHIN, 30, 0, 0);
+        reach.set(Bone.LEFT_LEG, 18, 0, -4).set(Bone.LEFT_SHIN, 70, 0, 0);
+        if (k < 0.2f) return Pose.lerp(new Pose(), leap, ease(k / 0.2f));
+        if (k < 0.6f) return leap;
+        if (k < 0.85f) return Pose.lerp(leap, reach, ease((k - 0.6f) / 0.25f));
+        return Pose.lerp(reach, new Pose(), ease((k - 0.85f) / 0.15f));
+    }
+
     private static Pose vaultOpen() {
         Pose open = new Pose();
         open.set(Bone.RIGHT_LEG, Pose.PITCH, -24);
