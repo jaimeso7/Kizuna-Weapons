@@ -41,6 +41,7 @@ public final class Dissolve {
         final float[] fx, fy, fz;      // where it is out in the air (start for arrivals, end for departures)
         final float[] when;            // 0..1: its moment in the wave
         final int[] rgb;
+        final float[] sz;              // its edge (the face's pixels are what size they are on the model)
         final float[] seed;
         final boolean arriving;
         final long born = System.nanoTime();
@@ -56,6 +57,7 @@ public final class Dissolve {
             fx = new float[n]; fy = new float[n]; fz = new float[n];
             when = new float[n];
             rgb = new int[n];
+            sz = new float[n];
             seed = new float[n];
             this.arriving = arriving;
             this.length = length;
@@ -80,6 +82,16 @@ public final class Dissolve {
     private static final Identifier DUMMY_SKIN = Identifier.of("kata_core", "textures/entity/kata_bot.png");
 
     /** Is this body hidden right now (it's being made of ash: arriving, or gone in a departure)? */
+    /** ...or about to be: a body new here and close by is kept out of sight from its very first frame, so it
+     *  never shows whole for a moment before its ash comes in. */
+    public static boolean hiding(LivingEntity e) {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        if (mc.player == null || Corpses.is(e.getId())) return hiding(e.getId());
+        if (e == mc.player && self != mc.player) return true;
+        if (e != mc.player && !LAST_AT.containsKey(e.getId()) && e.age < 10 && e.isAlive() && e.squaredDistanceTo(mc.player) < 40 * 40) return true;
+        return hiding(e.getId());
+    }
+
     public static boolean hiding(int id) {
         for (Cloud c : CLOUDS) if (c.entity == id && c.age() < c.whole()) return true;
         return false;
@@ -125,11 +137,13 @@ public final class Dissolve {
         Ragdoll rd = Ragdoll.of(e);
         boolean limp = rd != null && !rd.resting();
         List<float[]> pts = new ArrayList<>();
+        // Both layers of the skin: the body, then its outer layer (hat, jacket, sleeves, trousers) standing off it.
+        for (int layer = 0; layer < 2; layer++)
         for (int bi = 0; bi < boxes.size(); bi++) {
             Hitbox.Box b = boxes.get(bi);
             int u0, v0, w, h, d, vFrom = 0, vTo;
-            if (bi == 0) { u0 = 0; v0 = 0; w = 8; h = 8; d = 8; }
-            else if (bi == 1) { u0 = 16; v0 = 16; w = 8; h = 12; d = 4; }
+            if (bi == 0) { u0 = layer == 0 ? 0 : 32; v0 = 0; w = 8; h = 8; d = 8; }
+            else if (bi == 1) { u0 = 16; v0 = layer == 0 ? 16 : 32; w = 8; h = 12; d = 4; }
             else {
                 int limb = (bi - 2) / 2; // 0 right arm, 1 left arm, 2 right leg, 3 left leg
                 boolean lower = (bi - 2) % 2 == 1;
@@ -137,7 +151,8 @@ public final class Dissolve {
                 w = arm && slim ? 3 : 4; h = 12; d = 4;
                 int[][] at = {{40, 16}, {32, 48}, {0, 16}, {16, 48}};
                 if (limb > 3) continue;
-                u0 = at[limb][0]; v0 = at[limb][1];
+                int[][] over = {{40, 32}, {48, 48}, {0, 32}, {0, 48}};
+                u0 = (layer == 0 ? at : over)[limb][0]; v0 = (layer == 0 ? at : over)[limb][1];
                 vFrom = lower ? 6 : 0;
             }
             vTo = bi < 2 ? h : (vFrom == 0 ? 6 : 12);
@@ -146,7 +161,7 @@ public final class Dissolve {
             Vec3d across = b.ax().dotProduct(left) >= 0 ? b.ax() : b.ax().multiply(-1);
             Vec3d down = limb ? b.ay() : b.ay().multiply(-1);
             Vec3d out = b.az().dotProduct(front) >= 0 ? b.az() : b.az().multiply(-1);
-            double pad = limp ? 1.5 * Hitbox.PX : 0;
+            double pad = (limp ? 1.5 * Hitbox.PX : 0) - (layer == 0 ? 0 : (bi == 0 ? 0.5 : 0.25) * Hitbox.PX);
             double ha = b.hx() - pad, hd = b.hz() - pad, hh = b.hy() - pad;
             double rows = vTo - vFrom;
             for (int face = 0; face < 6; face++) {
@@ -161,6 +176,9 @@ public final class Dissolve {
                     default -> { fu = u0 + d + w; fv = v0; fw = w; fh = d; }
                 }
                 boolean cap = face >= 4;
+                // The size of this face's pixels on the body (so they meet edge to edge, no gaps, no overlap).
+                double eu = face == 2 || face == 3 ? hd : ha, ev = cap ? hd : hh;
+                float pxs = (float) Math.max(2 * eu / fw, 2 * ev / (cap ? fh : rows));
                 if (cap && limb && ((face == 4 && vFrom != 0) || (face == 5 && vTo != 12))) continue; // inner ends of a split limb
                 for (int i = 0; i < fw; i++) {
                     for (int j = 0; j < fh; j++) {
@@ -180,7 +198,7 @@ public final class Dissolve {
                             default -> p = b.c().add(across.multiply(s * ha)).add(out.multiply(t * hd)).add(down.multiply(hh));
                         }
                         p = p.add(shift);
-                        pts.add(new float[] {(float) p.x, (float) p.y, (float) p.z, Float.intBitsToFloat(col)});
+                        pts.add(new float[] {(float) p.x, (float) p.y, (float) p.z, Float.intBitsToFloat(col), pxs});
                     }
                 }
             }
@@ -205,6 +223,7 @@ public final class Dissolve {
             c.hy[i] = q[1];
             c.hz[i] = q[2];
             c.rgb[i] = Float.floatToRawIntBits(q[3]);
+            c.sz[i] = q[4];
             c.seed[i] = R.nextFloat();
             float hgt = (q[1] - lo) / Math.max(0.01f, hi - lo);
             // Departing: the wave climbs from the feet; arriving: it settles from the head down. A little scatter in it.
@@ -273,6 +292,7 @@ public final class Dissolve {
             }
             Vec3d d = c.anchor != null ? c.anchor.getLerpedPos(MinecraftClient.getInstance().getRenderTickCounter().getTickDelta(false)).subtract(c.from) : Vec3d.ZERO;
             float wave = MathHelper.clamp(age / (c.length * 0.75f), 0, 1.2f);
+            float lit = light(c, d);
             for (int i = 0; i < c.n; i++) {
                 // How far this pixel is through its own flight (0 on the body, 1 gone into the air).
                 float local = (wave - c.when[i]) / 0.42f;
@@ -286,20 +306,34 @@ public final class Dissolve {
                 double z = MathHelper.lerp(e, c.hz[i] + d.z, c.fz[i]) + (float) Math.cos(time * 1.7f + sd * 31) * 0.18f * e;
                 // Colour: the skin, then an ember flare as it comes away, cooling to ash, and fading out.
                 int skin = c.rgb[i];
-                float flare = e < 0.08f ? e / 0.08f : Math.max(0, 1 - (e - 0.08f) / 0.25f);
-                float ash = MathHelper.clamp((e - 0.12f) / 0.4f, 0, 1);
+                // (the skin's own colour only right at the body; off it, it's burning and then it's ash)
+                float flare = e < 0.04f ? e / 0.04f : Math.max(0, 1 - (e - 0.04f) / 0.16f);
+                float ash = MathHelper.clamp((e - 0.03f) / 0.14f, 0, 1);
                 int sr = (skin >> 16) & 0xFF, sg = (skin >> 8) & 0xFF, sb = skin & 0xFF;
                 float grey = 0.35f + 0.4f * sd;
-                float r = MathHelper.lerp(ash, sr / 255f, grey) , g = MathHelper.lerp(ash, sg / 255f, grey), b = MathHelper.lerp(ash, sb / 255f, grey * 1.02f);
+                float r = MathHelper.lerp(ash, sr / 255f * lit, grey * lit), g = MathHelper.lerp(ash, sg / 255f * lit, grey * lit), b = MathHelper.lerp(ash, sb / 255f * lit, grey * lit * 1.03f);
                 r = MathHelper.lerp(flare * 0.75f, r, 1.0f);
                 g = MathHelper.lerp(flare * 0.75f, g, 0.55f);
                 b = MathHelper.lerp(flare * 0.75f, b, 0.18f);
-                float alpha = e < 0.6f ? 1 : MathHelper.clamp(1 - (e - 0.6f) / 0.4f, 0, 1);
+                float alpha = e < 0.3f ? 1 : MathHelper.clamp(1 - (e - 0.3f) / 0.7f, 0, 1);
                 if (alpha <= 0.01f) continue;
-                float size = c.px * (1 - 0.65f * e) * (0.85f + 0.3f * sd);
+                // Exactly its pixel on the body (a hair over, so the seams close); flakes of ash, shrinking, off it.
+                float size = c.sz[i] * 1.03f * (1 - 0.7f * e) * MathHelper.lerp(Math.min(1, e * 5), 1, 0.7f + 0.5f * sd);
                 cube(vc, m, (float) (x - cam.x), (float) (y - cam.y), (float) (z - cam.z), size * 0.5f, r, g, b, alpha);
             }
         }
+    }
+
+    /** How lit the body is where it stands (as the world lights it: sky by the time of day, and torches), so
+     *  its pixels on it are the shade the body itself is drawn. */
+    private static float light(Cloud c, Vec3d d) {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        if (mc.world == null || c.n == 0) return 1;
+        net.minecraft.util.math.BlockPos at = net.minecraft.util.math.BlockPos.ofFloored(c.hx[0] + d.x, c.hy[0] + d.y + 0.3, c.hz[0] + d.z);
+        int block = mc.world.getLightLevel(net.minecraft.world.LightType.BLOCK, at);
+        int sky = mc.world.getLightLevel(net.minecraft.world.LightType.SKY, at) - mc.world.getAmbientDarkness();
+        float br = net.minecraft.world.dimension.DimensionType.getBrightness(mc.world.getDimension(), Math.max(0, Math.max(block, sky)));
+        return MathHelper.lerp(br, 0.22f, 1f);
     }
 
     /** A tiny cube, lit from above (top brightest, sides a step down, the bottom darkest). */
@@ -307,10 +341,10 @@ public final class Dissolve {
         float x0 = x - h, x1 = x + h, y0 = y - h, y1 = y + h, z0 = z - h, z1 = z + h;
         face(vc, m, r, g, b, a, 1f, x0, y1, z0, x0, y1, z1, x1, y1, z1, x1, y1, z0);   // top
         face(vc, m, r, g, b, a, 0.55f, x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1); // bottom
-        face(vc, m, r, g, b, a, 0.8f, x0, y0, z0, x0, y1, z0, x1, y1, z0, x1, y0, z0);  // north
-        face(vc, m, r, g, b, a, 0.8f, x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1);  // south
-        face(vc, m, r, g, b, a, 0.7f, x0, y0, z0, x0, y0, z1, x0, y1, z1, x0, y1, z0);  // west
-        face(vc, m, r, g, b, a, 0.7f, x1, y0, z0, x1, y1, z0, x1, y1, z1, x1, y0, z1);  // east
+        face(vc, m, r, g, b, a, 0.86f, x0, y0, z0, x0, y1, z0, x1, y1, z0, x1, y0, z0);  // north
+        face(vc, m, r, g, b, a, 0.86f, x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1);  // south
+        face(vc, m, r, g, b, a, 0.8f, x0, y0, z0, x0, y0, z1, x0, y1, z1, x0, y1, z0);  // west
+        face(vc, m, r, g, b, a, 0.8f, x1, y0, z0, x1, y1, z0, x1, y1, z1, x1, y0, z1);  // east
     }
 
     private static void face(VertexConsumer vc, Matrix4f m, float r, float g, float b, float a, float shade,
@@ -337,7 +371,7 @@ public final class Dissolve {
             self = null;
             return;
         }
-        if (self != mc.player && mc.player.age > 1) { // joined, or back from a death (a new body)
+        if (self != mc.player) { // joined, or back from a death (a new body)
             self = mc.player;
             arrive(mc.player, 1.6f);
         }
@@ -359,22 +393,25 @@ public final class Dissolve {
             }
         }
         LAST_AT.keySet().retainAll(seen);
-        // Smoke off the pixels as they come away (or before they settle): thin wisps, a few a tick.
+        // Smoke: every flake that's burning trails it, from where it is now in its flight; the thick of it low
+        // where the body's coming apart, thinning as it rises.
+        float time = System.nanoTime() / 1e9f;
         for (Cloud c : CLOUDS) {
             float wave = MathHelper.clamp(c.age() / (c.length * 0.75f), 0, 1.2f);
-            for (int tries = 0; tries < 10; tries++) {
+            Vec3d d = c.anchor != null ? c.anchor.getPos().subtract(c.from) : Vec3d.ZERO;
+            for (int tries = 0; tries < 60; tries++) {
                 int i = R.nextInt(c.n);
                 float local = (wave - c.when[i]) / 0.42f;
-                if (local < 0 || local > 0.35f) continue;
-                double x = c.hx[i], y = c.hy[i], z = c.hz[i];
-                if (c.anchor != null) {
-                    Vec3d d = c.anchor.getPos().subtract(c.from);
-                    x += d.x; y += d.y; z += d.z;
-                }
-                mc.world.addParticle(R.nextInt(3) == 0 ? net.minecraft.particle.ParticleTypes.WHITE_SMOKE : net.minecraft.particle.ParticleTypes.SMOKE,
-                    x, y, z, (R.nextDouble() - 0.5) * 0.02, 0.015 + R.nextDouble() * 0.03, (R.nextDouble() - 0.5) * 0.02);
-                if (!c.arriving && R.nextInt(4) == 0)
-                    mc.world.addParticle(net.minecraft.particle.ParticleTypes.WHITE_ASH, x, y, z, 0, 0.05, 0);
+                if (local < 0.02f || local > 0.75f) continue;
+                float k = c.arriving ? 1 - local : local, e = k * k * (3 - 2 * k), sd = c.seed[i];
+                double x = MathHelper.lerp(e, c.hx[i] + d.x, c.fx[i]) + Math.sin(time * 2.1f + sd * 40) * 0.18f * e;
+                double y = MathHelper.lerp(e * e, c.hy[i] + d.y, c.fy[i]);
+                double z = MathHelper.lerp(e, c.hz[i] + d.z, c.fz[i]) + Math.cos(time * 1.7f + sd * 31) * 0.18f * e;
+                int roll = R.nextInt(10);
+                var type = e < 0.25f && roll < 2 ? net.minecraft.particle.ParticleTypes.LARGE_SMOKE
+                    : roll < 5 ? net.minecraft.particle.ParticleTypes.WHITE_SMOKE : net.minecraft.particle.ParticleTypes.SMOKE;
+                mc.world.addParticle(type, x, y, z, (R.nextDouble() - 0.5) * 0.015, 0.01 + R.nextDouble() * 0.025, (R.nextDouble() - 0.5) * 0.015);
+                if (!c.arriving && roll == 9) mc.world.addParticle(net.minecraft.particle.ParticleTypes.WHITE_ASH, x, y, z, 0, 0.05, 0);
             }
         }
     }
