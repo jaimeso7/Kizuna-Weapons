@@ -72,6 +72,12 @@ public final class Ragdoll {
     boolean comeRound;
     /** Someone else's body: it only gets up when their game says theirs is (not on its own). */
     boolean followsOwner;
+    /** A death: once it first comes down on the ground it rolls on with what it carried (see roll). */
+    boolean rollsOnLanding;
+    /** A dead body (see layOut): limbs go long and loose, and it moves as one heavy thing. */
+    private boolean dead;
+    private double[] spanFrom;
+    private boolean rolled;
     /** Got up on purpose (space): up quicker. */
     boolean quickUp;
     /** Knocked down in a fight (not a fall): air slows it across, and it's up again quickly. */
@@ -289,7 +295,17 @@ public final class Ragdoll {
         double drag = Math.pow(0.98, 20 * h);
         // Knocked down: it doesn't sail. Across, the air slows it hard (a couple of body lengths at most).
         double across = combat ? drag * Math.exp(-1.4 * h) : drag;
+        if (dead && spanFrom != null) {
+            // the limbs fall out long: arms nearly straight, legs straight, over about half a second
+            float f = Math.min(1, age / 0.5f);
+            for (int k = 0; k < SPANS.length; k++) {
+                double full = spanFrom[k] / 0.62, want = full * (k < 2 ? 0.9 : 0.97);
+                span[k] = MathHelper.lerp(f, spanFrom[k], want);
+            }
+        }
         for (int s = 0; s < steps; s++) {
+            // Dead: one body, one weight (until it's lying still, when the parts settle where they lie).
+            if (dead && still < 0.25f) together(0.12);
             for (int i = 0; i < N; i++) {
                 double vx = (x[i] - px[i]) * across, vy = (y[i] - py[i]) * drag, vz = (z[i] - pz[i]) * across;
                 double sp = Math.sqrt(vx * vx + vy * vy + vz * vz), cap = 45 * h; // (never so fast a step goes through a wall)
@@ -313,6 +329,7 @@ public final class Ragdoll {
                 for (int a = 0; a < N; a++)
                     for (int b = a + 1; b < N; b++) if (!JOINED[a][b]) keep(a, b, 0.2, true);
                 for (double[] c : CLEAR) keep((int) c[0], (int) c[1], c[2], true);
+                volume();
                 hinges();
             }
             for (int i = 0; i < N; i++) collide(w, i);
@@ -324,6 +341,7 @@ public final class Ragdoll {
             }
         }
         crash(w);
+        if (rollsOnLanding && !rolled && age > 0.08f && supported(w)) roll(h);
         double speed = moved / N / (steps * h);
         still = speed < 0.35 ? still + dt : 0;
         // In water the body floats up and lies there a while (about 3 s) before it comes round.
@@ -380,6 +398,174 @@ public final class Ragdoll {
         hinge(LHIP, LK, LF, fx, fy, fz, 1);
         hinge(RS, RE, RH, fx, fy, fz, -1);
         hinge(LS, LE, LH, fx, fy, fz, -1);
+    }
+
+    /**
+     * Dead: no one's holding the arms and legs bent any more, so they fall out long (over the first moments,
+     * not in a snap), and the body flies, hits and bounces as one weight rather than a bag of loose parts.
+     */
+    void layOut() {
+        dead = true;
+        spanFrom = span.clone();
+    }
+
+    /** Pulls every point's speed part way to the speed it'd have if the body were one rigid thing (its
+     *  centre's speed plus its spin): limbs ride with the body instead of flailing on their own. */
+    private void together(double k) {
+        double cx = 0, cy = 0, cz = 0, vx = 0, vy = 0, vz = 0;
+        for (int i = 0; i < N; i++) {
+            cx += x[i]; cy += y[i]; cz += z[i];
+            vx += x[i] - px[i]; vy += y[i] - py[i]; vz += z[i] - pz[i];
+        }
+        cx /= N; cy /= N; cz /= N; vx /= N; vy /= N; vz /= N;
+        double lx = 0, ly = 0, lz = 0, in = 0;
+        for (int i = 0; i < N; i++) {
+            double rx = x[i] - cx, ry = y[i] - cy, rz = z[i] - cz;
+            double ux = x[i] - px[i] - vx, uy = y[i] - py[i] - vy, uz = z[i] - pz[i] - vz;
+            lx += ry * uz - rz * uy;
+            ly += rz * ux - rx * uz;
+            lz += rx * uy - ry * ux;
+            in += rx * rx + ry * ry + rz * rz;
+        }
+        if (in < 1e-6) return;
+        double wx = lx / in, wy = ly / in, wz = lz / in;
+        for (int i = 0; i < N; i++) {
+            double rx = x[i] - cx, ry = y[i] - cy, rz = z[i] - cz;
+            double tx = vx + wy * rz - wz * ry, ty = vy + wz * rx - wx * rz, tz = vz + wx * ry - wy * rx;
+            double ux = x[i] - px[i], uy = y[i] - py[i], uz = z[i] - pz[i];
+            ux += (tx - ux) * k; uy += (ty - uy) * k; uz += (tz - uz) * k;
+            px[i] = x[i] - ux;
+            py[i] = y[i] - uy;
+            pz[i] = z[i] - uz;
+        }
+    }
+
+    // ---- the body has volume ----
+
+    /** Arm and leg pieces: {from, to}. */
+    private static final int[][] SEGS = {{RS, RE}, {RE, RH}, {LS, LE}, {LE, LH}, {RHIP, RK}, {RK, RF}, {LHIP, LK}, {LK, LF}};
+    private static final double PXM = 0.9375 / 16;
+
+    /**
+     * Solid parts: no arm or leg passes into the torso (an 8 x 12 x 4 pixel block, the limb's own thickness
+     * around it), and no limb through another (two 4-pixel limbs can only lie side by side). A limb pushed
+     * out of the torso is moved most of the way itself; the torso gives a little.
+     */
+    private void volume() {
+        double ox = (x[NECK] + x[PELVIS]) / 2, oy = (y[NECK] + y[PELVIS]) / 2, oz = (z[NECK] + z[PELVIS]) / 2;
+        double ux = x[NECK] - x[PELVIS], uy = y[NECK] - y[PELVIS], uz = z[NECK] - z[PELVIS];
+        double ul = Math.sqrt(ux * ux + uy * uy + uz * uz);
+        if (ul < 1e-4) return;
+        ux /= ul; uy /= ul; uz /= ul;
+        double rx = x[LS] - x[RS] + x[LHIP] - x[RHIP], ry = y[LS] - y[RS] + y[LHIP] - y[RHIP], rz = z[LS] - z[RS] + z[LHIP] - z[RHIP];
+        double t = rx * ux + ry * uy + rz * uz;
+        rx -= ux * t; ry -= uy * t; rz -= uz * t;
+        double rl = Math.sqrt(rx * rx + ry * ry + rz * rz);
+        if (rl < 1e-4) return;
+        rx /= rl; ry /= rl; rz /= rl;
+        double fx = uy * rz - uz * ry, fy = uz * rx - ux * rz, fz = ux * ry - uy * rx;
+        double hu = ul / 2, hr = 4 * PXM + 1.6 * PXM, hf = 2 * PXM + 1.8 * PXM;
+        double[] ax = {rx, ry, rz}, ay = {ux, uy, uz}, az = {fx, fy, fz};
+        for (int[] sg : SEGS) {
+            boolean rooted = sg[0] == RS || sg[0] == LS || sg[0] == RHIP || sg[0] == LHIP;
+            // the end of the piece, and its middle (a forearm across the chest with both ends out still counts)
+            for (int k = 0; k < 2; k++) {
+                if (k == 1 && rooted) continue; // (the upper half starts at the torso's own corner)
+                double px0 = k == 0 ? x[sg[1]] : (x[sg[0]] + x[sg[1]]) / 2, py0 = k == 0 ? y[sg[1]] : (y[sg[0]] + y[sg[1]]) / 2, pz0 = k == 0 ? z[sg[1]] : (z[sg[0]] + z[sg[1]]) / 2;
+                double dx = px0 - ox, dy = py0 - oy, dz = pz0 - oz;
+                double a = dx * rx + dy * ry + dz * rz, b = dx * ux + dy * uy + dz * uz, c = dx * fx + dy * fy + dz * fz;
+                double pa = hr - Math.abs(a), pb = hu - Math.abs(b), pc = hf - Math.abs(c);
+                if (pa <= 0 || pb <= 0 || pc <= 0) continue;
+                // out the shortest way (never out past the neck or hips: those are where limbs join it)
+                double[] dir;
+                double depth;
+                if (pa < pc) { dir = ax; depth = pa * Math.signum(a == 0 ? (sg[0] == RS || sg[0] == RE || sg[0] == RHIP || sg[0] == RK ? -1 : 1) : a); }
+                else { dir = az; depth = pc * Math.signum(c == 0 ? 1 : c); }
+                double mx = dir[0] * depth, my = dir[1] * depth, mz = dir[2] * depth;
+                if (k == 0) shove(sg[1], mx * 0.85, my * 0.85, mz * 0.85);
+                else {
+                    shove(sg[0], mx * 0.85, my * 0.85, mz * 0.85);
+                    shove(sg[1], mx * 0.85, my * 0.85, mz * 0.85);
+                }
+                for (int q : new int[] {NECK, PELVIS, RS, LS, RHIP, LHIP}) shove(q, -mx * 0.15 / 3, -my * 0.15 / 3, -mz * 0.15 / 3);
+            }
+        }
+        // limb through limb
+        for (int i = 0; i < SEGS.length; i++)
+            for (int j = i + 1; j < SEGS.length; j++) {
+                if (i / 2 == j / 2) continue; // same limb
+                apart(SEGS[i][0], SEGS[i][1], SEGS[j][0], SEGS[j][1], 3.6 * PXM, SEGS[i][0] == RS || SEGS[i][0] == LS || SEGS[i][0] == RHIP || SEGS[i][0] == LHIP,
+                    SEGS[j][0] == RS || SEGS[j][0] == LS || SEGS[j][0] == RHIP || SEGS[j][0] == LHIP);
+            }
+    }
+
+    private void shove(int i, double dx, double dy, double dz) {
+        x[i] += dx;
+        y[i] += dy;
+        z[i] += dz;
+    }
+
+    /** Two limb pieces (a-b, c-d) at least `min` apart at their closest; a rooted piece's root stays put. */
+    private void apart(int a, int b, int c, int d, double min, boolean rootAB, boolean rootCD) {
+        double d1x = x[b] - x[a], d1y = y[b] - y[a], d1z = z[b] - z[a];
+        double d2x = x[d] - x[c], d2y = y[d] - y[c], d2z = z[d] - z[c];
+        double rx = x[a] - x[c], ry = y[a] - y[c], rz = z[a] - z[c];
+        double A = d1x * d1x + d1y * d1y + d1z * d1z, E = d2x * d2x + d2y * d2y + d2z * d2z, F = d2x * rx + d2y * ry + d2z * rz;
+        if (A < 1e-8 || E < 1e-8) return;
+        double C = d1x * rx + d1y * ry + d1z * rz, B = d1x * d2x + d1y * d2y + d1z * d2z;
+        double den = A * E - B * B;
+        double s = den > 1e-9 ? MathHelper.clamp((B * F - C * E) / den, 0, 1) : 0;
+        double t = (B * s + F) / E;
+        if (t < 0) { t = 0; s = MathHelper.clamp(-C / A, 0, 1); }
+        else if (t > 1) { t = 1; s = MathHelper.clamp((B - C) / A, 0, 1); }
+        double qx = x[a] + d1x * s - (x[c] + d2x * t), qy = y[a] + d1y * s - (y[c] + d2y * t), qz = z[a] + d1z * s - (z[c] + d2z * t);
+        double dist = Math.sqrt(qx * qx + qy * qy + qz * qz);
+        if (dist >= min) return;
+        if (dist < 1e-5) { qx = 0; qy = 1; qz = 0; dist = 1; }
+        double k = (min - (dist >= 1 ? 0 : dist)) / dist * 0.5;
+        if (dist == 1 && qy == 1) k = min * 0.5;
+        // each piece moves its share, split between its ends by where along it the contact is
+        double wa = rootAB ? 0 : 1 - s, wb = s * (rootAB ? 1.6 : 1), wc = rootCD ? 0 : 1 - t, wd = t * (rootCD ? 1.6 : 1);
+        shove(a, qx * k * wa, qy * k * wa, qz * k * wa);
+        shove(b, qx * k * wb, qy * k * wb, qz * k * wb);
+        shove(c, -qx * k * wc, -qy * k * wc, -qz * k * wc);
+        shove(d, -qx * k * wd, -qy * k * wd, -qz * k * wd);
+    }
+
+    /**
+     * A body that dies on its feet and goes down moving doesn't stop dead where it lands: it rolls over with
+     * what it carried, once (the ground's grip turns its slide into a tumble), then lies.
+     */
+    private void roll(double h) {
+        rolled = true;
+        double cx = 0, cy = 0, cz = 0, vx = 0, vz = 0;
+        for (int i = 0; i < N; i++) {
+            cx += x[i]; cy += y[i]; cz += z[i];
+            vx += (x[i] - px[i]) / h;
+            vz += (z[i] - pz[i]) / h;
+        }
+        cx /= N; cy /= N; cz /= N; vx /= N; vz /= N;
+        double sp = Math.sqrt(vx * vx + vz * vz);
+        double dx, dz;
+        if (sp > 0.4) { dx = vx / sp; dz = vz / sp; }
+        else { // barely moving: it rolls off its own side (the way the shoulders are lower)
+            double sx = x[LS] - x[RS], sz = z[LS] - z[RS], sl = Math.sqrt(sx * sx + sz * sz);
+            if (sl < 1e-4) return;
+            double side = y[LS] < y[RS] ? 1 : -1;
+            dx = sx / sl * side; dz = sz / sl * side;
+        }
+        // Spin about the axis lying across the way it goes (up x dir), faster the faster it came in.
+        double w = MathHelper.clamp(2.2 + sp * 0.9, 2.2, 6.5);
+        double axx = dz, axz = -dx; // up x dir = (dz, 0, -dx)
+        for (int i = 0; i < N; i++) {
+            double ox = x[i] - cx, oy = y[i] - cy, oz = z[i] - cz;
+            // w * (axis x r), axis = (axx, 0, axz)
+            double rvx = (0 * oz - axz * oy), rvy = (axz * ox - axx * oz), rvz = (axx * oy - 0 * ox);
+            double lift = 0.9; // a little up, so it goes over rather than ploughing in
+            px[i] -= (rvx * w) * h;
+            py[i] -= (rvy * w + lift) * h;
+            pz[i] -= (rvz * w) * h;
+        }
     }
 
     private void hinge(int a, int m, int b, double fx, double fy, double fz, double sign) {
@@ -706,7 +892,7 @@ public final class Ragdoll {
         double keepT = vt > 1e-9 ? Math.max(0, 1 - MU * into / vt) : 0;
         v[a1] *= keepT;
         v[a2] *= keepT;
-        v[axis] = inward ? -rebound(vn) : v[axis];
+        v[axis] = inward ? -(dead ? deadBounce(vn) : rebound(vn)) : v[axis];
         x[i] = pos[0];
         y[i] = pos[1];
         z[i] = pos[2];
@@ -721,6 +907,13 @@ public final class Ragdoll {
      * (a little more the harder the hit, up to 45 %); below that nothing. Returned as the
      * speed into the surface times the share that comes back out.
      */
+    /** A dead weight hitting the floor: it comes back up off it (less each time), the whole body with it. */
+    private static double deadBounce(double v) {
+        double s = Math.abs(v) * 240;
+        if (s < 2.2) return 0;
+        return v * Math.min(0.42, 0.22 + (s - 2.2) * 0.03);
+    }
+
     private static double rebound(double v) {
         double s = Math.abs(v) * 240; // m/s
         if (s < 4) return 0;

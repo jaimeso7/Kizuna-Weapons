@@ -146,7 +146,11 @@ public final class Corpses {
         Ragdoll.nextCombat = true;
         Ragdoll.start(body, last == null ? new Pose() : last, by, fling);
         Ragdoll r = Ragdoll.of(body);
-        if (r != null) r.followsOwner = true; // never gets up: only its own physics, until it fades
+        if (r != null) {
+            r.followsOwner = true; // never gets up: only its own physics, until it fades
+            r.rollsOnLanding = true;
+            r.layOut();
+        }
         Ragdoll.stop(dead);
     }
 

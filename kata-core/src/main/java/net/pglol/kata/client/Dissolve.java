@@ -14,7 +14,6 @@ import net.minecraft.entity.LivingEntity;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
-import org.joml.Matrix4f;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -280,8 +279,8 @@ public final class Dissolve {
 
     static void render(MatrixStack ms, VertexConsumerProvider vcp, Vec3d cam) {
         if (CLOUDS.isEmpty()) return;
-        VertexConsumer vc = vcp.getBuffer(RenderLayer.getDebugQuads());
-        Matrix4f m = ms.peek().getPositionMatrix();
+        VertexConsumer vc = vcp.getBuffer(RenderLayer.getEntityTranslucent(white()));
+        MatrixStack.Entry m = ms.peek();
         float time = System.nanoTime() / 1e9f;
         for (Iterator<Cloud> it = CLOUDS.iterator(); it.hasNext(); ) {
             Cloud c = it.next();
@@ -292,7 +291,7 @@ public final class Dissolve {
             }
             Vec3d d = c.anchor != null ? c.anchor.getLerpedPos(MinecraftClient.getInstance().getRenderTickCounter().getTickDelta(false)).subtract(c.from) : Vec3d.ZERO;
             float wave = MathHelper.clamp(age / (c.length * 0.75f), 0, 1.2f);
-            float lit = light(c, d);
+            int lit = light(c, d);
             for (int i = 0; i < c.n; i++) {
                 // How far this pixel is through its own flight (0 on the body, 1 gone into the air).
                 float local = (wave - c.when[i]) / 0.42f;
@@ -310,8 +309,8 @@ public final class Dissolve {
                 float flare = e < 0.04f ? e / 0.04f : Math.max(0, 1 - (e - 0.04f) / 0.16f);
                 float ash = MathHelper.clamp((e - 0.03f) / 0.14f, 0, 1);
                 int sr = (skin >> 16) & 0xFF, sg = (skin >> 8) & 0xFF, sb = skin & 0xFF;
-                float grey = 0.35f + 0.4f * sd;
-                float r = MathHelper.lerp(ash, sr / 255f * lit, grey * lit), g = MathHelper.lerp(ash, sg / 255f * lit, grey * lit), b = MathHelper.lerp(ash, sb / 255f * lit, grey * lit * 1.03f);
+                float grey = sd < 0.6f ? 0.13f + 0.2f * sd : 0.3f + 0.35f * (sd - 0.6f); // mostly charcoal, some pale flakes
+                float r = MathHelper.lerp(ash, sr / 255f, grey), g = MathHelper.lerp(ash, sg / 255f, grey), b = MathHelper.lerp(ash, sb / 255f, grey * 1.04f);
                 r = MathHelper.lerp(flare * 0.75f, r, 1.0f);
                 g = MathHelper.lerp(flare * 0.75f, g, 0.55f);
                 b = MathHelper.lerp(flare * 0.75f, b, 0.18f);
@@ -319,42 +318,54 @@ public final class Dissolve {
                 if (alpha <= 0.01f) continue;
                 // Exactly its pixel on the body (a hair over, so the seams close); flakes of ash, shrinking, off it.
                 float size = c.sz[i] * 1.03f * (1 - 0.7f * e) * MathHelper.lerp(Math.min(1, e * 5), 1, 0.7f + 0.5f * sd);
-                cube(vc, m, (float) (x - cam.x), (float) (y - cam.y), (float) (z - cam.z), size * 0.5f, r, g, b, alpha);
+                // (burning, it gives its own light; ash and skin take the world's)
+                int l = flare > 0.25f ? net.minecraft.client.render.LightmapTextureManager.MAX_LIGHT_COORDINATE : lit;
+                cube(vc, m, (float) (x - cam.x), (float) (y - cam.y), (float) (z - cam.z), size * 0.5f, r, g, b, alpha, l);
             }
         }
     }
 
-    /** How lit the body is where it stands (as the world lights it: sky by the time of day, and torches), so
-     *  its pixels on it are the shade the body itself is drawn. */
-    private static float light(Cloud c, Vec3d d) {
+    /** The world's light where the body is (sky and torches, as the lightmap and shaders light an entity). */
+    private static int light(Cloud c, Vec3d d) {
         MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc.world == null || c.n == 0) return 1;
-        net.minecraft.util.math.BlockPos at = net.minecraft.util.math.BlockPos.ofFloored(c.hx[0] + d.x, c.hy[0] + d.y + 0.3, c.hz[0] + d.z);
-        int block = mc.world.getLightLevel(net.minecraft.world.LightType.BLOCK, at);
-        int sky = mc.world.getLightLevel(net.minecraft.world.LightType.SKY, at) - mc.world.getAmbientDarkness();
-        float br = net.minecraft.world.dimension.DimensionType.getBrightness(mc.world.getDimension(), Math.max(0, Math.max(block, sky)));
-        return MathHelper.lerp(br, 0.22f, 1f);
+        if (mc.world == null || c.n == 0) return net.minecraft.client.render.LightmapTextureManager.MAX_LIGHT_COORDINATE;
+        return net.minecraft.client.render.WorldRenderer.getLightmapCoordinates(mc.world,
+            net.minecraft.util.math.BlockPos.ofFloored(c.hx[0] + d.x, c.hy[0] + d.y + 0.3, c.hz[0] + d.z));
     }
 
-    /** A tiny cube, lit from above (top brightest, sides a step down, the bottom darkest). */
-    private static void cube(VertexConsumer vc, Matrix4f m, float x, float y, float z, float h, float r, float g, float b, float a) {
+    /** A plain white texture: the pixels are drawn as an entity is (lit, shaded, shadered), coloured per vertex. */
+    private static Identifier white;
+
+    private static Identifier white() {
+        if (white == null) {
+            NativeImage img = new NativeImage(1, 1, false);
+            img.setColor(0, 0, 0xFFFFFFFF);
+            white = Identifier.of("kata_core", "dissolve_white");
+            MinecraftClient.getInstance().getTextureManager().registerTexture(white, new net.minecraft.client.texture.NativeImageBackedTexture(img));
+        }
+        return white;
+    }
+
+    /** A tiny cube, drawn as entity faces (normals out, so it's lit and shaded the way the body is). */
+    private static void cube(VertexConsumer vc, MatrixStack.Entry m, float x, float y, float z, float h, float r, float g, float b, float a, int light) {
+        int c = ((int) (MathHelper.clamp(a, 0, 1) * 255) << 24) | ((int) (MathHelper.clamp(r, 0, 1) * 255) << 16)
+            | ((int) (MathHelper.clamp(g, 0, 1) * 255) << 8) | (int) (MathHelper.clamp(b, 0, 1) * 255);
         float x0 = x - h, x1 = x + h, y0 = y - h, y1 = y + h, z0 = z - h, z1 = z + h;
-        face(vc, m, r, g, b, a, 1f, x0, y1, z0, x0, y1, z1, x1, y1, z1, x1, y1, z0);   // top
-        face(vc, m, r, g, b, a, 0.55f, x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1); // bottom
-        face(vc, m, r, g, b, a, 0.86f, x0, y0, z0, x0, y1, z0, x1, y1, z0, x1, y0, z0);  // north
-        face(vc, m, r, g, b, a, 0.86f, x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1);  // south
-        face(vc, m, r, g, b, a, 0.8f, x0, y0, z0, x0, y0, z1, x0, y1, z1, x0, y1, z0);  // west
-        face(vc, m, r, g, b, a, 0.8f, x1, y0, z0, x1, y1, z0, x1, y1, z1, x1, y0, z1);  // east
+        face(vc, m, c, light, 0, 1, 0, x0, y1, z0, x0, y1, z1, x1, y1, z1, x1, y1, z0);
+        face(vc, m, c, light, 0, -1, 0, x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1);
+        face(vc, m, c, light, 0, 0, -1, x0, y0, z0, x0, y1, z0, x1, y1, z0, x1, y0, z0);
+        face(vc, m, c, light, 0, 0, 1, x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1);
+        face(vc, m, c, light, -1, 0, 0, x0, y0, z0, x0, y0, z1, x0, y1, z1, x0, y1, z0);
+        face(vc, m, c, light, 1, 0, 0, x1, y0, z0, x1, y1, z0, x1, y1, z1, x1, y0, z1);
     }
 
-    private static void face(VertexConsumer vc, Matrix4f m, float r, float g, float b, float a, float shade,
+    private static void face(VertexConsumer vc, MatrixStack.Entry m, int c, int light, float nx, float ny, float nz,
                              float ax, float ay, float az, float bx, float by, float bz, float cx, float cy, float cz, float dx, float dy, float dz) {
-        int c = ((int) (MathHelper.clamp(a, 0, 1) * 255) << 24) | ((int) (MathHelper.clamp(r * shade, 0, 1) * 255) << 16)
-            | ((int) (MathHelper.clamp(g * shade, 0, 1) * 255) << 8) | (int) (MathHelper.clamp(b * shade, 0, 1) * 255);
-        vc.vertex(m, ax, ay, az).color(c);
-        vc.vertex(m, bx, by, bz).color(c);
-        vc.vertex(m, cx, cy, cz).color(c);
-        vc.vertex(m, dx, dy, dz).color(c);
+        int ov = net.minecraft.client.render.OverlayTexture.DEFAULT_UV;
+        vc.vertex(m, ax, ay, az).color(c).texture(0.5f, 0.5f).overlay(ov).light(light).normal(m, nx, ny, nz);
+        vc.vertex(m, bx, by, bz).color(c).texture(0.5f, 0.5f).overlay(ov).light(light).normal(m, nx, ny, nz);
+        vc.vertex(m, cx, cy, cz).color(c).texture(0.5f, 0.5f).overlay(ov).light(light).normal(m, nx, ny, nz);
+        vc.vertex(m, dx, dy, dz).color(c).texture(0.5f, 0.5f).overlay(ov).light(light).normal(m, nx, ny, nz);
     }
 
     // ---- who's arriving, who's leaving ----
