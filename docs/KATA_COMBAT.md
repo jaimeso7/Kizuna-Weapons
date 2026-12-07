@@ -56,3 +56,17 @@ The rules every fighter (player or NPC) is held to. Code: `kata-core/.../Fightin
 - A heavy met on the guard drives the blocker back along its line (and their body shows the shove).
 - Squared up (locked on or in a fight), backing straight off is 38% slower (players and NPCs).
 - Knocked-down bodies only start getting up once they're lying on something.
+
+## Free flow
+- In the thick of a fight (you landed a hit in the last 2.2 s, or someone's winding up at you), a light
+  thrown at a fighter up to 7.5 blocks away within ~35° of your look carries you across to them.
+
+## Finishing blows and deaths
+- The blow that kills (or knocks out, in a bout) slows the world for both fighters, lands with a heavy
+  jolt and calls K.O.; a dead body is sent the way the blow drove it.
+- Deaths: no red flash, no tipping over. The one who died is hidden and a body is left in their place
+  (dressed as they were), limp from their last pose and flung by the killing blow: a ragdoll that never
+  gets up. It lies 16 s, then sinks into the ground over 3 s in a drift of ash. At most 16 bodies at once.
+- The warning is on the attacker's nameplate: a bold `!` (`!!` for a heavy), the plate edged gold or red,
+  flashing once it's in the counter's window. Out of view: large outlined chevrons at the screen's edge,
+  sized to the screen.
