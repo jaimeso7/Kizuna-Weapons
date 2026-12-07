@@ -3531,7 +3531,8 @@ public final class Fight {
         } else if (k < 0 && chambered(m)) {
             // A punch's load: the fist drawn back to the ribs on its own side, the elbow out and behind (the
             // shoulder and hip coiled with it), never folded up by the face.
-            fist = new Vector3f(guardFist).lerp(chamber(m, out_), Math.min(1, -k / 0.45f));
+            // (Placed against the chest as it's turned and coiled, so the load sits right whatever the twist.)
+            fist = new Vector3f(guardFist).lerp(Animator.armFrame(out).transformPosition(chamber(m, out_)), Math.min(1, -k / 0.45f));
         } else if (k < 0) {
             Vector3f back = new Vector3f(guardFist).sub(aim).normalize().mul(6 * -k); // drawn back, away from them
             fist = new Vector3f(guardFist).add(back);
@@ -3559,9 +3560,11 @@ public final class Fight {
             // Loaded, the elbow out and back behind the body; driving through, down and a little out beneath the
             // fist (the arm extends straight along its line, the elbow never tucked against the ribs).
             float ld = k < 0 ? Math.min(1, -k / 0.45f) : 0;
-            pole = new Vector3f(out_ * 0.7f, 0.75f, 0.2f).lerp(new Vector3f(out_ * 1f, 0.3f, 0.85f), ld);
+            Vector3f loaded = m.path() == Path.OVERHAND ? new Vector3f(out_, -0.5f, 0.6f) : new Vector3f(out_, -0.1f, 0.35f);
+            pole = new Vector3f(out_ * 0.7f, 0.75f, 0.2f).lerp(loaded, ld);
         }
         Animator.reach(out, arm, fore, shoulder, fist, frame, 1, pole);
+        if (mine(p) && wind > 0) HitDebug.charge(m, wind, k, out, right);
         if (wind_ && m.heavy() && m.path() == Path.PALM) {
             // Tempest palm: both palms driven out together, side by side.
             Bone oArm = right ? Bone.LEFT_ARM : Bone.RIGHT_ARM, oFore = right ? Bone.LEFT_FOREARM : Bone.RIGHT_FOREARM;
@@ -4020,9 +4023,13 @@ public final class Fight {
         return !m.leg() && !whirlwind(m) && (m.path() == Path.STRAIGHT || m.path() == Path.PALM || m.path() == Path.SUPERMAN || m.path() == Path.OVERHAND);
     }
 
-    /** Where the fist loads to (model pixels): beside the ribs on its own side, behind the body's line; an overhand higher, by the ear. */
+    /**
+     * Where the fist loads to, against the chest (model pixels, y down, forward -z): the upper arm out
+     * to the side from the shoulder, a touch low and back, and the forearm bent forward from the elbow, the
+     * fist out ahead of it at chest height (cocked, ready to drive). An overhand cocks higher, by the ear.
+     */
     private static Vector3f chamber(Move m, float out_) {
-        return m.path() == Path.OVERHAND ? new Vector3f(out_ * 6f, -1.5f, 4.5f) : new Vector3f(out_ * 5.5f, 5f, 3.8f);
+        return m.path() == Path.OVERHAND ? new Vector3f(out_ * 7.5f, -2f, 1.5f) : new Vector3f(out_ * 7f, 3.8f, -5f);
     }
 
     private static float strikeK(Move m, float u, float c, float end, float hold, int hit, float wind) {

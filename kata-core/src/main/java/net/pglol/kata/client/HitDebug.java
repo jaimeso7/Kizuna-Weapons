@@ -10,6 +10,8 @@ import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.util.math.Vec3d;
 import net.pglol.kata.Fighting.Move;
+import net.pglol.kata.rig.Bone;
+import net.pglol.kata.rig.Pose;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -81,6 +83,31 @@ public final class HitDebug {
     /** What the server made of it (Fight's debug reply). */
     static void server(String s) {
         if (on()) log("  server: " + s);
+    }
+
+    private static long chargeLogged;
+
+    /** Charging a heavy (with /kdebug on): the arm as it's drawn, once a second, to the log file only. */
+    static void charge(Move m, float wind, float k, Pose out, boolean right) {
+        if (!on() || System.nanoTime() - chargeLogged < 1_000_000_000L) return;
+        chargeLogged = System.nanoTime();
+        org.joml.Vector3f[] j = Ragdoll.joints(out);
+        int sh = right ? Ragdoll.RS : Ragdoll.LS, el = right ? Ragdoll.RE : Ragdoll.LE, ha = right ? Ragdoll.RH : Ragdoll.LH;
+        Bone arm = right ? Bone.RIGHT_ARM : Bone.LEFT_ARM, fore = right ? Bone.RIGHT_FOREARM : Bone.LEFT_FOREARM;
+        String s = String.format(Locale.ROOT,
+            "charge %s %s wind=%.2f k=%.2f chest(p/y/r)=%.0f/%.0f/%.0f root(y)=%.0f arm(p/y/r)=%.0f/%.0f/%.0f fore(p)=%.0f shoulder=%s elbow=%s hand=%s",
+            m.name(), right ? "right" : "left", wind, k, out.get(Bone.CHEST, Pose.PITCH), out.get(Bone.CHEST, Pose.YAW), out.get(Bone.CHEST, Pose.ROLL),
+            out.get(Bone.ROOT, Pose.YAW), out.get(arm, Pose.PITCH), out.get(arm, Pose.YAW), out.get(arm, Pose.ROLL), out.get(fore, Pose.PITCH),
+            v(j[sh]), v(j[el]), v(j[ha]));
+        MinecraftClient mc = MinecraftClient.getInstance();
+        try {
+            Files.writeString(mc.runDirectory.toPath().resolve("kata_hits.log"), java.time.LocalTime.now().withNano(0) + " " + s + System.lineSeparator(),
+                StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+        } catch (IOException ignored) { }
+    }
+
+    private static String v(org.joml.Vector3f a) {
+        return String.format(Locale.ROOT, "(%.1f %.1f %.1f)", a.x, a.y, a.z);
     }
 
     private static void log(String s) {
