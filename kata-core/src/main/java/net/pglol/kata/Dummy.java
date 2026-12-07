@@ -211,6 +211,8 @@ public class Dummy extends PathAwareEntity {
      * back at their spot a while later.
      */
     public boolean mortal = true;
+    /** A sparring partner (/kata spar): gone once it's beaten or left alone. */
+    public boolean spar;
     public boolean respawn = true;
     /** How good it is: 0 shodan, 1 normal, 2 expert (the town's), 3 master. Reads, reactions, parries, counters. */
     public int skill = 2;
@@ -534,6 +536,10 @@ public class Dummy extends PathAwareEntity {
         if (Grapple.busy(this)) getNavigation().stop(); // caught in a hold (or holding one): it goes where it's taken
         else if (foe != null) fight(foe);
         else {
+            if (spar && age - foughtAt > 200) {
+                discard(); // the spar's over for it
+                return;
+            }
             setSprinting(false);
             runFacing = Float.NaN;
             // Back to its spot, then stands easy and rests.
@@ -671,6 +677,14 @@ public class Dummy extends PathAwareEntity {
                 if (random.nextFloat() < will) {
                     phase(Phase.ENTER);
                     claim(foe, 50);
+                    // Now and then from out at the edge, it comes in through the air: a leap in, the strike thrown
+                    // on the way down (one to read and meet, or to step out from under).
+                    if (skill >= 1 && rDist > 2.8 && rDist < 5 && isOnGround() && random.nextFloat() < 0.12f + 0.05f * skill) {
+                        Vec3d in = new Vec3d(foe.getX() - getX(), 0, foe.getZ() - getZ()).normalize();
+                        setVelocity(in.x * 0.42, 0.44, in.z * 0.42);
+                        velocityModified = true;
+                        airCooldown = 4;
+                    }
                 }
                 else if (random.nextFloat() < 0.2f) circle = -circle;
             }

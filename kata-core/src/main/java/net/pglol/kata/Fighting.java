@@ -541,7 +541,12 @@ public final class Fighting {
             // and the strike's path.
             relayAround(victim, KataNet.BLOCKED, (side > 0 ? 1 : 0) | (striking != null ? (striking.path().ordinal() + 1) << 1 : 0) | by.getId() << 6);
             if (victim instanceof Dummy d) d.blocked(side);
-            shove(victim, new Vec3d(-to.x / len, 0, -to.z / len), 0.1 + amount * 0.012); // the guard gives ground
+            // The guard gives ground: a heavy met on it drives them back along its line (they're shoved, and
+            // their screen shows it: braced, sliding back).
+            boolean heavyIn = striking != null && striking.heavy();
+            Vec3d back = striking != null && by != null ? drive(striking, new Vec3d(-to.x / len, 0, -to.z / len), strikeRight == null || strikeRight) : new Vec3d(-to.x / len, 0, -to.z / len);
+            shove(victim, back, (heavyIn ? 0.42 : 0.1) + amount * 0.012);
+            if (heavyIn) relayAround(victim, KataNet.BLOCK_PUSH, Math.round(MathHelper.clamp(amount / 10f, 0.3f, 1f) * 100));
             refusal = 10;
             if (halfIn) {
                 chip = true;
@@ -1493,15 +1498,18 @@ public final class Fighting {
         final float sh = shove;
         if (down) {
             // Sent flying: a couple of body lengths from a standing blow, much further off a run.
-            Vec3d kv = look.multiply(sh * 0.95 + charge * 1.4).add(0, 0.2 + m.lift() * 0.6 + charge * 0.3, 0);
-            afterStop(t, stop, () -> knockdown(t, kv, 0.6 + charge * 1.4, 0.5));
+            // A full heavy launches them: off their feet and flying, limp, the way it drove (a fully held one
+            // a good few body lengths).
+            double full = m.heavy() ? Math.max(0, (power - 0.7) / 0.3) : 0;
+            Vec3d kv = look.multiply(sh * 1.25 + 0.3 + 0.55 * full + charge * 1.4).add(0, 0.3 + 0.2 * full + m.lift() * 0.6 + charge * 0.3, 0);
+            afterStop(t, stop, () -> knockdown(t, kv, 0.95 + 0.6 * full + charge * 1.4, 0.75));
         } else {
             // A light hit doesn't push anyone away: it snaps the body (the reaction) and roots them there for
             // the hitstun, so the next strike in the string finds them where they stood. A heavy pushes them
             // back across the ground once the hit-stop lets go, harder the longer it was held. Only
             // knockdowns send anyone flying.
             Vec3d flat = new Vec3d(look.x, 0, look.z);
-            double k = m.heavy() ? 0.38 + 0.45 * power : 0.16; // a light: a step back, still in range (the striker follows in)
+            double k = m.heavy() ? 0.5 + 0.6 * power : 0.22; // a light: a step back, still in range (the striker follows in)
             float lift0 = m.lift() > 0 ? m.lift() * (m.heavy() ? 0.6f + 0.6f * power : 1) : 0;
             // An uppercut under the chin rocks them up onto their toes (a little air under the heels).
             final float lift = m.path() == Path.UPPER && part == Part.HEAD ? Math.max(lift0, m.heavy() ? 0.2f : 0.12f) : lift0;

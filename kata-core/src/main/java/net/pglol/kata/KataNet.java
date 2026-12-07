@@ -192,6 +192,8 @@ public final class KataNet {
     public static final int COMBO = 71;
     /** Client -> server (Fight, a: the attacker): a counter, read off their wind-up at you. */
     public static final int COUNTER_REQ = 72;
+    /** Server -> everyone (FightOf, a: strength in percent): a heavy met on the guard drove them back. */
+    public static final int BLOCK_PUSH = 73;
     /** Powers and skills (see net.pglol.kata.api.Skills). Server -> the player: SKILL_RANK (a: ability << 8 | rank),
      * SKILL_POINTS, SKILL_LEVEL, SKILL_SLOT (a: slot << 16 | ability + 1), SKILL_COOL (a: slot << 16 | ticks), SKILL_RESET,
      * STYLE_TEACH (a: style). Client -> server (Fight): SKILL_LEARN (a: ability), SKILL_USE (a: slot), SKILL_SLOT (a: slot, b: ability + 1). */

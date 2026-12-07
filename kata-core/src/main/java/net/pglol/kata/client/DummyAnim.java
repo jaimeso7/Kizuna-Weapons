@@ -251,9 +251,29 @@ public final class DummyAnim {
         float run = d.isSprinting() && speed > 0.55f ? MathHelper.clamp((speed - 0.55f) / 0.25f, 0, 1) : 0;
         float phase = d.limbAnimator.getPos(td) * 0.6662f;
         float c = MathHelper.cos(phase), sn = MathHelper.sin(phase);
-        float stride = (squared && run == 0 ? 22 : 32) + 26 * run;
+        // Which way it's really going against the way it faces: squared up and going sideways (circling,
+        // stepping off the line), the feet side-step (the leading one out, the other closing to it), never a
+        // forward stride sliding sideways across the floor.
+        float by = MathHelper.lerpAngleDegrees(td, d.prevBodyYaw, d.bodyYaw);
+        net.minecraft.util.math.Vec3d fw = net.minecraft.util.math.Vec3d.fromPolar(0, by);
+        double vx = d.getX() - d.prevX, vz = d.getZ() - d.prevZ;
+        double along = vx * fw.x + vz * fw.z, side = vx * -fw.z + vz * fw.x; // + to its right
+        float sideK = squared && run == 0 ? (float) MathHelper.clamp(Math.abs(side) / (Math.abs(along) + Math.abs(side) + 1e-4), 0, 1) : 0;
+        float stride = ((squared && run == 0 ? 22 : 32) + 26 * run) * (1 - 0.9f * sideK);
         o.set(Bone.RIGHT_LEG, Pose.PITCH, o.get(Bone.RIGHT_LEG, Pose.PITCH) * (1 - w) + c * stride * w);
         o.set(Bone.LEFT_LEG, Pose.PITCH, o.get(Bone.LEFT_LEG, Pose.PITCH) * (1 - w) - c * stride * w);
+        if (sideK > 0.05f) {
+            float sgn = side > 0 ? 1 : -1, out = Math.max(0, sn), in = Math.max(0, -sn), k = sideK * w;
+            // (+roll takes the right leg out to its right; the left mirrors.)
+            float rRoll = sgn > 0 ? 15 * out : -6 * in, lRoll = sgn > 0 ? 6 * in : -15 * out;
+            o.set(Bone.RIGHT_LEG, Pose.ROLL, o.get(Bone.RIGHT_LEG, Pose.ROLL) + rRoll * k);
+            o.set(Bone.LEFT_LEG, Pose.ROLL, o.get(Bone.LEFT_LEG, Pose.ROLL) + lRoll * k);
+            float rLift = sgn > 0 ? out : in, lLift = sgn > 0 ? in : out;
+            o.set(Bone.RIGHT_SHIN, Pose.PITCH, o.get(Bone.RIGHT_SHIN, Pose.PITCH) + 22 * rLift * k);
+            o.set(Bone.LEFT_SHIN, Pose.PITCH, o.get(Bone.LEFT_SHIN, Pose.PITCH) + 22 * lLift * k);
+            o.set(Bone.RIGHT_LEG, Pose.PITCH, o.get(Bone.RIGHT_LEG, Pose.PITCH) - 10 * rLift * k);
+            o.set(Bone.LEFT_LEG, Pose.PITCH, o.get(Bone.LEFT_LEG, Pose.PITCH) - 10 * lLift * k);
+        }
         float fold = 30 + 62 * run;
         o.set(Bone.RIGHT_SHIN, Pose.PITCH, MathHelper.lerp(w, o.get(Bone.RIGHT_SHIN, Pose.PITCH), Math.max(0, sn) * fold + (1 - Math.abs(sn)) * 9));
         o.set(Bone.LEFT_SHIN, Pose.PITCH, MathHelper.lerp(w, o.get(Bone.LEFT_SHIN, Pose.PITCH), Math.max(0, -sn) * fold + (1 - Math.abs(sn)) * 9));

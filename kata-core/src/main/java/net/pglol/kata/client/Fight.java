@@ -2655,6 +2655,7 @@ public final class Fight {
                         mc.player.setVelocity(v.x, Math.max(v.y, 0.16), v.z);
                     }
                 }
+                case KataNet.BLOCK_PUSH -> BLOCK_PUSHES.put(entity, new long[] {clock(), a});
                 case KataNet.COMBO -> Hud.pop(a + " HITS", a >= 6 ? 0xFFFF5A4A : a >= 4 ? 0xFFFFC54A : 0xFFFFFFFF);
                 case KataNet.COUNTER -> {
                     // Caught them winding up: a counter hit. It reads as one (a word, a harder jolt).
@@ -3902,7 +3903,30 @@ public final class Fight {
         return r != null && secs(r.at) < 1.5f;
     }
 
+    /** Heavies met on the guard: who, when, how hard (percent). */
+    private static final Map<Integer, long[]> BLOCK_PUSHES = new HashMap<>();
+
     public static void react(LivingEntity e, Pose out) {
+        // A heavy met on the guard: the whole body driven back behind the arms (braced, the back foot sliding,
+        // the chest knocked back), then back into the stance.
+        long[] bp = BLOCK_PUSHES.get(e.getId());
+        if (bp != null) {
+            float s = secs(bp[0]), dur = 0.5f;
+            if (s > dur) BLOCK_PUSHES.remove(e.getId());
+            else {
+                float w = (s < 0.06f ? s / 0.06f : 1 - ease((s - 0.06f) / (dur - 0.06f))) * (bp[1] / 100f);
+                add(out, Bone.CHEST, Pose.PITCH, -14 * w);
+                add(out, Bone.HEAD, Pose.PITCH, -8 * w);
+                add(out, Bone.ROOT, Pose.PITCH, -6 * w);
+                out.offset[2] += 2.2f * w;
+                out.offset[1] += 1.0f * w;
+                add(out, Bone.RIGHT_LEG, Pose.PITCH, 14 * w);
+                add(out, Bone.LEFT_LEG, Pose.PITCH, -10 * w);
+                add(out, Bone.RIGHT_SHIN, Pose.PITCH, 16 * w);
+                add(out, Bone.LEFT_SHIN, Pose.PITCH, 14 * w);
+            }
+            if (BLOCK_PUSHES.size() > 64) BLOCK_PUSHES.clear();
+        }
         // On a chain, bars or a rope: that's the body's pose; a flip or a dodge from before the catch isn't.
         boolean holding = e instanceof PlayerEntity pl && Rigging.of(pl) != Rigging.Mode.NONE;
         if (holding) DODGES.remove(e.getId());

@@ -83,6 +83,28 @@ public final class KataCore implements ModInitializer {
         return at != null && p.getServer().getTicks() - at <= 10;
     }
 
+    /** A ring of sparring partners round p, all on them, taking turns. */
+    private static int spar(ServerPlayerEntity p, int count, int skill) {
+        for (int i = 0; i < count; i++) {
+            Dummy d = new Dummy(KataEntities.DUMMY, p.getWorld());
+            double a = Math.PI * 2 * i / count + p.getRandom().nextDouble() * 0.4;
+            double x = p.getX() + Math.cos(a) * 5.5, z = p.getZ() + Math.sin(a) * 5.5;
+            int y = p.getWorld().getTopY(net.minecraft.world.Heightmap.Type.MOTION_BLOCKING_NO_LEAVES, (int) Math.floor(x), (int) Math.floor(z));
+            if (Math.abs(y - p.getY()) > 4) y = (int) Math.floor(p.getY());
+            float yaw = (float) Math.toDegrees(Math.atan2(-(p.getX() - x), p.getZ() - z));
+            d.refreshPositionAndAngles(x, y, z, yaw, 0);
+            d.setCustomName(Text.literal("Sparring partner"));
+            d.skill = skill;
+            d.respawn = false;
+            d.spar = true;
+            d.setHome(net.minecraft.util.math.BlockPos.ofFloored(x, y, z));
+            p.getWorld().spawnEntity(d);
+            d.engage(p, 20 * 120);
+        }
+        p.sendMessage(Text.literal(count + " sparring partner" + (count == 1 ? "" : "s") + " on you. Watch for the marks; tap guard in time to counter. /kata spar stop to end it."), false);
+        return count;
+    }
+
     @Override
     public void onInitialize() {
         net.pglol.kata.api.KataApi.init(); // addons built on the core: their styles, animations, modules and code
@@ -98,6 +120,25 @@ public final class KataCore implements ModInitializer {
                 c.getSource().sendFeedback(() -> Text.literal("Training dummy placed. Right click to guard, R to lock on, left click to punch."), false);
                 return 1;
             }))
+            // Sparring: a crowd of fighters on you (the ring, the turns, the sense and the counter, to practise).
+            .then(CommandManager.literal("spar")
+                .then(CommandManager.literal("stop").executes(c -> {
+                    int n = 0;
+                    for (net.minecraft.server.world.ServerWorld w : c.getSource().getServer().getWorlds()) {
+                        java.util.List<Dummy> all = new java.util.ArrayList<>();
+                        for (net.minecraft.entity.Entity e : w.iterateEntities()) if (e instanceof Dummy dm && dm.spar) all.add(dm);
+                        for (Dummy dm : all) dm.discard();
+                        n += all.size();
+                    }
+                    int count = n;
+                    c.getSource().sendFeedback(() -> Text.literal("Sparring over (" + count + " gone)."), false);
+                    return count;
+                }))
+                .then(CommandManager.argument("count", com.mojang.brigadier.arguments.IntegerArgumentType.integer(1, 8))
+                    .executes(c -> spar(c.getSource().getPlayerOrThrow(), com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(c, "count"), 2))
+                    .then(CommandManager.argument("skill", com.mojang.brigadier.arguments.IntegerArgumentType.integer(0, 3))
+                        .executes(c -> spar(c.getSource().getPlayerOrThrow(), com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(c, "count"),
+                            com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(c, "skill"))))))
             .then(CommandManager.literal("dummies").then(CommandManager.literal("clear").executes(c -> {
                 // Every dummy in every world (stuck ones, leftover bots).
                 int n = 0;
