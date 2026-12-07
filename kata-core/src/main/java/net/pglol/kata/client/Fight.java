@@ -891,9 +891,9 @@ public final class Fight {
         else if (dodgeQueued != 0 && secs(dodgeQueued) >= 0.4f) dodgeQueued = 0;
         dodgeStep(p);
         // The sense: guard tapped while someone's strike at you is marked and close: the counter.
-        boolean useNow = mc.options.useKey.isPressed() && mc.currentScreen == null;
-        if (useNow && !senseUseWas && free) senseCounter(p);
-        senseUseWas = useNow;
+        boolean senseUse = mc.options.useKey.isPressed() && mc.currentScreen == null;
+        if (senseUse && !senseUseWas && free) senseCounter(p);
+        senseUseWas = senseUse;
         counterTick(p);
         // Guard held while a strike's coming back from its last hit: straight into the guard, the recovery cut.
         if (free && cur != null && !cur.heavy() && mc.options.useKey.isPressed() && mc.currentScreen == null
