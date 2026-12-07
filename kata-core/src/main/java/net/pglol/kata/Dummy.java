@@ -168,6 +168,8 @@ public class Dummy extends PathAwareEntity {
     }
 
     private int knockedAt = -999, splatAt;
+    /** Its body (as a player's screen sees it) has come to rest since it went down. */
+    private boolean bodyRested = true;
 
     /** Slammed into the ground and left stuck in it: down, stunned, a while before it can get up. */
     void embed() {
@@ -373,6 +375,7 @@ public class Dummy extends PathAwareEntity {
         }
         getNavigation().stop();
         // While it's flying the dummy goes with its body; at rest, getting up takes a moment, then it's back on its feet.
+        if (resting) bodyRested = true;
         if (resting && grounded()) dataTracker.set(DOWN, Math.min(down(), 24));
     }
 
@@ -434,6 +437,7 @@ public class Dummy extends PathAwareEntity {
 
     void knockdown(Vec3d v) {
         knockedAt = age;
+        bodyRested = false;
         if (splatted() > 0) setNoGravity(false);
         dataTracker.set(SPLAT, 0); // off the wall it was stuck to, flying again
         setVelocity(v);
@@ -472,8 +476,10 @@ public class Dummy extends PathAwareEntity {
         if (home == null) home = getBlockPos();
         if (down() > 0) dataTracker.set(DOWN, down() - 1);
         else relaunched = false;
-        // Never up again while still in the air: the body has to come down first.
-        if (down() > 0 && down() < 24 && !grounded() && !isTouchingWater()) dataTracker.set(DOWN, 24);
+        // Never up again while still in the air, nor before the body's been seen to come to rest (it may have
+        // flown on further than this entity, off a roof, down a slope): the get-up waits for the body.
+        // (Nobody watching to say so: up after twelve seconds anyway.)
+        if (down() > 0 && down() < 24 && (!grounded() && !isTouchingWater() || !bodyRested && age - knockedAt < 240)) dataTracker.set(DOWN, 24);
         if (staggered() > 0) dataTracker.set(STAGGER, staggered() - 1);
         if (splatted() > 0) {
             // Stuck to the wall: sliding slowly down it; a blow keeps it there a beat longer.

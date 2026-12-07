@@ -85,19 +85,27 @@ public final class Sense {
             float ang = MathHelper.wrapDegrees((float) Math.toDegrees(Math.atan2(-to.x, to.z)) - yaw);
             if (Math.abs(ang) < 50) continue; // in view: the glint over them says it
             double rad = Math.toRadians(ang);
-            int cx = w / 2 + (int) (Math.sin(rad) * w * 0.32), cy = h / 2 - (int) (Math.cos(rad) * h * 0.32);
+            int cx = w / 2 + (int) (Math.sin(rad) * w * 0.28), cy = h / 2 - (int) (Math.cos(rad) * h * 0.3);
             int col = t.heavy() ? 0xFFFF463C : 0xFFFFC83C;
             float urgent = MathHelper.clamp(1 - t.left() / 0.8f, 0, 1);
-            int s = 4 + Math.round(4 * urgent);
-            // A chevron pointing outwards (round to them): two short arms meeting at the tip.
+            boolean now = t.left() <= WINDOW;
+            float pulse = now ? 1 + 0.18f * MathHelper.sin(System.nanoTime() / 1e9f * 26) : 1;
+            // Sized from the screen (a big screen at a big GUI scale still gets a big, clear mark).
+            int s = Math.round(Math.min(w, h) * (0.03f + 0.02f * urgent) * pulse);
+            int th = Math.max(2, s / 5);
             double px = Math.sin(rad), py = -Math.cos(rad), qx = -py, qy = px;
             double tx = cx + px * s, ty = cy + py * s;
-            for (int sgn = -1; sgn <= 1; sgn += 2) {
-                double ex = cx + qx * s * sgn, ey = cy + qy * s * sgn;
-                for (int i = 0; i <= s * 2; i++) {
-                    double f = i / (double) (s * 2);
-                    int x = (int) Math.round(MathHelper.lerp(f, ex, tx)), y = (int) Math.round(MathHelper.lerp(f, ey, ty));
-                    ctx.fill(x - 1, y - 1, x + 1, y + 1, col);
+            // A dark outline under it (reads over sky, snow, anything), then the mark itself.
+            for (int pass = 0; pass < 2; pass++) {
+                int c = pass == 0 ? 0xC0000000 : col, t2 = pass == 0 ? th + 2 : th;
+                for (int sgn = -1; sgn <= 1; sgn += 2) {
+                    double ex = cx + qx * s * sgn, ey = cy + qy * s * sgn;
+                    int steps = s * 2;
+                    for (int i = 0; i <= steps; i++) {
+                        double f = i / (double) steps;
+                        int x = (int) Math.round(MathHelper.lerp(f, ex, tx)), y = (int) Math.round(MathHelper.lerp(f, ey, ty));
+                        ctx.fill(x - t2 / 2, y - t2 / 2, x + (t2 + 1) / 2, y + (t2 + 1) / 2, c);
+                    }
                 }
             }
         }

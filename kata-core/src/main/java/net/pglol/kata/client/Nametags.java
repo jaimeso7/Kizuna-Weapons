@@ -38,11 +38,14 @@ public final class Nametags {
         float td = mc.getRenderTickCounter().getTickDelta(true);
         Vec3d eye = cam.getPos();
         TextRenderer tr = mc.textRenderer;
+        // Who's winding a strike up at you right now (their plate says so: see threat).
+        Map<Integer, Fight.Threat> threats = new HashMap<>();
+        for (Fight.Threat t : Fight.threats(mc.player)) threats.put(t.e().getId(), t);
         for (PlayerEntity e : mc.world.getPlayers()) {
             if (e == mc.player) continue;
             Vec3d at = e.getLerpedPos(td).add(0, e.getHeight() + 0.42, 0);
             double d = at.distanceTo(eye);
-            boolean see = !e.isInvisible() && !e.isSpectator() && !e.isSneaking() && d < 10;
+            boolean see = !e.isInvisible() && !e.isSpectator() && (!e.isSneaking() && d < 10 || threats.containsKey(e.getId()) && d < 12);
             float want = see ? MathHelper.clamp((float) (10 - d) / 4f, 0, 1) : 0;
             float a = SHOWN.getOrDefault(e.getId(), 0f);
             a += (want - a) * (1 - (float) Math.exp(-dt / 0.35f));
@@ -74,6 +77,7 @@ public final class Nametags {
             quad(bg, m, lx0, 11.4f, lx1, 12.6f, -0.8f, argb(a * 0.4f, 0x3A3A3A));
             quad(bg, m, lx0, 11.4f, lx0 + lw * st, 12.6f, -1.6f, argb(a * 0.95f, st < 0.2f ? 0x9A9A9A : 0xFFF3CF));
             tr.draw(name, -tw / 2f, 0, argb(a * 0.92f, 0xF4ECE2), false, m, vcp, TextRenderer.TextLayerType.POLYGON_OFFSET, 0, LIGHT);
+            threat(ms, vcp, tr, threats.get(e.getId()), x0, x1, a);
             ms.pop();
         }
         // Fighters (NPCs): a bolder bar than a player's, seen from further off, with the numbers on it,
@@ -88,7 +92,7 @@ public final class Nametags {
             boolean bar = !e.isInvisible() && d0 < 28 && (e.inFight() || hurtLately);
             float aware = AwarenessFx.level(e.getId());
             boolean lookedAt = (mc.targetedEntity == e && d0 < 10) || (aware > 0.05f && d0 < 24);
-            float want = bar || lookedAt ? MathHelper.clamp((float) (28 - d0) / 6f, 0, 1) : 0;
+            float want = bar || lookedAt || threats.containsKey(e.getId()) ? MathHelper.clamp((float) (28 - d0) / 6f, 0, 1) : 0;
             float a = SHOWN.getOrDefault(e.getId(), 0f);
             a += (want - a) * (1 - (float) Math.exp(-dt / 0.25f));
             SHOWN.put(e.getId(), a);
@@ -131,6 +135,7 @@ public final class Nametags {
                 quad(bg, m, -half, 13.9f, half, 15.2f, -0.8f, argb(ba * 0.45f, 0x3A3A3A));
                 quad(bg, m, -half, 13.9f, -half + 2 * half * st, 15.2f, -1.6f, argb(ba, st < 0.2f ? 0x9A9A9A : 0xFFF3CF));
             }
+            threat(ms, vcp, tr, threats.get(e.getId()), -Math.max(23, (tw + mw) / 2f + 2), Math.max(23, (tw + mw) / 2f + 2), a);
             ms.pop();
         }
         if (SHOWN.size() > 128) {
@@ -138,6 +143,33 @@ public final class Nametags {
             BARS.clear();
             HURT_AT.clear();
         }
+    }
+
+    /**
+     * Their strike's coming at you: the classic warning, on their plate. A bold "!" over it (gold; red for a
+     * heavy), the plate edged in the same colour, flashing once it's in the counter's window.
+     */
+    private static void threat(MatrixStack ms, VertexConsumerProvider vcp, TextRenderer tr, Fight.Threat t, float x0, float x1, float a) {
+        if (t == null) return;
+        boolean now = t.left() <= Sense.WINDOW;
+        float flash = now ? 0.55f + 0.45f * MathHelper.sin(System.nanoTime() / 1e9f * 28) : 1;
+        int col = t.heavy() ? 0xFF463C : 0xFFC83C;
+        float al = Math.max(0.6f, a) * flash;
+        Matrix4f m = ms.peek().getPositionMatrix();
+        VertexConsumer bg = vcp.getBuffer(RenderLayer.getTextBackground());
+        // The edge round the plate.
+        quad(bg, m, x0 - 2, -4, x1 + 2, -2.8f, -2.4f, argb(al, col));
+        quad(bg, m, x0 - 2, 16.4f, x1 + 2, 17.6f, -2.4f, argb(al, col));
+        quad(bg, m, x0 - 2, -4, x0 - 0.8f, 17.6f, -2.4f, argb(al, col));
+        quad(bg, m, x1 + 0.8f, -4, x1 + 2, 17.6f, -2.4f, argb(al, col));
+        // The "!" over it, big.
+        ms.push();
+        ms.translate(0, -22, -2.4f);
+        float sc = now ? 2.6f : 2.1f;
+        ms.scale(sc, sc, 1);
+        String mark = t.heavy() ? "!!" : "!";
+        tr.draw(mark, -tr.getWidth(mark) / 2f, 0, argb(al, col), true, ms.peek().getPositionMatrix(), vcp, TextRenderer.TextLayerType.POLYGON_OFFSET, 0, LIGHT);
+        ms.pop();
     }
 
     private static void quad(VertexConsumer vc, Matrix4f m, float x0, float y0, float x1, float y1, float z, int c) {
