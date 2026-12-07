@@ -75,7 +75,7 @@ public final class Ragdoll {
     /** A death: once it first comes down on the ground it rolls on with what it carried (see roll). */
     boolean rollsOnLanding;
     /** A dead body (see layOut): limbs go long and loose, and it moves as one heavy thing. */
-    private boolean dead;
+    private boolean dead, frozen;
     private double[] spanFrom;
     private boolean rolled;
     /** Got up on purpose (space): up quicker. */
@@ -261,6 +261,7 @@ public final class Ragdoll {
 
     void step(World w, float dt) {
         age += dt;
+        if (frozen) return; // a dead body that's come to rest: it lies exactly as it lies, for good
         if (getUp >= 0) {
             getUp = Math.min(1, getUp + dt / (quickUp ? 0.38f : combat ? 0.6f : GET_UP));
             return;
@@ -351,6 +352,14 @@ public final class Ragdoll {
         // while, whatever happened).
         boolean lying = afloat || supported(w);
         if (!lying) still = 0;
+        if (dead && lying && still > 0.35f && age > 0.6f) {
+            frozen = true;
+            for (int i = 0; i < N; i++) {
+                px[i] = x[i];
+                py[i] = y[i];
+                pz[i] = z[i];
+            }
+        }
         boolean settled = age > (combat ? 0.3f : MIN_TIME) && still > (combat ? 0.06 : 0.12);
         boolean longDown = age > (combat ? 1.4f : MAX_TIME);
         boolean ready = afloat ? wake && age > 1.0f : (lying && (settled || longDown)) || age > 12;
@@ -839,7 +848,8 @@ public final class Ragdoll {
 
     /** Crashing into a wall or the floor hard: it's felt (dust off the surface, the thud of the body). */
     private void crash(World w) {
-        if (bump > 6.5 && bumpAt != null && bumpState != null && age - lastCrash > 0.22f) {
+        // (a dead body's settling never thuds: only the real impacts of its fall)
+        if (bump > 6.5 && bumpAt != null && bumpState != null && age - lastCrash > 0.22f && !(dead && age > 2.5f)) {
             lastCrash = age;
             float k = (float) Math.min(1, (bump - 6.5) / 8);
             var fx = new net.minecraft.particle.BlockStateParticleEffect(net.minecraft.particle.ParticleTypes.BLOCK, bumpState);

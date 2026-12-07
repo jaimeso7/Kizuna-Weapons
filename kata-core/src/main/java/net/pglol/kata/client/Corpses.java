@@ -30,7 +30,7 @@ public final class Corpses {
     private Corpses() {}
 
     /** How long a body lies (s), and how long its fade takes at the end. */
-    static final float LIE = 16, FADE = 3;
+    static final float LIE = 10, FADE = 3;
 
     private static final class Body {
         final Entity e;
@@ -79,7 +79,7 @@ public final class Corpses {
             Ragdoll r = b.e instanceof LivingEntity le ? Ragdoll.of(le) : null;
             // Its time: it comes apart, pixel by pixel, into embers and ash (see Dissolve), and is gone.
             if (age > LIE && r != null && !b.e.isRemoved() && b.e instanceof LivingEntity le) {
-                Dissolve.depart(le, 1, 2.6f);
+                Dissolve.depart(le, 1, 1.9f);
                 Ragdoll.stop(le);
                 w.removeEntity(b.e.getId(), Entity.RemovalReason.DISCARDED);
                 it.remove();

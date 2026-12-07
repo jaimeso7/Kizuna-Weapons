@@ -274,7 +274,7 @@ public final class Dissolve {
             px = null;
         }
         if (SKINS.size() > 64) SKINS.clear();
-        SKINS.put(id, px);
+        if (px != null) SKINS.put(id, px); // (not there yet: asked again next time, not remembered as missing)
         return px;
     }
 
@@ -396,8 +396,11 @@ public final class Dissolve {
         }
         if (self != mc.player) { // joined, or back from a death (a new body)
             // (Its skin first: the ash is made of it. A moment at most; then whatever's there.)
-            boolean skinIn = !mc.player.getSkinTextures().texture().equals(net.minecraft.client.util.DefaultSkinHelper.getSkinTextures(mc.player.getUuid()).texture());
-            if (skinIn || ++skinWait > 30) {
+            // (The skin's fetch finished, its texture uploaded and readable: not Steve standing in for it.)
+            var fetch = mc.getSkinProvider().fetchSkinTextures(mc.player.getGameProfile());
+            boolean skinIn = fetch.isDone() && !fetch.isCompletedExceptionally()
+                && mc.player.getSkinTextures().texture().equals(fetch.getNow(null).texture()) && skin(fetch.getNow(null).texture()) != null;
+            if (skinIn || ++skinWait > 100) {
                 self = mc.player;
                 skinWait = 0;
                 arrive(mc.player, 1.6f);
