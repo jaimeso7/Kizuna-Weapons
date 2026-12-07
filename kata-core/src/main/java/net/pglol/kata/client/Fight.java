@@ -3404,6 +3404,10 @@ public final class Fight {
             // Senpu: the hand circles up and back beside the head before it comes in.
             float tl = Math.min(1, -k / 0.4f);
             fist = new Vector3f(guardFist).add(out_ * 2.5f * tl, -5.5f * tl, 3.5f * tl);
+        } else if (k < 0 && chambered(m)) {
+            // A punch's load: the fist drawn back to the ribs on its own side, the elbow out and behind (the
+            // shoulder and hip coiled with it), never folded up by the face.
+            fist = new Vector3f(guardFist).lerp(chamber(m, out_), Math.min(1, -k / 0.45f));
         } else if (k < 0) {
             Vector3f back = new Vector3f(guardFist).sub(aim).normalize().mul(6 * -k); // drawn back, away from them
             fist = new Vector3f(guardFist).add(back);
@@ -3427,6 +3431,12 @@ public final class Fight {
             ? new Vector3f(out_, -0.15f, 0.25f)                                // elbow up and out to the side
             : m.path() == Path.BACKFIST ? new Vector3f(out_ * 0.3f, 0.2f, 1)   // arm out straight, elbow back
             : new Vector3f(out_ * 0.3f, 1, 0.45f);                             // elbow down, behind the punch
+        if (chambered(m)) {
+            // Loaded, the elbow out and back behind the body; driving through, down and a little out beneath the
+            // fist (the arm extends straight along its line, the elbow never tucked against the ribs).
+            float ld = k < 0 ? Math.min(1, -k / 0.45f) : 0;
+            pole = new Vector3f(out_ * 0.7f, 0.75f, 0.2f).lerp(new Vector3f(out_ * 1f, 0.3f, 0.85f), ld);
+        }
         Animator.reach(out, arm, fore, shoulder, fist, frame, 1, pole);
         if (wind_ && m.heavy() && m.path() == Path.PALM) {
             // Tempest palm: both palms driven out together, side by side.
@@ -3881,8 +3891,18 @@ public final class Fight {
      * loading). A charging heavy holds a load; a spin turns steadily into contact; a hand strike loads for
      * its first 45% and snaps through; otherwise it speeds into contact, holds a beat, and draws back.
      */
+    /** Straight-line hand strikes, loaded from a chamber at the ribs (not hooks, elbows, backfists or uppercuts). */
+    private static boolean chambered(Move m) {
+        return !m.leg() && !whirlwind(m) && (m.path() == Path.STRAIGHT || m.path() == Path.PALM || m.path() == Path.SUPERMAN || m.path() == Path.OVERHAND);
+    }
+
+    /** Where the fist loads to (model pixels): beside the ribs on its own side, behind the body's line; an overhand higher, by the ear. */
+    private static Vector3f chamber(Move m, float out_) {
+        return m.path() == Path.OVERHAND ? new Vector3f(out_ * 6f, -1.5f, 4.5f) : new Vector3f(out_ * 5.5f, 5f, 3.8f);
+    }
+
     private static float strikeK(Move m, float u, float c, float end, float hold, int hit, float wind) {
-        if (wind > 0) return -0.25f * ease(wind);
+        if (wind > 0) return -0.45f * ease(wind); // charging: the full load, held
         if (m.turns() && u < c) return MathHelper.clamp(u / c, 0, 1);
         if (u < c && !m.leg() && hit == 0) {
             // Speed ramp: a readable wind-up, a beat planted at the end of it (the weight set), then the
