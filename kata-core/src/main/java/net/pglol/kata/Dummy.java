@@ -555,13 +555,14 @@ public class Dummy extends PathAwareEntity {
 
     private static final double CLINCH_R = 1.2, POCKET_R = 2.4, FRINGE_R = 4.5, OUTSIDE_R = 14;
     /** Movement speeds, blocks a tick (ontology 6). */
-    private static final double WALK = 0.13, RUN = 0.27, DASH = 0.38, BACKSTEP = 0.18, CIRCLE = 0.11;
+    private static final double WALK = 0.13, RUN = 0.27, DASH = 0.38, BACKSTEP = 0.115, CIRCLE = 0.11; // (backing off facing them is slow, as for a player)
 
     private Phase phase = Phase.NEUTRAL;
     private int phaseAt, beatAt, lastDist100 = -1;
     /** The last read (ontology 1): taken on a beat, acted on until the next. */
     private double rDist, rClosing;
     private boolean rFoeGuard, rFoeWhiffed, rFoeDown, rFoeAbove, rHurt;
+    private int rPack;
     private float rFoeBreath, rOwnBreath;
     /** The foe's last strike seen coming (age it was seen, when it ends), and whether it touched us. */
     private int foeStrikeAt = -999, foeStrikeEnd = -999, hurtAt = -999, guardHolds;
@@ -609,6 +610,7 @@ public class Dummy extends PathAwareEntity {
         rFoeAbove = foe.getY() - getY() > 1.3;
         rFoeWhiffed = age >= foeStrikeEnd - 1 && age <= foeStrikeEnd + 6 && hurtAt < foeStrikeAt;
         rHurt = hurtAt > age - beat() - 1;
+        rPack = pack(foe);
     }
 
     private void fight(LivingEntity foe) {
@@ -659,10 +661,17 @@ public class Dummy extends PathAwareEntity {
                     phase(Phase.ENTER);
                     break;
                 }
-                if (inPhase() < 10) break; // commitment
+                // Several on one: they take turns (one goes in at a time, the rest hold the ring and wait their
+                // moment), the way a crowd really fights one person. One on one: it fights, it doesn't circle.
+                int pack = rPack;
+                if (pack > 0 && attackerOf(foe) != getId() && attackerOf(foe) >= 0) break;
+                if (inPhase() < (pack > 0 ? 14 : 4)) break; // commitment
                 // Initiative: something has to happen, less eagerly into a raised guard.
-                float will = 0.16f + 0.07f * skill - (rFoeGuard ? 0.08f : 0) + (rClosing < -0.04 ? 0.1f : 0);
-                if (random.nextFloat() < will) phase(Phase.ENTER);
+                float will = (pack > 0 ? 0.22f : 0.42f) + 0.08f * skill - (rFoeGuard ? 0.08f : 0) + (rClosing < -0.04 ? 0.15f : 0);
+                if (random.nextFloat() < will) {
+                    phase(Phase.ENTER);
+                    claim(foe, 50);
+                }
                 else if (random.nextFloat() < 0.2f) circle = -circle;
             }
             case ENTER -> {
@@ -699,6 +708,31 @@ public class Dummy extends PathAwareEntity {
         }
     }
 
+    // ---- turns, when several fight one ----
+
+    /** Who's going in on each foe right now (foe id -> {dummy id, until age-free server tick}). */
+    private static final java.util.Map<Integer, int[]> TURN = new java.util.HashMap<>();
+
+    /** How many other fighters (NPCs) are on this same foe close by. */
+    private int pack(LivingEntity foe) {
+        int n = 0;
+        for (Dummy d : getWorld().getEntitiesByClass(Dummy.class, getBoundingBox().expand(10), d -> d != this && d.foe == foe && d.isAlive())) n++;
+        return n;
+    }
+
+    /** The one whose turn it is on this foe (-1 none). */
+    private int attackerOf(LivingEntity foe) {
+        int[] t = TURN.get(foe.getId());
+        if (t == null || getServer() == null || getServer().getTicks() > t[1]) return -1;
+        return t[0];
+    }
+
+    private void claim(LivingEntity foe, int ticks) {
+        if (getServer() == null) return;
+        if (TURN.size() > 256) TURN.clear();
+        TURN.put(foe.getId(), new int[] {getId(), getServer().getTicks() + ticks});
+    }
+
     /** Each tick: the body carries out the phase (ontology 3 and 6). */
     private void act(LivingEntity foe) {
         double d = Math.sqrt(squaredDistanceTo(foe.getX(), getY(), foe.getZ()));
@@ -728,7 +762,8 @@ public class Dummy extends PathAwareEntity {
             }
             case NEUTRAL, RECOVER -> {
                 // In and out of the edge of their reach, round them.
-                double want = phase == Phase.RECOVER ? 4.2 : 2.9 + 0.35 * bounce;
+                // One on one it stays close, just outside reach; in a crowd the ones waiting hold a wider ring.
+                double want = phase == Phase.RECOVER ? 4.2 : (rPack > 0 && attackerOf(foe) != getId() ? 3.8 : 2.6) + 0.3 * bounce;
                 if (age % (14 + random.nextInt(6)) == 0) bounce = -bounce;
                 double radial = MathHelper.clamp((d - want) * 0.6, -1, 1);
                 Vec3d dir = in.multiply(radial).add(side.multiply(0.8));

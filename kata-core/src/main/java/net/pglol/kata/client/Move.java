@@ -182,7 +182,20 @@ public final class Move {
 
     /** Multiplier on the local player's ground speed. */
     public static float speedFactor(PlayerEntity p) {
-        return Parkour.speedScale() * baseFactor(p) * Fight.speedScale(p) * net.pglol.kata.Fighting.base(Deck.style()).speed();
+        return Parkour.speedScale() * baseFactor(p) * Fight.speedScale(p) * net.pglol.kata.Fighting.base(Deck.style()).speed() * backing(p);
+    }
+
+    /**
+     * Squared up to someone (locked on, or guarding in a fight): backing straight off is slow (you can't
+     * run away from a fight facing it; turn and run, and you've turned your back). Sideways is free; a
+     * backward diagonal a bit slower.
+     */
+    private static float backing(PlayerEntity p) {
+        if (!(p instanceof ClientPlayerEntity cp) || cp.input == null || !(Fight.locked() || Fight.engagedOf(p))) return 1;
+        float f = cp.input.movementForward, s = cp.input.movementSideways;
+        if (f >= -0.1f) return 1;
+        float back = -f / Math.max(0.01f, (float) Math.sqrt(f * f + s * s)); // 1 straight back, ~0.7 diagonal
+        return 1 - 0.38f * back;
     }
 
     private static float baseFactor(PlayerEntity p) {

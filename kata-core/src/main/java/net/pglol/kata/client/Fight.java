@@ -890,6 +890,11 @@ public final class Fight {
         if (dodgeQueued != 0 && secs(dodgeQueued) < 0.4f && cur == null && !charging && !recovering()) dodge(p);
         else if (dodgeQueued != 0 && secs(dodgeQueued) >= 0.4f) dodgeQueued = 0;
         dodgeStep(p);
+        // The sense: guard tapped while someone's strike at you is marked and close: the counter.
+        boolean useNow = mc.options.useKey.isPressed() && mc.currentScreen == null;
+        if (useNow && !senseUseWas && free) senseCounter(p);
+        senseUseWas = useNow;
+        counterTick(p);
         // Guard held while a strike's coming back from its last hit: straight into the guard, the recovery cut.
         if (free && cur != null && !cur.heavy() && mc.options.useKey.isPressed() && mc.currentScreen == null
             && nextHit >= cur.hits() && secs(curStart) > cur.contactOf(cur.hits() - 1) + 0.1f) {
@@ -1963,6 +1968,82 @@ public final class Fight {
         return lineStruck(mc, p, Fighting.REACH + (cur.leg() ? Fighting.KICK_EXTRA : 0));
     }
 
+    // ---- the sense: strikes coming at you, and the counter ----
+
+    /** Someone winding a strike up at you: who, how long till it lands (s), whether it's a heavy. */
+    record Threat(Entity e, float left, boolean heavy) { }
+
+    private static boolean senseUseWas;
+    private static int counterOn = -1, counterTarget = -1;
+    private static long counterStrikeAt, counterUntil;
+
+    /** Everyone close winding a strike up at you right now, soonest first. */
+    static java.util.List<Threat> threats(ClientPlayerEntity me) {
+        java.util.List<Threat> out = new java.util.ArrayList<>();
+        if (me.getWorld() == null) return out;
+        for (Entity e : me.getWorld().getOtherEntities(me, me.getBoundingBox().expand(9))) {
+            if (!(e instanceof LivingEntity) || !e.isAlive()) continue;
+            Move m = null;
+            float left = 9;
+            if (e instanceof net.pglol.kata.Dummy d) {
+                int id = d.move();
+                if (id < 0 || id >= Fighting.MOVES.length || d.foe() != me) continue;
+                m = Fighting.MOVES[id];
+                left = (Math.round(m.contact() * 20) - d.moveAge()) / 20f;
+            } else if (e instanceof PlayerEntity) {
+                Act a = MOVES.get(e.getId());
+                Integer at = AIMS.get(e.getId());
+                if (a == null || at == null || at != me.getId()) continue;
+                m = a.move;
+                left = m.contact() - secs(a.start);
+            }
+            if (m == null || left < -0.05f || left > 1.2f) continue;
+            out.add(new Threat(e, left, m.heavy()));
+        }
+        out.sort((x, y) -> Float.compare(x.left(), y.left()));
+        return out;
+    }
+
+    /**
+     * Guard tapped with a strike marked and close (it lands within the sense's window): you turn to them, their
+     * strike is met (a parry, whichever way it comes: the server holds it for you), and your strike goes
+     * straight back as it lands, a counter.
+     */
+    private static void senseCounter(ClientPlayerEntity p) {
+        if (cur != null || staggered() || juggled() || net.pglol.kata.client.Move.stamina < 0.06f) return;
+        for (Threat t : threats(p)) {
+            if (t.left() > Sense.WINDOW || t.e().squaredDistanceTo(p) > 5.5 * 5.5) continue;
+            send(KataNet.COUNTER_REQ, t.e().getId(), 0);
+            Vec3d to = t.e().getPos().subtract(p.getPos());
+            float want = (float) Math.toDegrees(Math.atan2(-to.x, to.z));
+            guide(MathHelper.wrapDegrees(want - p.getYaw()));
+            counterOn = t.e().getId();
+            counterStrikeAt = clock() + (long) ((Math.max(0, t.left()) + 0.06f) * 1e9);
+            counterUntil = counterStrikeAt + 600_000_000L;
+            net.pglol.kata.client.Move.stamina = Math.max(0, net.pglol.kata.client.Move.stamina - 0.06f);
+            return;
+        }
+    }
+
+    /** The counter strike, once theirs has been met. */
+    private static void counterTick(ClientPlayerEntity p) {
+        if (counterOn < 0) return;
+        if (clock() > counterUntil) {
+            counterOn = -1;
+            return;
+        }
+        if (clock() < counterStrikeAt || cur != null || flinching()) return;
+        Entity t = p.getWorld() == null ? null : p.getWorld().getEntityById(counterOn);
+        counterOn = -1;
+        if (t == null || !t.isAlive() || t.squaredDistanceTo(p) > 4 * 4) return;
+        Vec3d to = t.getPos().subtract(p.getPos());
+        guide(MathHelper.wrapDegrees((float) Math.toDegrees(Math.atan2(-to.x, to.z)) - p.getYaw()));
+        counterTarget = t.getId();
+        readyAt = 0;
+        begin(p, Deck.pick(row(p), false, 0), 1);
+        if (cur == null) counterTarget = -1;
+    }
+
     /**
      * Who an air strike (or the launcher) is sure to land on: the body it's at, if that body is really within
      * the strike's reach of you (from the eyes to the nearest point of their box), in front of you. -1 if none.
@@ -1970,7 +2051,10 @@ public final class Fight {
     private static int assured(ClientPlayerEntity p) {
         if (cur == null) return -1;
         Entity tg = null;
-        if (cur.from() == Fighting.From.AIR) {
+        if (counterTarget >= 0 && p.getWorld() != null) {
+            tg = p.getWorld().getEntityById(counterTarget); // the counter: it meets them
+            counterTarget = -1;
+        } else if (cur.from() == Fighting.From.AIR) {
             tg = heldByMe(p);
             if (tg == null && airTarget >= 0 && p.getWorld() != null) tg = p.getWorld().getEntityById(airTarget);
         } else if (launcher) {

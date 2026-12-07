@@ -459,6 +459,13 @@ public final class Fighting {
                 refusal = 12;
                 return false;
             }
+            // A counter read off this attacker's wind-up (the sense): met and turned aside, whichever way it came.
+            Entity cb = source.getAttacker();
+            if (cb != null && striking != null && countered(victim, cb)) {
+                parry(victim, cb, striking);
+                refusal = 11;
+                return false;
+            }
             if (!guarding(victim)) return true;
             Entity by = source.getAttacker();
             if (by == null || source.isIn(DamageTypeTags.BYPASSES_SHIELD)) return true;
@@ -1107,6 +1114,35 @@ public final class Fighting {
     private static final Map<UUID, Integer> ARMOUR_UNTIL = new HashMap<>();
 
     /** Mid-heavy (charging it or throwing it): lights don't stop it. */
+    /** Counters read: the one countering -> {the attacker they read, until (server tick)}. */
+    private static final Map<UUID, int[]> COUNTERS = new HashMap<>();
+
+    /**
+     * A player read someone winding a strike up at them and pressed to counter it: if that one really is
+     * winding up close by, the strike is met (a parry, whichever way it comes) when it arrives, and the
+     * counter strike after it is theirs. Costs a little breath.
+     */
+    static void counterReady(ServerPlayerEntity p, int attacker) {
+        Entity a = p.getWorld().getEntityById(attacker);
+        if (!(a instanceof LivingEntity la) || la == p || la.squaredDistanceTo(p) > 5.5 * 5.5 || !windingUp(la)) return;
+        int now = p.getServer().getTicks();
+        COUNTERS.put(p.getUuid(), new int[] {attacker, now + 14});
+        if (COUNTERS.size() > 512) COUNTERS.clear();
+        setPoise(p, poise(p) - 0.06f);
+    }
+
+    private static boolean countered(LivingEntity victim, Entity by) {
+        int[] c = COUNTERS.get(victim.getUuid());
+        if (c == null || victim.getServer() == null) return false;
+        if (victim.getServer().getTicks() > c[1]) {
+            COUNTERS.remove(victim.getUuid());
+            return false;
+        }
+        if (c[0] != by.getId()) return false;
+        COUNTERS.remove(victim.getUuid());
+        return true;
+    }
+
     /** Who just parried, and until when their riposte is open (server tick). */
     private static final Map<UUID, Integer> RIPOSTE = new HashMap<>();
 

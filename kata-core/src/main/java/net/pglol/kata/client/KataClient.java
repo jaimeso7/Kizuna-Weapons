@@ -101,12 +101,14 @@ public final class KataClient implements ClientModInitializer {
         Bow.init();
         HudRenderCallback.EVENT.register((c, tick) -> Grip.hud(c));
         HudRenderCallback.EVENT.register((c, tick) -> Bow.hud(c));
+        HudRenderCallback.EVENT.register((c, tick) -> Sense.hud(c));
         net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.JOIN.register((h, s, mc) -> mc.execute(Deck::sendStyle));
         net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents.AFTER_ENTITIES.register(ctx -> {
             if (ctx.consumers() != null) {
                 Afterimages.render(ctx.matrixStack(), ctx.consumers(), ctx.camera().getPos());
                 Trails.render(ctx.matrixStack(), ctx.consumers(), ctx.camera().getPos());
                 HitFx.render(ctx.matrixStack(), ctx.consumers(), ctx.camera().getPos());
+                Sense.render(ctx.matrixStack(), ctx.consumers(), ctx.camera(), ctx.tickCounter().getTickDelta(false));
                 HitDebug.render(ctx.matrixStack(), ctx.consumers(), ctx.camera().getPos(), ctx.tickCounter().getTickDelta(false));
                 Nametags.render(ctx.matrixStack(), ctx.consumers(), ctx.camera());
                 AwarenessFx.render(ctx.matrixStack(), ctx.consumers(), ctx.camera());

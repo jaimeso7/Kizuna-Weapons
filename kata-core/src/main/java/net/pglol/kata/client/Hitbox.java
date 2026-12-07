@@ -67,7 +67,12 @@ public final class Hitbox {
             Vec3d up = w[Ragdoll.HEAD].subtract(w[Ragdoll.NECK]);
             Vec3d across = w[Ragdoll.LS].subtract(w[Ragdoll.RS]);
             Vec3d fwd = across.crossProduct(up);
-            return body(w, up, fwd, slim(e), true);
+            // (A limp body splays and settles into the floor: its parts a touch fuller than standing, so a
+            // strike that meets it as drawn always counts.)
+            List<Box> lb = body(w, up, fwd, slim(e), true);
+            List<Box> out = new ArrayList<>();
+            for (Box b : lb) out.add(new Box(b.part(), b.c(), b.ax(), b.ay(), b.az(), b.hx() + 1.5 * PX, b.hy() + 1.5 * PX, b.hz() + 1.5 * PX));
+            return out;
         }
         if (e instanceof PlayerEntity || e instanceof net.pglol.kata.Dummy) {
             LivingEntity p = (LivingEntity) e;
