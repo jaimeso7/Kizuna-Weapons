@@ -1026,7 +1026,7 @@ public final class Parkour {
             case VAULT -> {
                 ticks++;
                 // Carried over at the speed you came in with: no stall on top, no hop in place.
-                if (!ground && !(vaultRail && !railDone)) {
+                if (!ground && !(vaultRail && !railDone) && !(side == VAULT_FLIP && !railDone)) {
                     Vec3d v = p.getVelocity();
                     p.setVelocity(dir.getOffsetX() * vaultSpeed, v.y, dir.getOffsetZ() * vaultSpeed);
                 }
@@ -1043,7 +1043,7 @@ public final class Parkour {
                     if (edgeCatch(p, false)) break;
                     if (Rigging.trace) p.sendMessage(net.minecraft.text.Text.literal("vault: no edge to catch behind"), false);
                 }
-                if (ticks > vaultTicks(side) + 6 || (ground && ticks > 3 && (!vaultRail || railDone))) set(Mode.NONE);
+                if (ticks > vaultTicks(side) + 6 || (ground && ticks > 3 && ((!vaultRail && side != VAULT_FLIP) || railDone))) set(Mode.NONE);
             }
             case HANG -> {
                 Vec3d at = p.getPos();
@@ -1539,7 +1539,7 @@ public final class Parkour {
     private static double recentRun;
     private static boolean vaultAlt, vaultRail;
     /** A rail vault's path: from where you took off, the rail's near and far faces (along the way), its top. */
-    private static double railNear, railFar, railTop, railFeet, vaultTop;
+    private static double railNear, railFar, railTop, railFeet, vaultTop, flipFar, flipH;
     private static Vec3d railFrom;
     private static boolean railDone;
 
@@ -1577,7 +1577,7 @@ public final class Parkour {
         else if (speed > 0.52 && h > 0.8) kind = VAULT_KONG;
         else kind = (vaultAlt = !vaultAlt) ? VAULT_RIGHT : VAULT_LEFT;
         vaultSpeed = kind == VAULT_STEP ? Math.max(0.34, speed * 0.92) : speed;
-        if (kind == VAULT_FLIP) vaultSpeed = MathHelper.clamp(Math.max(speed * 0.95, (boxFar + 1.2) / 13.0), 0.34, 0.5);
+        if (kind == VAULT_FLIP) vaultSpeed = MathHelper.clamp((boxFar + 0.85) / (FLIP_TICKS - 1), 0.3, 0.5); // (the turn over takes its time: the path paced to it)
         // Another low one just past this one (a wall, a gap, a wall): the vault carries over both.
         double reachOn = 0;
         if (thin && kind != VAULT_FLIP) {
@@ -1610,7 +1610,15 @@ public final class Parkour {
         vaultHands = rh != null ? rh : handPoints(p.getWorld(), at, dir, low);
         if (kind == VAULT_FLIP) vaultRail = false;
         double vy = (kind == VAULT_STEP ? 0.44 : kind == VAULT_FLIP ? 0.6 : 0.4) + Math.max(0, h - 1.0) * 0.32 + (reachOn > 0 ? 0.07 : 0);
-        if (kind == VAULT_FLIP) vaultHands = null;
+        if (kind == VAULT_FLIP) {
+            vaultHands = null;
+            vy = 0;
+            flipFar = boxFar;
+            flipH = h;
+            railFeet = feet;
+            railFrom = at;
+            railDone = false;
+        }
         if (vaultRail) {
             // Over a rail: only as high as clears it (the hips just over the top, the hand pressing the body
             // over), not a jump into the air. The kick off the ground fits the height.
@@ -1628,6 +1636,7 @@ public final class Parkour {
         set(Mode.VAULT);
         vaultRail = wasRail;
         side = kind;
+        if (kind == VAULT_FLIP) railDone = false;
         Fight.launched(1.2f);
         return true;
     }
@@ -1661,8 +1670,11 @@ public final class Parkour {
             }
         }
         if (land < 0 || land > 3.7) return false; // a drop, or too far for a stride
-        // Nothing overhead along the way.
-        Vec3d mid = ahead(at, land / 2);
+        if (landY < at.y - 1.2) return false;     // (a step down, a drop: just run off it)
+        // A real gap: nothing to stand on under its middle for a good way down (stepping off a box onto
+        // the floor below isn't one).
+        Vec3d mid = ahead(at, (0.5 + land) / 2);
+        if (!empty(p, column(mid.x, at.y - 1.8, mid.z, 1.75))) return false;
         if (!empty(p, column(mid.x, Math.max(at.y, landY) + 0.05, mid.z, 2.2))) return false;
         double up = Math.max(0, landY - at.y);
         double vy = 0.36 + up * 0.36 + Math.min(0.08, (land - 1.0) * 0.03);
@@ -2766,6 +2778,30 @@ public final class Parkour {
                 return true;
             }
             case VAULT -> {
+                if (side == VAULT_FLIP && !railDone) {
+                    // The flip over a long box: a step up onto its near edge (the feet just onto its top), then
+                    // over the rest close above it turning over, and down off the far end onto the floor: on its
+                    // path, smooth, never thrown up into the air.
+                    Vec3d f = new Vec3d(dir.getOffsetX(), 0, dir.getOffsetZ());
+                    double end = flipFar + 0.85, up = 0.32;
+                    double sNow = Math.min(end, ticks * vaultSpeed);
+                    double top = flipH + 0.06, y;
+                    if (sNow < up) y = top * ease((float) (sNow / up));
+                    else if (sNow < flipFar) y = top + 0.35 * MathHelper.sin((float) (Math.PI * (sNow - up) / Math.max(0.3, flipFar - up)));
+                    else y = top * (1 - Math.pow((sNow - flipFar) / (end - flipFar), 2));
+                    Vec3d target = railFrom.add(f.multiply(sNow)).add(0, railFeet + y - railFrom.y, 0);
+                    Vec3d was = p.getPos();
+                    p.noClip = true;
+                    p.move(MovementType.SELF, target.subtract(was));
+                    p.noClip = false;
+                    p.setOnGround(false);
+                    p.fallDistance = 0;
+                    if (sNow >= end) {
+                        railDone = true;
+                        p.setVelocity(f.x * vaultSpeed, -0.08, f.z * vaultSpeed);
+                    } else p.setVelocity(p.getPos().subtract(was));
+                    return true;
+                }
                 if (!vaultRail || railDone) return false;
                 // Over a rail on the hand: the push off the last stride lifts the hips just over its top
                 // (no higher), carried across at the run's speed, then down the far side under gravity.
