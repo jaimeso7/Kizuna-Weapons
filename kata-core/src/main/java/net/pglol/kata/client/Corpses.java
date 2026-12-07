@@ -148,7 +148,11 @@ public final class Corpses {
         float dt = MathHelper.clamp((now - b.last) / 1e9f, 0, 0.1f);
         b.last = now;
         float age = (now - b.born) / 1e9f;
-        if (age < LIE) r.step(e.getWorld(), dt);
+        if (age < LIE) {
+            r.step(e.getWorld(), dt);
+            // Down on the ground it stays where it fell: no slow slide across it.
+            if (age > 0.25f && r.supported(e.getWorld())) r.damp((float) Math.pow(0.02, dt));
+        }
         else r.sink(dt * 0.22);
         return r.pose(e, e.getLerpedPos(td), e.bodyYaw, td);
     }

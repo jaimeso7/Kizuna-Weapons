@@ -750,7 +750,8 @@ public final class Fight {
         }
         while (KataClient.lockKey.wasPressed()) target = target >= 0 ? -1 : pick(p, 14, 60);
         Entity t = targetEntity(mc);
-        if (target >= 0 && (t == null || !t.isAlive() || t.squaredDistanceTo(p) > 20 * 20)) target = -1;
+        if (target >= 0 && (t == null || !t.isAlive() || t.squaredDistanceTo(p) > 20 * 20)) target = nextTarget(p, -1); // down and out: on to the next one
+        noteAttackers(p);
 
         boolean free = fists(p) && mc.currentScreen == null;
         // Dodge: a quick step out of the way, the way you're pressing (back if nothing). Strikes pass
@@ -1061,6 +1062,7 @@ public final class Fight {
                     if (hit >= 0) {
                         lastStruck = hit;
                         lastStruckAt = clock();
+                        if (target >= 0 && hit != target && !Corpses.is(hit)) target = hit; // caught someone else: now it's them
                     }
                     if (debug && hit < 0 && drawn) {
                         // A player right beside you that the limb didn't touch: say so (dev build), so a miss is never a mystery.
@@ -1264,6 +1266,7 @@ public final class Fight {
                 launcherNext = false;
             }
         }
+        retarget(p);
         if (secs(lastEnd) > 0.55f) chain = 0;
         begin(p, Deck.pick(row(p), false, chain), 1);
         chain++;
@@ -1462,6 +1465,81 @@ public final class Fight {
         // Front-loaded: most of the distance is covered in the first ticks (a snap in, not a glide).
         lungeTicks = Math.max(2, Math.round(m.contactOf(0) * 20 * 0.7f));
         lungeTotal = lungeTicks;
+    }
+
+    // ---- who you're on, in a crowd ----
+
+    /** The last one to come at you (strike landed or thrown), and when. */
+    private static int lastAttacker = -1;
+    private static long lastAttackedAt;
+
+    private static void noteAttackers(ClientPlayerEntity p) {
+        for (Threat t : threats(p)) if (t.left() < 0.12f) {
+            lastAttacker = t.e().getId();
+            lastAttackedAt = clock();
+        }
+    }
+
+    /**
+     * Locked on, a strike goes where you mean it: pushing a way (W/A/S/D, against where you look) at someone
+     * else there, it goes to them (and free flow carries you over); with no way pushed, if the one you're on
+     * isn't pressing you and someone else just came at you, it goes to that one. The lock follows.
+     */
+    private static void retarget(ClientPlayerEntity p) {
+        if (target < 0 || p.input == null) return;
+        float f = p.input.movementForward, s = p.input.movementSideways;
+        if (Math.abs(f) + Math.abs(s) > 0.3f) {
+            Vec3d look = Vec3d.fromPolar(0, p.getYaw());
+            Vec3d way = look.multiply(f).add(new Vec3d(look.z, 0, -look.x).multiply(s)).normalize();
+            Entity best = null;
+            double bestScore = 1e9;
+            for (Entity e : p.getWorld().getOtherEntities(p, p.getBoundingBox().expand(7.5))) {
+                if (!fighter(e) || e.getId() == target) continue;
+                Vec3d to = e.getPos().subtract(p.getPos()).multiply(1, 0, 1);
+                double d = to.length();
+                if (d > 7.5 || d < 1e-3) continue;
+                double dot = to.dotProduct(way) / d;
+                if (dot < 0.72) continue; // within about 45 degrees of the way pushed
+                double score = d * (1.8 - dot);
+                if (score < bestScore) {
+                    bestScore = score;
+                    best = e;
+                }
+            }
+            // (Only if they're more that way than the one you're on already.)
+            Entity cur0 = p.getWorld().getEntityById(target);
+            if (best != null && (cur0 == null || cur0.getPos().subtract(p.getPos()).multiply(1, 0, 1).normalize().dotProduct(way) < 0.72)) {
+                target = best.getId();
+                return;
+            }
+        }
+        Entity on = p.getWorld().getEntityById(target);
+        boolean pressing = false;
+        for (Threat t : threats(p)) if (t.e().getId() == target) pressing = true;
+        if (lastAttacker >= 0 && lastAttacker != target && secs(lastAttackedAt) < 1.5f && !pressing && (on == null || on.distanceTo(p) > 3.2)) {
+            Entity a = p.getWorld().getEntityById(lastAttacker);
+            if (fighter(a) && a.distanceTo(p) < 6) target = lastAttacker;
+        }
+    }
+
+    /** The next one to be on: whoever's coming at you soonest, else the nearest fighter close by. -1 if nobody. */
+    private static int nextTarget(ClientPlayerEntity p, int not) {
+        for (Threat t : threats(p)) if (t.e().getId() != not) return t.e().getId();
+        Entity best = null;
+        double bd = 10;
+        for (Entity e : p.getWorld().getOtherEntities(p, p.getBoundingBox().expand(10))) {
+            if (!fighter(e) || e.getId() == not) continue;
+            double d = e.distanceTo(p);
+            if (d < bd) {
+                bd = d;
+                best = e;
+            }
+        }
+        return best == null ? -1 : best.getId();
+    }
+
+    private static boolean fighter(Entity e) {
+        return e != null && e.isAlive() && !Corpses.is(e.getId()) && (e instanceof PlayerEntity && !e.isSpectator() || e instanceof net.pglol.kata.Dummy dd && dd.inFight());
     }
 
     /** Free flow's target: the nearest fighter within 7.5 blocks, close to where you look, on your level. */
@@ -2053,6 +2131,7 @@ public final class Fight {
             float want = (float) Math.toDegrees(Math.atan2(-to.x, to.z));
             guide(MathHelper.wrapDegrees(want - p.getYaw()));
             counterOn = t.e().getId();
+            if (target >= 0) target = counterOn; // countering them: they're who you're on now
             counterStrikeAt = clock() + (long) ((Math.max(0, t.left()) + 0.06f) * 1e9);
             counterUntil = counterStrikeAt + 600_000_000L;
             net.pglol.kata.client.Move.stamina = Math.max(0, net.pglol.kata.client.Move.stamina - 0.06f);

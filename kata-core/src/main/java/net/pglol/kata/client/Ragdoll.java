@@ -753,8 +753,16 @@ public final class Ragdoll {
         return w;
     }
 
-        /** Lying on something: the pelvis, the chest or both feet just above solid ground. */
-    private boolean supported(World w) {
+        /** Lying on the ground, it doesn't slide on: its speed across bled off (f kept of it). */
+    void damp(float f) {
+        for (int i = 0; i < N; i++) {
+            px[i] = x[i] - (x[i] - px[i]) * f;
+            pz[i] = z[i] - (z[i] - pz[i]) * f;
+        }
+    }
+
+    /** Lying on something: the pelvis, the chest or both feet just above solid ground. */
+    boolean supported(World w) {
         int on = 0;
         for (int i : new int[] {PELVIS, NECK, RF, LF, HEAD}) {
             net.minecraft.util.math.BlockPos b = net.minecraft.util.math.BlockPos.ofFloored(x[i], y[i] - RADIUS - 0.12, z[i]);
