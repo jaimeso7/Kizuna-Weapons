@@ -196,7 +196,10 @@ public final class Dissolve {
                             case 4 -> p = b.c().add(across.multiply(s * ha)).add(out.multiply(t * hd)).add(down.multiply(-hh));
                             default -> p = b.c().add(across.multiply(s * ha)).add(out.multiply(t * hd)).add(down.multiply(hh));
                         }
-                        p = p.add(shift);
+                        // Set into the surface by half its own size: its outer face is the skin, exactly where the
+                        // body's is (not half a pixel proud of it, which fattens the whole figure).
+                        Vec3d n = switch (face) { case 0 -> out; case 1 -> out.multiply(-1); case 2 -> across.multiply(-1); case 3 -> across; case 4 -> down.multiply(-1); default -> down; };
+                        p = p.subtract(n.multiply(pxs * 0.5)).add(shift);
                         pts.add(new float[] {(float) p.x, (float) p.y, (float) p.z, Float.intBitsToFloat(col), pxs});
                     }
                 }
@@ -317,7 +320,7 @@ public final class Dissolve {
                 float alpha = e < 0.3f ? 1 : MathHelper.clamp(1 - (e - 0.3f) / 0.7f, 0, 1);
                 if (alpha <= 0.01f) continue;
                 // Exactly its pixel on the body (a hair over, so the seams close); flakes of ash, shrinking, off it.
-                float size = c.sz[i] * 1.03f * (1 - 0.7f * e) * MathHelper.lerp(Math.min(1, e * 5), 1, 0.7f + 0.5f * sd);
+                float size = c.sz[i] * 1.0f * (1 - 0.7f * e) * MathHelper.lerp(Math.min(1, e * 5), 1, 0.7f + 0.5f * sd);
                 // (burning, it gives its own light; ash and skin take the world's)
                 int l = flare > 0.25f ? net.minecraft.client.render.LightmapTextureManager.MAX_LIGHT_COORDINATE : lit;
                 cube(vc, m, (float) (x - cam.x), (float) (y - cam.y), (float) (z - cam.z), size * 0.5f, r, g, b, alpha, l);
@@ -372,6 +375,15 @@ public final class Dissolve {
 
     private static final Map<Integer, Vec3d> LAST_AT = new HashMap<>();
     private static net.minecraft.entity.player.PlayerEntity self;
+    private static int skinWait;
+    private static long selfUntil;
+    private static Vec3d selfAt;
+    private static net.minecraft.client.option.Perspective viewBefore;
+
+    /** Coming together after joining or respawning: held where you stand (see tick). */
+    public static boolean selfForming() {
+        return selfUntil != 0 && System.nanoTime() < selfUntil;
+    }
 
     /** Every tick: a body appearing close by (joined, respawned, a fighter set down) comes together out of ash;
      *  a teleport goes to ash where it was and comes together where it's come to. */
@@ -383,8 +395,34 @@ public final class Dissolve {
             return;
         }
         if (self != mc.player) { // joined, or back from a death (a new body)
-            self = mc.player;
-            arrive(mc.player, 1.6f);
+            // (Its skin first: the ash is made of it. A moment at most; then whatever's there.)
+            boolean skinIn = !mc.player.getSkinTextures().texture().equals(net.minecraft.client.util.DefaultSkinHelper.getSkinTextures(mc.player.getUuid()).texture());
+            if (skinIn || ++skinWait > 30) {
+                self = mc.player;
+                skinWait = 0;
+                arrive(mc.player, 1.6f);
+                // You see yourself come together: the camera round in front for it, and you stay where you are
+                // till you're whole (no walking off ahead of your own ash).
+                selfUntil = System.nanoTime() + (long) (1.6f * 0.75f * 1.42f * 1e9) + 250_000_000L;
+                selfAt = mc.player.getPos();
+                if (mc.options.getPerspective() == net.minecraft.client.option.Perspective.FIRST_PERSON) {
+                    viewBefore = net.minecraft.client.option.Perspective.FIRST_PERSON;
+                    mc.options.setPerspective(net.minecraft.client.option.Perspective.THIRD_PERSON_FRONT);
+                }
+            }
+        }
+        if (selfUntil != 0) {
+            if (System.nanoTime() < selfUntil && selfAt != null) {
+                mc.player.setPosition(selfAt.x, mc.player.getY(), selfAt.z);
+                mc.player.prevX = mc.player.lastRenderX = selfAt.x;
+                mc.player.prevZ = mc.player.lastRenderZ = selfAt.z;
+                mc.player.setVelocity(0, Math.min(0, mc.player.getVelocity().y), 0);
+            } else {
+                selfUntil = 0;
+                if (viewBefore != null && mc.options.getPerspective() == net.minecraft.client.option.Perspective.THIRD_PERSON_FRONT)
+                    mc.options.setPerspective(viewBefore);
+                viewBefore = null;
+            }
         }
         java.util.Set<Integer> seen = new java.util.HashSet<>();
         for (Entity en : mc.world.getEntities()) {

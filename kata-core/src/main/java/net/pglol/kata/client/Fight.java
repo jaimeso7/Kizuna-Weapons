@@ -259,6 +259,38 @@ public final class Fight {
         return true;
     }
 
+    /** A launcher that landed (when, on whom): the jump up after them follows by itself. */
+    private static long followAt;
+    private static int followWho = -1;
+
+    /**
+     * Up after the one you launched: a jump timed to meet them as they hang at the top, drawn in towards them
+     * so you arrive in reach for the air string (the next click is an air strike).
+     */
+    private static void followJump(ClientPlayerEntity p) {
+        if (followAt == 0 || secs(followAt) < 0.1f) return;
+        followAt = 0;
+        Entity t = p.getWorld().getEntityById(followWho);
+        followWho = -1;
+        if (t == null || !t.isAlive() || !p.isOnGround() || p.isTouchingWater() || t.squaredDistanceTo(p) > 6 * 6) return;
+        Vec3d to = t.getPos().subtract(p.getPos());
+        Vec3d flat = new Vec3d(to.x, 0, to.z);
+        double gap = flat.length();
+        // Close in to about arm's length from them (never past them), over the rise.
+        Vec3d in = gap > 1.0 ? flat.normalize().multiply(Math.min(0.32, (gap - 0.9) * 0.22)) : Vec3d.ZERO;
+        double up = MathHelper.clamp(0.52 + Math.max(0, to.y) * 0.12, 0.52, 0.7);
+        p.setVelocity(in.x, up, in.z);
+        p.setOnGround(false);
+        launchAt = clock();
+        // (the uppercut's follow-through gives way to the jump: the next click is an air strike)
+        if (cur != null && launcher) {
+            cur = null;
+            lastEnd = readyAt = clock();
+        }
+        hopping = false;
+        airTarget = t.getId();
+    }
+
     /** The held-back jump goes, if no launcher took it. */
     private static void deferredJump(ClientPlayerEntity p) {
         if (jumpDeferAt == 0 || secs(jumpDeferAt) < 0.2f) return;
@@ -829,6 +861,7 @@ public final class Fight {
             }
         }
         deferredJump(p);
+        followJump(p);
         lungeTick(p);
         pushOnTick(p);
         separate(p);
@@ -1142,7 +1175,12 @@ public final class Fight {
                     // A rising strike lifts you with it.
                     // The launcher's uppercut: the whole body drives up through it, the feet coming off the floor with
                     // the blow (a real jump behind the power), then down again under them.
-                    if (cur.path() == Path.UPPER && (cur.heavy() || launcher) && p.isOnGround()) p.addVelocity(0, launcher && hit >= 0 ? 0.38 : 0.3, 0);
+                    if (launcher && hit >= 0) {
+                        // The launcher landed: you go up after them on your own (no second press), a beat
+                        // behind, rising to meet them where they hang, for the string.
+                        followAt = clock();
+                        followWho = hit;
+                    } else if (cur.path() == Path.UPPER && (cur.heavy() || launcher) && p.isOnGround()) p.addVelocity(0, 0.3, 0);
                 }
             }
             // Hit-confirm: a strike that landed flows into the next one pressed for, through its own recovery
