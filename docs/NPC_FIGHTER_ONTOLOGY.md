@@ -106,3 +106,11 @@ costs (breath) and rules a player has. It never does what a player couldn't.
 - **Riposte**: off a parry it strikes straight back (a counter).
 - **Adapting**: its read is scaled by how the fight is going, ×0.82 (well ahead) to ×1.15 (well behind),
   reset when it calms down.
+
+## 9. Crowds
+
+- Several NPCs on one foe take **turns**: one claims the attack (its ENTER) and the rest hold a wider ring
+  (3.8 blocks) until the turn passes. One on one, neutral lasts only a moment and it stays close (2.6).
+- **Leaping in**: from 2.8 to 5 blocks, 12% + 5% per skill level of its entries come through the air, the
+  strike thrown on the way down.
+- **Backstep** is slow (0.115), as a player's backing off is while squared up.

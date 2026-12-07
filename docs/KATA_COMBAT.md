@@ -42,3 +42,17 @@ The rules every fighter (player or NPC) is held to. Code: `kata-core/.../Fightin
 
 ## Recovery
 - Knocked down: space with a direction rolls out that way; space alone gets up where you lie.
+
+## The sense and the counter
+- Anyone winding a strike up at you (player or NPC) is marked: a glint over their head (gold; red for a
+  heavy) that tightens as it comes; out of view, a chevron at the screen's edge points round to them.
+- Tap guard while a mark's within 0.55 s of landing (and they're within 5.5 blocks): you turn to them,
+  their strike is met (a parry, whichever way it comes), and your strike goes straight back as a counter
+  (6% breath).
+- `/kata spar <count> [skill]` puts a ring of sparring partners on you (they take turns, as a crowd does);
+  `/kata spar stop` ends it.
+
+## Ground and guard
+- A heavy met on the guard drives the blocker back along its line (and their body shows the shove).
+- Squared up (locked on or in a fight), backing straight off is 38% slower (players and NPCs).
+- Knocked-down bodies only start getting up once they're lying on something.
