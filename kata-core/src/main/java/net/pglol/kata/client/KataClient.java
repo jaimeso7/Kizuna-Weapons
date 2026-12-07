@@ -64,6 +64,8 @@ public final class KataClient implements ClientModInitializer {
         dodgeKey = KeyBindingHelper.registerKeyBinding(new KeyBinding("key.kata_core.dodge", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_LEFT_ALT, "category.kata_core"));
         net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.registerGlobalReceiver(net.pglol.kata.KataNet.RagOf.ID,
             (payload, ctx) -> Ragdoll.heard(payload.entity(), payload.points()));
+        net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.registerGlobalReceiver(net.pglol.kata.KataNet.Corpse.ID,
+            (payload, ctx) -> Corpses.heard(payload.dead(), new net.minecraft.util.math.Vec3d(payload.ax(), payload.ay(), payload.az()), payload.points()));
         net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.registerGlobalReceiver(net.pglol.kata.KataNet.FightOf.ID,
             (payload, ctx) -> Fight.remote(payload.entity(), payload.kind(), payload.a()));
         net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents.START.register(ctx -> {

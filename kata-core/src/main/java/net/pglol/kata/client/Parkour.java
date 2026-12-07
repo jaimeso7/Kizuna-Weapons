@@ -2054,10 +2054,10 @@ public final class Parkour {
 
     public static void knockdown(ClientPlayerEntity p, Vec3d v) {
         if (p.getAbilities().flying || p.isSpectator() || p.hasVehicle()) return;
-        if (mode == Mode.RAGDOLL) {
-            // Already down: knocked flying again.
+        if (mode == Mode.RAGDOLL && Ragdoll.of(p) != null) {
+            // Already down: knocked flying again (thrown out of a drag: the limp body goes with it).
             Ragdoll r = Ragdoll.of(p);
-            if (r != null) r.impulse(v);
+            r.impulse(v);
             stoodUp = false;
             limpHang = null;
             combatFlight = 40; // a new flight (a throw out of a hold): a wall can stop it

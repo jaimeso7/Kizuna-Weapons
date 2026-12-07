@@ -307,6 +307,15 @@ public final class Fight {
         }
     }
 
+    /** Who you've just finished (their id -> when): their body is yours to tell everyone about (see Corpses). */
+    private static final Map<Integer, Long> killedAt = new HashMap<>();
+
+    static boolean killedByMe(int id) {
+        Long t = killedAt.get(id);
+        if (killedAt.size() > 64) killedAt.clear();
+        return t != null && System.nanoTime() - t < 3_000_000_000L;
+    }
+
     /** A launcher that landed (when, on whom): the jump up after them follows by itself. */
     private static long followAt;
     private static int followWho = -1;
@@ -2779,6 +2788,20 @@ public final class Fight {
             if (TETHERS.size() > 64) TETHERS.clear();
             return;
         }
+        if (kind == KataNet.FREEZE) {
+            // A freeze frame: this body held still a beat; a big one (a string's last blow, a body bowling
+            // others over) catches time for anyone close enough to be in it.
+            freeze(entity, (a & 0xFF) * 0.05f);
+            if ((a & 256) != 0 && mc.player != null && mc.world != null) {
+                Entity fe = mc.world.getEntityById(entity);
+                if (fe != null && fe.squaredDistanceTo(mc.player) < 14 * 14) {
+                    slowDown();
+                    ImpactFrames.jolt(0, -1.2f, 0.5f);
+                }
+            }
+            if (mc.player != null && entity == mc.player.getId()) slowDown();
+            return;
+        }
         if (kind == KataNet.CLASH) {
             clashSeen(mc, entity, a);
             return;
@@ -2941,6 +2964,7 @@ public final class Fight {
                 }
                 case KataNet.BLOCK_PUSH -> BLOCK_PUSHES.put(entity, new long[] {clock(), a});
                 case KataNet.FINISH -> {
+                    if (mc.player != null && a != mc.player.getId()) killedAt.put(a, System.nanoTime());
                     // The finishing blow: the world slows on it, the hit lands heavy, and it's named.
                     slowDown();
                     ImpactFrames.jolt(0, -3, 1.2f);

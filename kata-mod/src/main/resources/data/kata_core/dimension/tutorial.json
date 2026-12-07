@@ -1,0 +1,16 @@
+{
+  "type": "kata_core:tutorial",
+  "generator": {
+    "type": "minecraft:flat",
+    "settings": {
+      "biome": "kata_core:tutorial",
+      "layers": [
+        {"block": "minecraft:barrier", "height": 1},
+        {"block": "minecraft:white_concrete", "height": 40}
+      ],
+      "lakes": false,
+      "features": false,
+      "structure_overrides": []
+    }
+  }
+}

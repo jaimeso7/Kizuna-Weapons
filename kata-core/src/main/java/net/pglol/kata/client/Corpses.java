@@ -36,9 +36,34 @@ public final class Corpses {
         final Entity e;
         final long born = System.nanoTime();
         long last = System.nanoTime();
+        /** Who died; where the body's points are told about (the same for every screen); whether this game is
+         *  the one that tells (the one who died, or who killed a fighter), and what it last heard if not. */
+        int dead;
+        Vec3d anchor = Vec3d.ZERO;
+        boolean owner;
+        short[] heard;
+        long heardAt;
+        Vec3d heardAnchor;
+        int sendTicks;
         Body(Entity e) {
             this.e = e;
         }
+    }
+
+    /** A body's points told before this screen had made the body (dead id -> {anchor, points}). */
+    private static final Map<Integer, Object[]> EARLY = new HashMap<>();
+
+    /** Another game's word on where a dead body lies and how. */
+    static void heard(int dead, Vec3d anchor, short[] pts) {
+        for (Body b : BODIES.values()) {
+            if (b.dead != dead || b.owner) continue;
+            b.heard = pts;
+            b.heardAnchor = anchor;
+            b.heardAt = System.nanoTime();
+            return;
+        }
+        EARLY.put(dead, new Object[] {anchor, pts, System.nanoTime()});
+        if (EARLY.size() > 32) EARLY.clear();
     }
 
     private static final Map<Integer, Body> BODIES = new HashMap<>();
@@ -90,6 +115,15 @@ public final class Corpses {
                 if (!b.e.isRemoved()) w.removeEntity(b.e.getId(), Entity.RemovalReason.DISCARDED);
                 it.remove();
                 continue;
+            }
+            // The one game that owns this body tells the rest where it is, until it's come to rest.
+            if (b.owner && r != null && ++b.sendTicks % 2 == 0 && age < 8 && !r.frozen()
+                && net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.canSend(net.pglol.kata.KataNet.Corpse.ID))
+                net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.send(new net.pglol.kata.KataNet.Corpse(b.dead, b.anchor.x, b.anchor.y, b.anchor.z, r.pack(b.anchor)));
+            if (b.owner && r != null && r.frozen() && b.sendTicks >= 0) {
+                b.sendTicks = -1000; // (once more, at rest: the last word on it)
+                if (net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.canSend(net.pglol.kata.KataNet.Corpse.ID))
+                    net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.send(new net.pglol.kata.KataNet.Corpse(b.dead, b.anchor.x, b.anchor.y, b.anchor.z, r.pack(b.anchor)));
             }
             // Keep the body's entity with the body (light, sound and culling go by it).
             Vec3d pel = r.pelvis();
@@ -147,7 +181,18 @@ public final class Corpses {
         body.setHeadYaw(dead.getHeadYaw());
         body.setNoGravity(true);
         w.addEntity(body);
-        BODIES.put(body.getId(), new Body(body));
+        Body nb = new Body(body);
+        nb.dead = dead.getId();
+        nb.anchor = dead.getPos();
+        MinecraftClient mc = MinecraftClient.getInstance();
+        nb.owner = dead == mc.player || Fight.killedByMe(dead.getId());
+        Object[] early = EARLY.remove(dead.getId());
+        if (early != null && !nb.owner) {
+            nb.heardAnchor = (Vec3d) early[0];
+            nb.heard = (short[]) early[1];
+            nb.heardAt = (long) early[2];
+        }
+        BODIES.put(body.getId(), nb);
         HIDDEN.add(dead.getId());
         // Limp from the last pose, carried on by the blow (its speed, a little more: a body that dies falls hard).
         Vec3d v = dead.getVelocity();
@@ -174,6 +219,12 @@ public final class Corpses {
         float age = (now - b.born) / 1e9f;
         if (age < LIE) {
             r.step(e.getWorld(), dt);
+            // Told by the body's own game: drawn towards where it has it; once it stops telling (at rest), put
+            // exactly there and left (every screen the same).
+            if (!b.owner && b.heard != null) {
+                if (System.nanoTime() - b.heardAt < 600_000_000L) r.match(b.heard, b.heardAnchor, 0.35f);
+                else if (!r.frozen()) r.settleAs(b.heard, b.heardAnchor);
+            }
             // Down on the ground it stays where it fell: no slow slide across it.
             if (age > 0.25f && r.supported(e.getWorld())) r.damp((float) Math.pow(0.02, dt));
         }

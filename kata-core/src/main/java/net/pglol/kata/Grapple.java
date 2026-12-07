@@ -108,13 +108,15 @@ public final class Grapple {
         LivingEntity t = target;
         if (heldIn(p) != null || t == null || t == p || !t.isAlive()) return;
         // (Down on the ground the body lies where it flew, not where its box was left: judged generously.)
-        boolean lying = (t instanceof Dummy dd && dd.down() > 0) || Fighting.lying(t, 80, 30); // (or their body's ragdoll streamed lately: lying, getting up)
+        // Down right now (not back on their feet, not getting up): a fighter still down, or a player whose limp
+        // body was heard a moment ago (still limp, not rising) or who was put down this instant.
+        boolean lying = t instanceof Dummy dd ? dd.down() > 10 : Fighting.lying(t, 12, 10);
         if (busy(t) || p.squaredDistanceTo(t) > (lying ? 7.0 * 7.0 : 2.0 * 2.0) || Meditation.untouchable(t)) return;
         if (t instanceof ServerPlayerEntity tp && (tp.isCreative() || tp.isSpectator())) return;
         // Down on the ground: picked up by the collar, limp, straight into a drag.
         boolean downed = lying;
         if (downed) {
-            if (now < NO_GRAB.getOrDefault(p.getId(), 0)) return;
+            if (now < NO_GRAB.getOrDefault(p.getId(), 0) || now < NO_GRAB.getOrDefault(t.getId(), 0)) return;
             Hold hd = new Hold(p, t, 0.3f, now);
             hd.phase = DRAG;
             hd.drag = 1;
@@ -122,6 +124,10 @@ public final class Grapple {
             HOLDS.put(p.getId(), hd);
             Fighting.settle(t); // nothing still owed it from before (a push, a float) flings it out of the hold
             Fighting.knockdown(t, new Vec3d(0, 0.05, 0));
+            // Taken up into the hand at once, not left lying a moment and dragged over after.
+            Vec3d fw = Vec3d.fromPolar(0, p.getYaw()), rt = new Vec3d(-fw.z, 0, fw.x);
+            Vec3d at = p.getPos().add(fw.multiply(-0.8)).add(rt.multiply(0.7));
+            t.requestTeleport(at.x, p.getY(), at.z);
             Meditation.combat(p);
             Meditation.combat(t);
             sound(t, SoundEvents.ITEM_ARMOR_EQUIP_LEATHER.value(), 1.0f);
@@ -195,6 +201,7 @@ public final class Grapple {
             Fighting.relayAround(t, KataNet.HIT, Fighting.Part.TORSO.ordinal() | Fighting.Path.OVERHAND.ordinal() << 2 | 1 << 8 | 2 << 9);
             release(h, true);
             Fighting.knockdown(t, new Vec3d(0, -0.6, 0));
+            bowl(by, t, t.getPos(), null, 1.9);
             if (t instanceof Dummy d) d.embed();
             Fighting.tell(t, KataNet.EMBED, 0);
             if (t.getWorld() instanceof net.minecraft.server.world.ServerWorld sw) {
@@ -218,6 +225,8 @@ public final class Grapple {
         }
         sound(t, SoundEvents.ENTITY_PLAYER_ATTACK_KNOCKBACK, 0.6f);
         sound(t, SoundEvents.ENTITY_GENERIC_EXPLODE.value(), 1.8f);
+        // Whoever was standing where it came down goes over with it.
+        bowl(by, t, at, null, 1.7);
         send(h);
         if (h.drag <= 0) release(h, false);
     }
@@ -237,6 +246,7 @@ public final class Grapple {
             // Limp and flying, as far as it was wound up: into a wall, it hits the wall.
             Vec3d v = look.multiply(0.85 + 1.1 * k).add(0, 0.25 + 0.3 * k, 0);
             Fighting.knockdown(t, v, 1.95, 0.85);
+            THROWN.put(t.getId(), new Thrown(p, t, p.getServer() == null ? 0 : p.getServer().getTicks() + 30));
             t.timeUntilRegen = 0;
             t.damage(p instanceof ServerPlayerEntity sp ? p.getDamageSources().playerAttack(sp) : p.getDamageSources().mobAttack(p), 1f + 1.5f * k);
         } else {
@@ -290,6 +300,34 @@ public final class Grapple {
         h.lastStruggle = now;
         h.grip = Math.min(1, h.grip + (Fighting.dazed(p) ? 0.028f : 0.042f));
         send(h);
+        if (h.grip >= 1) breakOut(h);
+    }
+
+    /** How hard this fighter fights a hold (0.3 meek .. 1.3 wild), its own for good. */
+    private static float grit(LivingEntity e) {
+        long b = e.getUuid().getLeastSignificantBits() ^ e.getUuid().getMostSignificantBits();
+        return 0.3f + ((b >>> 11) & 0x3FF) / 1023f;
+    }
+
+    private static void fightBack(Hold h, Dummy d, int now) {
+        if (now - h.since < 8 + (h.since & 15)) return; // (a breath of shock first)
+        float k = grit(d) * (Fighting.dazed(d) ? 0.55f : 1);
+        var r = d.getRandom();
+        if (r.nextFloat() < 0.12f * k) h.grip = Math.min(1, h.grip + 0.03f); // struggling
+        if (now - h.lastElbow >= 24 && r.nextFloat() < 0.012f * k) {      // an elbow back into them
+            h.lastElbow = now;
+            h.grip = Math.min(1, h.grip + 0.17f);
+            h.by.timeUntilRegen = 0;
+            h.by.damage(d.getDamageSources().mobAttack(d), 0.8f);
+            Fighting.relayAround(h.by, KataNet.HIT, Fighting.Part.TORSO.ordinal() | Fighting.Path.ELBOW.ordinal() << 2);
+            sound(h.by, SoundEvents.ENTITY_PLAYER_ATTACK_STRONG, 0.9f);
+            send(h);
+        }
+        if (h.grip >= 0.78f && now - h.lastSlip >= 20 && r.nextFloat() < 0.05f * k) { // worked loose: out
+            h.lastSlip = now;
+            breakOut(h);
+            return;
+        }
         if (h.grip >= 1) breakOut(h);
     }
 
@@ -348,13 +386,71 @@ public final class Grapple {
         e.getWorld().playSound(null, e.getX(), e.getY(), e.getZ(), s, SoundCategory.PLAYERS, 0.9f, pitch);
     }
 
+    // ---- bodies thrown or slammed into others: everyone in the way goes over, tangled ----
+
+    private record Thrown(LivingEntity by, LivingEntity body, int until) { }
+
+    private static final Map<Integer, Thrown> THROWN = new HashMap<>();
+
+    /**
+     * Everyone (but the thrower and the body itself) within `reach` of `at` is bowled over: knocked off their
+     * feet away from it (or along `along`, the way a thrown body was going), a little hurt, and the whole
+     * tangle held a beat in a freeze frame.
+     */
+    private static void bowl(LivingEntity by, LivingEntity body, Vec3d at, Vec3d along, double reach) {
+        if (!(by.getWorld() instanceof net.minecraft.server.world.ServerWorld sw)) return;
+        boolean any = false;
+        for (LivingEntity o : sw.getEntitiesByClass(LivingEntity.class, body.getBoundingBox().expand(reach), e -> e.isAlive() && e != by && e != body)) {
+            if (!(o instanceof ServerPlayerEntity || o instanceof Dummy)) continue;
+            if (o instanceof ServerPlayerEntity sp && (sp.isCreative() || sp.isSpectator())) continue;
+            if (o.squaredDistanceTo(at) > reach * reach) continue;
+            Vec3d away = o.getPos().subtract(at).multiply(1, 0, 1);
+            away = away.lengthSquared() > 1e-4 ? away.normalize() : Vec3d.fromPolar(0, by.getYaw());
+            Vec3d dir = along != null ? new Vec3d(along.x, 0, along.z).normalize().multiply(0.6).add(away.multiply(0.4)) : away;
+            Fighting.knockdown(o, dir.multiply(0.75).add(0, 0.32, 0), 1.3, 0.5);
+            o.timeUntilRegen = 0;
+            o.damage(by instanceof ServerPlayerEntity bp ? by.getDamageSources().playerAttack(bp) : by.getDamageSources().mobAttack(by), 1.5f);
+            Fighting.relayAround(o, KataNet.FREEZE, 5);
+            any = true;
+        }
+        if (any) {
+            Fighting.relayAround(body, KataNet.FREEZE, 5 | 256);
+            Fighting.relayAround(by, KataNet.FREEZE, 5);
+            sound(body, SoundEvents.ENTITY_PLAYER_ATTACK_KNOCKBACK, 0.5f);
+        }
+    }
+
+    /** Thrown bodies in flight: whoever they hit on the way goes down with them. */
+    private static void flights(MinecraftServer server) {
+        if (THROWN.isEmpty()) return;
+        int now = server.getTicks();
+        for (var it = THROWN.values().iterator(); it.hasNext(); ) {
+            Thrown th = it.next();
+            if (now > th.until() || !th.body().isAlive() || th.body().isRemoved()) {
+                it.remove();
+                continue;
+            }
+            Vec3d v = th.body().getPos().subtract(th.body().prevX, th.body().prevY, th.body().prevZ);
+            if (v.horizontalLength() < 0.12) continue; // (come to rest)
+            if (!(th.body().getWorld() instanceof net.minecraft.server.world.ServerWorld sw)) continue;
+            boolean hit = !sw.getEntitiesByClass(LivingEntity.class, th.body().getBoundingBox().expand(0.35),
+                e -> e.isAlive() && e != th.by() && e != th.body() && (e instanceof ServerPlayerEntity || e instanceof Dummy)).isEmpty();
+            if (!hit) continue;
+            bowl(th.by(), th.body(), th.body().getPos(), v, 1.3);
+            th.body().setVelocity(th.body().getVelocity().multiply(0.45, 1, 0.45)); // it loses most of its flight in them
+            th.body().velocityModified = true;
+            it.remove();
+        }
+    }
+
     /** Every tick: the held one kept where they're held; the squeeze wears the grip; the drag runs down. */
     static void tick(MinecraftServer server) {
+        flights(server);
         if (HOLDS.isEmpty()) return;
         int now = server.getTicks();
         for (Hold h : new java.util.ArrayList<>(HOLDS.values())) {
             LivingEntity by = h.by, t = h.held;
-            if (!by.isAlive() || !t.isAlive() || by.isRemoved() || t.isRemoved() || by.getWorld() != t.getWorld() || by.squaredDistanceTo(t) > 4 * 4) {
+            if (!by.isAlive() || !t.isAlive() || by.isRemoved() || t.isRemoved() || by.getWorld() != t.getWorld() || by.squaredDistanceTo(t) > 9 * 9) {
                 release(h, true);
                 continue;
             }
@@ -368,9 +464,20 @@ public final class Grapple {
                 if (!HOLDS.containsKey(by.getId())) continue;
             }
             if (h.phase == DRAG && t instanceof Dummy d) d.keepDown(10);
-            Vec3d v = spot.subtract(t.getPos()).multiply(0.5);
-            if (v.length() > 0.7) v = v.normalize().multiply(0.7);
-            t.setVelocity(v.x, h.phase == CHOKE ? Math.min(t.getVelocity().y, 0.0) : Math.min(t.getVelocity().y, 0.1), v.z);
+            // Held is held: up with you when you jump, fly or climb, over whatever you go over (never
+            // pulled out of the grip by the ground). Kept at the spot in all three directions; too far off
+            // (a quick climb, a fast flight), put straight back there.
+            Vec3d moving = by.getPos().subtract(by.prevX, by.prevY, by.prevZ); // (a player's own velocity isn't known here: how they moved is)
+            Vec3d off = spot.subtract(t.getPos());
+            if (off.length() > 2.2) {
+                t.requestTeleport(spot.x, spot.y, spot.z);
+                t.setVelocity(moving);
+            } else {
+                Vec3d v = off.multiply(0.6).add(moving.multiply(0.8, 0, 0.8));
+                if (v.horizontalLength() > 1.1) v = new Vec3d(v.x, 0, v.z).normalize().multiply(1.1).add(0, v.y, 0);
+                double vy = MathHelper.clamp(off.y * 0.6 + moving.y, -1.2, 1.2);
+                t.setVelocity(v.x, vy, v.z);
+            }
             t.velocityModified = true;
             t.fallDistance = 0;
             if (h.phase == CHOKE) {
@@ -379,8 +486,10 @@ public final class Grapple {
                 t.setBodyYaw(by.getYaw());
                 // The squeeze.
                 h.grip -= 0.0028f;
-                // A dummy fights it too (slowly: you've time to work it).
-                if (t instanceof Dummy && now % 5 == 0) h.grip += 0.011f + t.getRandom().nextFloat() * 0.011f;
+                // A fighter fights it the way a player does (struggling, elbows back, a slip once it's loose),
+                // each with its own fight in it: some barely resist, some tear out of it.
+                if (t instanceof Dummy d) fightBack(h, d, now);
+                if (!HOLDS.containsKey(by.getId())) continue;
                 if (now % 40 == 0) {
                     t.timeUntilRegen = 0;
                     t.damage(t.getDamageSources().generic(), 0.3f);

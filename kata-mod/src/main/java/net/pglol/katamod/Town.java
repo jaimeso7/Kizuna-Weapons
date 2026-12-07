@@ -204,6 +204,7 @@ public final class Town {
     }
 
     private static void arrive(ServerPlayerEntity p) {
+        if (Tutorial.in(p)) return; // training: left where they are
         if (ready) {
             if (p.getWorld().getRegistryKey() != WORLD) bring(p);
             else adventure(p);

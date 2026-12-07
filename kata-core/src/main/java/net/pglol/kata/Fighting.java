@@ -1591,6 +1591,9 @@ public final class Fighting {
                 if (away.lengthSquared() > 1e-4) away = away.normalize();
                 Vec3d kv = away.multiply(0.95).add(0, 0.22, 0);
                 afterStop(t, stop, () -> knockdown(t, kv, 1.1, 0.4));
+                // The string's last blow: the moment hangs, for the two of them and everyone watching close.
+                relayAround(t, KataNet.FREEZE, 6 | 256);
+                relayAround(by, KataNet.FREEZE, 6);
             } else juggle(by, t, look);
             t.getWorld().playSound(by instanceof net.minecraft.entity.player.PlayerEntity bpl ? bpl : null, t.getX(), t.getY(), t.getZ(), SoundEvents.ENTITY_PLAYER_ATTACK_STRONG, SoundCategory.PLAYERS, 0.9f, 1.1f + t.getRandom().nextFloat() * 0.2f);
             return true;

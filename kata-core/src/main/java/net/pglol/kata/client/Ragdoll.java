@@ -413,6 +413,21 @@ public final class Ragdoll {
      * Dead: no one's holding the arms and legs bent any more, so they fall out long (over the first moments,
      * not in a snap), and the body flies, hits and bounces as one weight rather than a bag of loose parts.
      */
+    /** As another game has this dead body: put there exactly and left lying (no more of its own physics). */
+    void settleAs(short[] s, Vec3d pos) {
+        match(s, pos, 1);
+        frozen = true;
+        for (int i = 0; i < N; i++) {
+            px[i] = x[i];
+            py[i] = y[i];
+            pz[i] = z[i];
+        }
+    }
+
+    boolean frozen() {
+        return frozen;
+    }
+
     void layOut() {
         dead = true;
         spanFrom = span.clone();

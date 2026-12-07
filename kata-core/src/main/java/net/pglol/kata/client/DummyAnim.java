@@ -116,6 +116,8 @@ public final class DummyAnim {
         // Knocked down: limp, then up again.
         boolean fresh = d.down() > 0 && (!s.wasDown || d.knocks() != s.knocks);
         s.wasDown = d.down() > 0;
+        // (Thrown while its body had been put away: a new flight needs a body to fly.)
+        if (s.ragdoll && Ragdoll.of(d) == null && d.down() > 0 && d.knocks() != s.knocks) s.ragdoll = false;
         if (fresh && !s.ragdoll) {
             s.ragdoll = true;
             Ragdoll.nextCombat = true;

@@ -56,6 +56,28 @@ public final class KataNet {
         @Override public Id<? extends CustomPayload> getId() { return ID; }
     }
 
+    /** Client -> server -> everyone near: a dead body's points (the one game that owns it: the one who died, or
+     *  who killed a fighter), about an anchor, so every screen has the body lie in the same place the same way. */
+    public record Corpse(int dead, double ax, double ay, double az, short[] points) implements CustomPayload {
+        public static final Id<Corpse> ID = new Id<>(Identifier.of(KataCore.ID, "corpse"));
+        public static final PacketCodec<RegistryByteBuf, Corpse> CODEC = PacketCodec.of((v, b) -> {
+            b.writeVarInt(v.dead);
+            b.writeDouble(v.ax);
+            b.writeDouble(v.ay);
+            b.writeDouble(v.az);
+            b.writeVarInt(v.points.length);
+            for (short s : v.points) b.writeShort(s);
+        }, b -> {
+            int e = b.readVarInt();
+            double x = b.readDouble(), y = b.readDouble(), z = b.readDouble();
+            int n = Math.min(64, b.readVarInt());
+            short[] s = new short[n];
+            for (int i = 0; i < n; i++) s[i] = b.readShort();
+            return new Corpse(e, x, y, z, s);
+        });
+        @Override public Id<? extends CustomPayload> getId() { return ID; }
+    }
+
     /** Server -> client: that player's limp body's points (see Rag). */
     public record RagOf(int entity, short[] points) implements CustomPayload {
         public static final Id<RagOf> ID = new Id<>(Identifier.of(KataCore.ID, "rag_of"));
@@ -198,6 +220,9 @@ public final class KataNet {
     public static final int FINISH = 74;
     /** Server -> everyone seeing it (FightOf on the one whose strike met; a: the other): two strikes met each other mid-air. */
     public static final int CLASH = 75;
+    /** Server -> everyone seeing it (FightOf, a: ticks | 256 if it's a big one): this body held still a beat (a freeze frame); a big one
+     *  catches time for anyone close by. */
+    public static final int FREEZE = 76;
     /** Powers and skills (see net.pglol.kata.api.Skills). Server -> the player: SKILL_RANK (a: ability << 8 | rank),
      * SKILL_POINTS, SKILL_LEVEL, SKILL_SLOT (a: slot << 16 | ability + 1), SKILL_COOL (a: slot << 16 | ticks), SKILL_RESET,
      * STYLE_TEACH (a: style). Client -> server (Fight): SKILL_LEARN (a: ability), SKILL_USE (a: slot), SKILL_SLOT (a: slot, b: ability + 1). */
@@ -213,12 +238,28 @@ public final class KataNet {
         PayloadTypeRegistry.playS2C().register(FightOf.ID, FightOf.CODEC);
         PayloadTypeRegistry.playC2S().register(Rag.ID, Rag.CODEC);
         PayloadTypeRegistry.playS2C().register(RagOf.ID, RagOf.CODEC);
+        PayloadTypeRegistry.playC2S().register(Corpse.ID, Corpse.CODEC);
+        PayloadTypeRegistry.playS2C().register(Corpse.ID, Corpse.CODEC);
+        ServerPlayNetworking.registerGlobalReceiver(Corpse.ID, (payload, ctx) -> {
+            ServerPlayerEntity p = ctx.player();
+            // Only your own body, or a fighter's close by (the one you killed).
+            if (payload.dead() != p.getId()) {
+                net.minecraft.entity.Entity d = p.getWorld().getEntityById(payload.dead());
+                if (d != null && (!(d instanceof Dummy) || d.squaredDistanceTo(p) > 48 * 48)) return;
+            }
+            if (Math.abs(payload.ax() - p.getX()) > 96 || Math.abs(payload.az() - p.getZ()) > 96) return;
+            for (ServerPlayerEntity other : p.getServerWorld().getPlayers()) {
+                if (other != p && other.squaredDistanceTo(p) < 96 * 96 && ServerPlayNetworking.canSend(other, Corpse.ID)) ServerPlayNetworking.send(other, payload);
+            }
+        });
         PayloadTypeRegistry.playS2C().register(GearOf.ID, GearOf.CODEC);
         PayloadTypeRegistry.playC2S().register(Give.ID, Give.CODEC);
         ServerPlayNetworking.registerGlobalReceiver(Give.ID, (payload, ctx) -> Kit.give(ctx.player(), payload.stack(), payload.to()));
         ServerPlayNetworking.registerGlobalReceiver(Rag.ID, (payload, ctx) -> {
             ServerPlayerEntity p = ctx.player();
-            Fighting.ragged(p); // lying there (or getting up off the ground): grabbable by the collar
+            // Lying there limp (not already getting up): grabbable by the collar.
+            short[] pts = payload.points();
+            if (pts.length < 46 || pts[45] < 0 || pts[45] < 150) Fighting.ragged(p);
             for (ServerPlayerEntity other : PlayerLookup.tracking(p)) {
                 if (other != p && ServerPlayNetworking.canSend(other, RagOf.ID)) ServerPlayNetworking.send(other, new RagOf(p.getId(), payload.points()));
             }
