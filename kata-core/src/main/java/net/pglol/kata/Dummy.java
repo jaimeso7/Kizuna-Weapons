@@ -563,7 +563,7 @@ public class Dummy extends PathAwareEntity {
     /** The foe's last strike seen coming (age it was seen, when it ends), and whether it touched us. */
     private int foeStrikeAt = -999, foeStrikeEnd = -999, hurtAt = -999, guardHolds;
     /** Footwork in neutral: which way round, in or out of the edge of their reach. */
-    private int bounce = 1, strikeReadyAt, jumpReadyAt;
+    private int bounce = 1, strikeReadyAt, jumpReadyAt, prevFoeStrikeAt = -999;
     /** The ground speed its feet were last asked for, and the way it faces while running (NaN: at the foe). */
     private Vec3d lastLegs = Vec3d.ZERO;
     /** How hard its heavy was held (lights go at 1). */
@@ -826,6 +826,7 @@ public class Dummy extends PathAwareEntity {
 
     /** It saw them throw something (ontology 1: foeStriking), so it knows when that strike is over. */
     private void sawStrike(Fighting.Move m, int contactTicks) {
+        prevFoeStrikeAt = foeStrikeAt;
         foeStrikeAt = age;
         foeStrikeEnd = age + Math.max(contactTicks + 2, Math.round(m.length() * 20));
     }
@@ -906,7 +907,7 @@ public class Dummy extends PathAwareEntity {
         read *= MathHelper.clamp(1 - 0.35f * lead, 0.82f, 1.15f);
         if (age - hurtAt < 14) read *= 0.45f;
         if (Fighting.poise(this) < 0.3f) read *= 0.7f;
-        if (age - foeStrikeAt < 12) read *= 0.8f; // strikes coming one on another
+        if (age - prevFoeStrikeAt < 12) read *= 0.8f; // strikes coming one on another
         if (!spam && roll > read) return; // didn't read it
         if (spam) roll *= 0.5f;
         // Kicks (flying ones most) are got out of the way of more often than blocked: a step back out of
