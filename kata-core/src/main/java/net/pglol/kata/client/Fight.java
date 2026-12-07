@@ -3210,10 +3210,12 @@ public final class Fight {
         out.set(Bone.ROOT, Pose.YAW, out.get(Bone.ROOT, Pose.YAW) + sign * twist * 0.4f * kHips);
         if (m.path() == Path.UPPER) {
             // Dip into the legs, then drive up through them onto the toes, chest rising and leaning back.
-            float dip = k < 0.35f ? ease(k / 0.35f) : 1 - ease((k - 0.35f) / 0.4f);
-            float rise = k > 0.35f ? ease((k - 0.35f) / 0.65f) : 0;
-            out.offset[1] += 2.6f * dip * mass - 1.6f * rise * mass;
-            out.set(Bone.CHEST, Pose.PITCH, out.get(Bone.CHEST, Pose.PITCH) + 14 * dip - 14 * rise);
+            // (A quick dip, then the whole drive up: the legs, hips and chest snap up behind the fist.)
+            float dip = k < 0 ? Math.min(1, -k / 0.3f) : k < 0.15f ? 1 : 1 - ease((k - 0.15f) / 0.3f);
+            float rise = k > 0.15f ? 1 - (float) Math.pow(1 - Math.min(1, (k - 0.15f) / 0.5f), 3) : 0;
+            out.offset[1] += 3.0f * dip * mass - 2.4f * rise * mass;
+            out.set(Bone.CHEST, Pose.PITCH, out.get(Bone.CHEST, Pose.PITCH) + 16 * dip - 18 * rise);
+            out.set(Bone.CHEST, Pose.YAW, out.get(Bone.CHEST, Pose.YAW) + sign * 14 * rise * kChest); // the hip turns into it
             out.set(Bone.RIGHT_SHIN, Pose.PITCH, out.get(Bone.RIGHT_SHIN, Pose.PITCH) + 35 * dip);
             out.set(Bone.LEFT_SHIN, Pose.PITCH, out.get(Bone.LEFT_SHIN, Pose.PITCH) + 35 * dip);
             out.set(Bone.RIGHT_LEG, Pose.PITCH, out.get(Bone.RIGHT_LEG, Pose.PITCH) - 18 * dip);
@@ -3268,8 +3270,10 @@ public final class Fight {
             fist = new Vector3f(guardFist).lerp(new Vector3f(out_ * 2.5f, 2.5f, -4.5f), Math.max(0, k));
         } else if (m.path() == Path.UPPER && k >= 0) {
             // Down to the hip first, then up through the line.
-            Vector3f low = new Vector3f(out_ * 1.5f, 10, -4);
-            fist = k < 0.35f ? new Vector3f(guardFist).lerp(low, ease(k / 0.35f)) : new Vector3f(low).lerp(aim, ease((k - 0.35f) / 0.65f));
+            Vector3f low = new Vector3f(out_ * 1.5f, 9, -4);
+            // Dropped low fast, then driven up hard (fast out of the bottom, arriving with everything in it).
+            fist = k < 0.15f ? new Vector3f(guardFist).lerp(low, ease(k / 0.15f))
+                : new Vector3f(low).lerp(aim, 1 - (float) Math.pow(1 - (k - 0.15f) / 0.85f, 2.2));
         } else if (k < 0 && wind_) {
             // Senpu: the hand circles up and back beside the head before it comes in.
             float tl = Math.min(1, -k / 0.4f);
