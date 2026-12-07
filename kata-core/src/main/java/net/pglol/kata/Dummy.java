@@ -215,6 +215,14 @@ public class Dummy extends PathAwareEntity {
     public boolean mortal = true;
     /** A sparring partner (/kata spar): gone once it's beaten or left alone. */
     public boolean spar;
+    /**
+     * A training dummy (/kata dummy): lets a fight go after ten quiet seconds, walks back to its spot and
+     * rests. Everyone else is a fighter: it keeps after you until you're down, gone, far off or long out of
+     * its sight, and stays where the fight left it.
+     */
+    public boolean training;
+    /** Ticks its foe has been out of its sight. */
+    private int unseen;
     public boolean respawn = true;
     /** How good it is: 0 shodan, 1 normal, 2 expert (the town's), 3 master. Reads, reactions, parries, counters. */
     public int skill = 2;
@@ -530,7 +538,10 @@ public class Dummy extends PathAwareEntity {
         }
 
         // Calm: let it go after a while, or if they're gone or far off.
-        if (foe != null && (!foe.isAlive() || foe.isSpectator() || Meditation.untouchable(foe) || age > calmAt || foe.squaredDistanceTo(this) > 20 * 20
+        if (foe != null) unseen = canSee(foe) ? 0 : unseen + 1;
+        boolean letGo = training ? age > calmAt || foe != null && foe.squaredDistanceTo(this) > 20 * 20
+            : foe != null && (foe.squaredDistanceTo(this) > 40 * 40 || unseen > 600);
+        if (foe != null && (!foe.isAlive() || foe.isSpectator() || Meditation.untouchable(foe) || letGo
             || (foe instanceof PlayerEntity pl && pl.isCreative() && age > calmAt - 100))) {
             foe = null;
             dealt = taken = 0; // (a new fight starts even)
@@ -548,12 +559,13 @@ public class Dummy extends PathAwareEntity {
             }
             setSprinting(false);
             runFacing = Float.NaN;
-            // Back to its spot, then stands easy and rests.
+            // A training dummy: back to its spot, then stands easy and rests. A fighter stays where it is.
+            if (!training) home = getBlockPos();
             if (home != null && home.getSquaredDistance(getPos()) > 2.5) {
                 if (age % 20 == 0) getNavigation().startMovingTo(home.getX() + 0.5, home.getY(), home.getZ() + 0.5, 0.8);
             } else getNavigation().stop();
             // Rests only once it's been out of any fight a while (a bout's break, a referee's call is no rest).
-            if (age % 20 == 0 && hurtTime == 0 && getHealth() < getMaxHealth() && age - foughtAt > 300) heal(4);
+            if (age % 20 == 0 && hurtTime == 0 && getHealth() < getMaxHealth() && age - foughtAt > (training ? 300 : 1200)) heal(training ? 4 : 1);
         }
     }
 
@@ -1070,6 +1082,7 @@ public class Dummy extends PathAwareEntity {
         nbt.putBoolean("Mortal", mortal);
         nbt.putBoolean("Respawn", respawn);
         nbt.putInt("Skill", skill);
+        nbt.putBoolean("Training", training);
     }
 
     @Override
@@ -1079,5 +1092,7 @@ public class Dummy extends PathAwareEntity {
         if (nbt.contains("Mortal")) mortal = nbt.getBoolean("Mortal");
         if (nbt.contains("Respawn")) respawn = nbt.getBoolean("Respawn");
         if (nbt.contains("Skill")) skill = nbt.getInt("Skill");
+        // (Saved before fighters and dummies were told apart: the ones named as dummies stay dummies.)
+        training = nbt.contains("Training") ? nbt.getBoolean("Training") : hasCustomName() && getCustomName().getString().contains("dummy");
     }
 }
