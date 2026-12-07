@@ -66,6 +66,11 @@ public final class Tutorial {
 
     static void register() {
         ServerLifecycleEvents.SERVER_STARTED.register(Tutorial::open);
+        net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents.END_SERVER_TICK.register(Tutorial::tick);
+        ServerLifecycleEvents.SERVER_STOPPED.register(s -> {
+            pending = null;
+            buildAt = -1;
+        });
         CommandRegistrationCallback.EVENT.register((d, reg, env) -> {
             d.register(CommandManager.literal("tutorial")
                 .executes(c -> go(c.getSource()))
@@ -74,6 +79,10 @@ public final class Tutorial {
                 .then(CommandManager.literal("tutorial").then(CommandManager.literal("rebuild").executes(c -> {
                     ServerWorld w = c.getSource().getServer().getWorld(WORLD);
                     if (w == null) return 0;
+                    if (c.getSource().getPlayer() == null || !in(c.getSource().getPlayer())) {
+                        c.getSource().sendError(Text.literal("Go in first (/tutorial): the courses are put down round you."));
+                        return 0;
+                    }
                     build(w);
                     c.getSource().sendFeedback(() -> Text.literal("The training courses are back as they started."), true);
                     return 1;
@@ -94,9 +103,28 @@ public final class Tutorial {
         Path f = s.getSavePath(WorldSavePath.ROOT).resolve("kata_core").resolve("tutorial.txt");
         try {
             if (Files.exists(f) && Files.readString(f, StandardCharsets.UTF_8).trim().equals(String.valueOf(VERSION))) return;
+            // Not now (nothing out there is loaded for real, and things put into chunks nobody has loaded keep
+            // the world from closing): when someone first comes in, with everything round them loaded.
+            pending = f;
+        } catch (Exception e) {
+            KataCore.LOG.error("Could not check the training courses", e);
+        }
+    }
+
+    private static Path pending;
+    private static int buildAt = -1;
+
+    /** A moment after someone's arrived: the courses put down where they stand, if they never were. */
+    private static void tick(MinecraftServer s) {
+        if (buildAt < 0 || s.getTicks() < buildAt) return;
+        buildAt = -1;
+        ServerWorld w = s.getWorld(WORLD);
+        if (w == null || pending == null || w.getPlayers().isEmpty()) return;
+        try {
             build(w);
-            Files.createDirectories(f.getParent());
-            Files.writeString(f, String.valueOf(VERSION), StandardCharsets.UTF_8);
+            Files.createDirectories(pending.getParent());
+            Files.writeString(pending, String.valueOf(VERSION), StandardCharsets.UTF_8);
+            pending = null;
             KataCore.LOG.info("Training courses built");
         } catch (Exception e) {
             KataCore.LOG.error("Could not build the training courses", e);
@@ -113,6 +141,7 @@ public final class Tutorial {
         }
         if (!in(p)) BACK.put(p.getUuid(), new Back(p.getWorld().getRegistryKey(), p.getPos(), p.getYaw(), p.getPitch()));
         p.teleport(w, SPAWN.getX() + 0.5, SPAWN.getY(), SPAWN.getZ() + 0.5, 180f, 0f);
+        if (pending != null && buildAt < 0) buildAt = src.getServer().getTicks() + 40; // (once the ground round them has loaded)
         p.sendMessage(Text.literal("Training. Red is what you can use. ").formatted(Formatting.WHITE)
             .append(Text.literal("/tutorial leave").formatted(Formatting.RED)).append(Text.literal(" to go back.").formatted(Formatting.WHITE)), false);
         return 1;
