@@ -1111,6 +1111,17 @@ public final class Fight {
                         // the server has heard of it, not after the hold), so the impact reads as the impact.
                         freeze(p.getId(), stop);
                         lungeConnect(p);
+                        if (cur.path() == Path.DROPKICK) {
+                            // Both feet into them: the body stops on them and springs back off (you don't sail on
+                            // past the one you kicked; you land short of them, facing them).
+                            Entity kt = p.getWorld().getEntityById(hit);
+                            Vec3d away = kt != null ? p.getPos().subtract(kt.getPos()).multiply(1, 0, 1) : Vec3d.fromPolar(0, p.getYaw()).multiply(-1);
+                            away = away.lengthSquared() > 1e-4 ? away.normalize() : Vec3d.fromPolar(0, p.getYaw()).multiply(-1);
+                            p.setVelocity(away.x * 0.32, 0.3, away.z * 0.32);
+                            hopping = false;
+                            airPullTicks = 0;
+                            controlledUntil = clock() + 800_000_000L;
+                        }
                         if (p.isOnGround() && cur.from() != Fighting.From.AIR) pushOn(hit, cur, stop);
                         predictHit(mc, p, hit, packed, right, stop);
                         // The view kicks the way the strike went: a hook from the right swings it left, a
@@ -2275,7 +2286,9 @@ public final class Fight {
     /** Where on its target a strike goes: the head, the body, the legs. */
     private static Vec3d wanted(PlayerEntity p, float td, Move m, Entity t) {
         double h = m == null ? 0.88 : switch (m.path()) {
-            case PALM, FRONT_KICK, SIDE_KICK, BACK_KICK, KNEE, DROPKICK -> 0.6;
+            case PALM, KNEE -> 0.6;
+            case FRONT_KICK, SIDE_KICK, BACK_KICK, DROPKICK -> 0.46; // kicks: the belly and hips, not the chest
+            case ROUNDHOUSE -> 0.62; // the ribs
             case LOW_KICK -> 0.28;
             case UPPER -> 0.82;
             default -> 0.88;
@@ -3591,13 +3604,13 @@ public final class Fight {
         // Kicks go out, not up: the line from the hip is kept low (a roundhouse rises a little, a front or
         // side kick drives nearly level, a low kick goes down), and reaches out at least most of a leg.
         if (!whirlwind(m) && Fighting.flip(m) == 0 && m.path() != Path.KNEE && m.from() != Fighting.From.AIR) aim = flatten(aim, hip, switch (m.path()) {
-            case ROUNDHOUSE -> 42f;
-            case FRONT_KICK -> 30f;
-            case SIDE_KICK -> 28f;
-            case BACK_KICK -> 26f;
-            case LOW_KICK -> -22f;
-            case DROPKICK -> 6f; // both feet driven level into them, not up
-            default -> 30f;
+            case ROUNDHOUSE -> 28f;
+            case FRONT_KICK -> 16f;
+            case SIDE_KICK -> 14f;
+            case BACK_KICK -> 14f;
+            case LOW_KICK -> -26f;
+            case DROPKICK -> -4f; // both feet driven level into them (a touch down), never up
+            default -> 16f;
         });
 
         // The body: hips turning into it, leaning back over the standing leg (forward for a back kick).
@@ -4565,9 +4578,10 @@ public final class Fight {
         if (m == Fighting.RUN_THRUST) return -0.05; // the running thrust: straight out, level with the head
         return switch (m.path()) {
             case PALM -> -0.45;
-            case FRONT_KICK, SIDE_KICK, BACK_KICK, KNEE, DROPKICK -> -0.75;
+            case FRONT_KICK, SIDE_KICK, BACK_KICK, DROPKICK -> -0.95;
+            case KNEE -> -0.75;
             case LOW_KICK -> -1.25;
-            case ROUNDHOUSE -> -0.35;
+            case ROUNDHOUSE -> -0.6;
             default -> -0.2;
         };
     }

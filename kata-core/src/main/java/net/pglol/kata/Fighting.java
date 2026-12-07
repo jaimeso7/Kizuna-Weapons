@@ -694,6 +694,17 @@ public final class Fighting {
     /** The air string's kick-off (its last strike): out of the string and away. */
     private static boolean kickingOff;
 
+    /**
+     * Caught in a hold: whatever the last blows still owed this body (a push waiting out its hit-stop, an air
+     * string's float) is dropped, and it stops where it's caught; the hold moves it from here.
+     */
+    static void settle(LivingEntity t) {
+        AFTER_STOP.removeIf(l -> l.e() == t);
+        release(t);
+        t.setVelocity(0, Math.min(0, t.getVelocity().y), 0);
+        t.velocityModified = true;
+    }
+
     /** A launcher landed: this strike's the launcher (see strike). */
     private static boolean launching;
 

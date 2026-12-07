@@ -120,6 +120,7 @@ public final class Grapple {
             hd.drag = 1;
             hd.since = now;
             HOLDS.put(p.getId(), hd);
+            Fighting.settle(t); // nothing still owed it from before (a push, a float) flings it out of the hold
             Fighting.knockdown(t, new Vec3d(0, 0.05, 0));
             Meditation.combat(p);
             Meditation.combat(t);
@@ -149,6 +150,7 @@ public final class Grapple {
         float grip = (behind ? 0.5f : 0.62f) * (Fighting.dazed(t) ? 0.6f : 1);
         Hold h2 = new Hold(p, t, grip, now);
         HOLDS.put(p.getId(), h2);
+        Fighting.settle(t); // nothing still owed it from before (a push, a float) flings it out of the hold
         Meditation.combat(p);
         Meditation.combat(t);
         sound(t, SoundEvents.ITEM_ARMOR_EQUIP_LEATHER.value(), 1.0f);
