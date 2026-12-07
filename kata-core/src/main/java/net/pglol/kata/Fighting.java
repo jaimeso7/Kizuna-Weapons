@@ -684,6 +684,9 @@ public final class Fighting {
         return f.multiply(Math.sqrt(Math.max(0.15, 1 - side * side))).add(left.multiply(side)).normalize();
     }
 
+    /** The air string's kick-off (its last strike): out of the string and away. */
+    private static boolean kickingOff;
+
     /** A launcher landed: this strike's the launcher (see strike). */
     private static boolean launching;
 
@@ -1295,6 +1298,7 @@ public final class Fighting {
         Part part = Part.values()[Math.min(3, (packed >> 16) & 0x3)];
         strikeRight = (packed & 1 << 8) != 0;
         // The launcher (space held with it, planted): an uppercut or a rising kick that sends them up.
+        kickingOff = (packed & 1 << 21) != 0 && m.from() == From.AIR;
         launching = (packed & 1 << 20) != 0 && (m.path() == Path.UPPER || m.path() == Path.FRONT_KICK) && m.from() != From.AIR && p.isOnGround();
         int geo = (packed >> 18) & 3;
         strikeSide = geo == 2 ? 1 : geo == 1 ? -1 : 0;
@@ -1307,6 +1311,7 @@ public final class Fighting {
             strikeRight = null;
             strikeSide = 0;
             launching = false;
+            kickingOff = false;
         }
     }
 
@@ -1502,7 +1507,14 @@ public final class Fighting {
                 Vec3d kv = along.multiply(sp).add(0, 0.3 + Math.max(0, -mom.y) * 0.2, 0);
                 afterStop(t, stop, () -> knockdown(t, kv, 0.6 + sp, 0.5));
             } else if (m.heavy()) smash(by, t, look);
-            else juggle(by, t, look);
+            else if (kickingOff) {
+                // The kick-off: out of the string, driven away (a body length or two), down onto the ground there.
+                release(t);
+                Vec3d away = new Vec3d(look.x, 0, look.z);
+                if (away.lengthSquared() > 1e-4) away = away.normalize();
+                Vec3d kv = away.multiply(0.95).add(0, 0.22, 0);
+                afterStop(t, stop, () -> knockdown(t, kv, 1.1, 0.4));
+            } else juggle(by, t, look);
             t.getWorld().playSound(by instanceof net.minecraft.entity.player.PlayerEntity bpl ? bpl : null, t.getX(), t.getY(), t.getZ(), SoundEvents.ENTITY_PLAYER_ATTACK_STRONG, SoundCategory.PLAYERS, 0.9f, 1.1f + t.getRandom().nextFloat() * 0.2f);
             return true;
         }

@@ -210,6 +210,18 @@ public final class Fight {
     private static long launchAt;
     /** The strike in progress is a launcher (planted: no hop, and it sends them up). */
     private static boolean launcher, launcherNext;
+    /** The air string's last strike, the kick-off (see begin). */
+    private static boolean kickoff;
+
+    /** One of the kick-offs, at random: the backflip kick, the corkscrew, the whirl kick. */
+    private static Move kickoffMove() {
+        String[][] options = {{"tenkyaku", "falling_moon"}, {"tenkyaku", "air_corkscrew"}, {"taijutsu", "whirl_kick"}};
+        String[] o = options[(int) (Math.random() * options.length)];
+        Fighting.Style s = Fighting.style(o[0]);
+        if (s == null) return null;
+        int i = s.index(o[1]);
+        return i < 0 ? null : s.move(i);
+    }
     /** A jump held back a moment in a fight (space might be the start of a launcher), and when. */
     private static long jumpDeferAt;
     private static boolean jumpBypass;
@@ -1047,7 +1059,16 @@ public final class Fight {
                         if (dg != null && secs(dg.at()) < (net.pglol.kata.Fighting.DODGE_IFRAMES + 5) / 20f) hit = -1;
                     }
                     boolean right = Fighting.rightLimb(cur, curStance, nextHit);
-                    int packed = Fighting.id(cur) | (right ? 1 << 8 : 0) | (Math.round(curPower * 100) << 9) | (lastPart.ordinal() << 16) | (launcher ? 1 << 20 : 0);
+                    int packed = Fighting.id(cur) | (right ? 1 << 8 : 0) | (Math.round(curPower * 100) << 9) | (lastPart.ordinal() << 16) | (launcher ? 1 << 20 : 0) | (kickoff && cur.from() == Fighting.From.AIR ? 1 << 21 : 0);
+                    // The kick-off: whatever it met, you spring back off it, up and away (space between you).
+                    if (kickoff && cur.from() == Fighting.From.AIR) {
+                        kickoff = false;
+                        Vec3d back = Vec3d.fromPolar(0, p.getYaw()).multiply(-0.48);
+                        p.setVelocity(back.x, 0.42, back.z);
+                        hangUntil = 0;
+                        airPullTicks = 0;
+                        controlledUntil = clock() + 1_000_000_000L;
+                    }
                     // Which side of them the limb as drawn actually came in on (the server blocks by that).
                     if (hit >= 0 && limbNow != null && mc.world.getEntityById(hit) instanceof LivingEntity hv)
                         packed |= (Contact.sideOf(hv, limbNow) > 0 ? 2 : 1) << 18;
@@ -1305,8 +1326,15 @@ public final class Fight {
         }
         if (m.from() == Fighting.From.AIR) {
             if (airUsed && !airLanded && !m.heavy()) return; // one per jump, unless the last one landed (the smash always can)
-            // Even landing them, a jump holds only so many (then it's down, or the smash).
-            if (!m.heavy() && airStrikes >= (airLanded ? 6 : 3)) return; // (a string that keeps landing goes on longer)
+            // Three to a string (the three air slots); the third is the kick-off: a backflip kick (or a
+            // corkscrew, a whirl kick) that drives them away out of it and springs you back off them.
+            if (!m.heavy() && airStrikes >= 3) return;
+            kickoff = false;
+            if (!m.heavy() && airStrikes == 2) {
+                Move fin = kickoffMove();
+                if (fin != null) m = fin;
+                kickoff = true;
+            }
             if (!m.heavy()) airStrikes++;
             airUsed = true;
             airLanded = false;

@@ -763,12 +763,18 @@ public final class Ragdoll {
 
     /** Lying on something: the pelvis, the chest or both feet just above solid ground. */
     boolean supported(World w) {
+        // (A point counts only in the open with ground just under it: pressed into a wall it's stuck to, or
+        // sliding down one, the wall under it is no floor, and a body pinned mid-air never gets up there.)
+        if (stuck > 0) return false;
         int on = 0;
         for (int i : new int[] {PELVIS, NECK, RF, LF, HEAD}) {
+            net.minecraft.util.math.BlockPos at = net.minecraft.util.math.BlockPos.ofFloored(x[i], y[i], z[i]);
+            if (!w.getBlockState(at).getCollisionShape(w, at).isEmpty()) continue; // in something: not lying on it
             net.minecraft.util.math.BlockPos b = net.minecraft.util.math.BlockPos.ofFloored(x[i], y[i] - RADIUS - 0.12, z[i]);
             if (!w.getBlockState(b).getCollisionShape(w, b).isEmpty()) on++;
         }
-        return on >= 2;
+        // And not falling any more (its pelvis barely moving down).
+        return on >= 2 && py[PELVIS] - y[PELVIS] < 0.02;
     }
 
         Vec3d pelvis() {
