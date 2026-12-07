@@ -274,6 +274,39 @@ public final class Fight {
         return true;
     }
 
+    /**
+     * Two strikes met head on: a crack of sparks where the limbs met, both bodies held a beat on it and
+     * thrown apart, and if it's you, time catches and your strike's gone (a step back to set again).
+     */
+    private static void clashSeen(MinecraftClient mc, int aId, int bId) {
+        if (mc.world == null) return;
+        Entity a = mc.world.getEntityById(aId), b = mc.world.getEntityById(bId);
+        if (a == null || b == null) return;
+        Vec3d mid = a.getEyePos().add(b.getEyePos()).multiply(0.5).add(0, -0.35, 0);
+        var r = mc.world.random;
+        for (int i = 0; i < 26; i++)
+            mc.world.addParticle(i % 3 == 0 ? net.minecraft.particle.ParticleTypes.ELECTRIC_SPARK : net.minecraft.particle.ParticleTypes.CRIT,
+                mid.x, mid.y, mid.z, (r.nextDouble() - 0.5) * 1.1, (r.nextDouble() - 0.3) * 0.7, (r.nextDouble() - 0.5) * 1.1);
+        mc.world.addParticle(net.minecraft.particle.ParticleTypes.FLASH, mid.x, mid.y, mid.z, 0, 0, 0);
+        mc.world.playSound(mid.x, mid.y, mid.z, net.minecraft.sound.SoundEvents.BLOCK_ANVIL_LAND, net.minecraft.sound.SoundCategory.PLAYERS, 0.35f, 1.7f, false);
+        mc.world.playSound(mid.x, mid.y, mid.z, net.minecraft.sound.SoundEvents.ENTITY_PLAYER_ATTACK_KNOCKBACK, net.minecraft.sound.SoundCategory.PLAYERS, 0.9f, 0.6f, false);
+        freeze(aId, 0.12f);
+        freeze(bId, 0.12f);
+        Afterimages.parry(aId);
+        Afterimages.parry(bId);
+        HITS.remove(aId);
+        HITS.remove(bId);
+        if (mc.player != null && (aId == mc.player.getId() || bId == mc.player.getId())) {
+            slowDown();
+            ImpactFrames.jolt(0, -2, 0.9f);
+            Hud.pop("CLASH", 0xFF9AD8FF);
+            cur = null;
+            followAt = 0;
+            lastEnd = clock();
+            readyAt = clock() + 250_000_000L;
+        }
+    }
+
     /** A launcher that landed (when, on whom): the jump up after them follows by itself. */
     private static long followAt;
     private static int followWho = -1;
@@ -2744,6 +2777,10 @@ public final class Fight {
                 comboAt = clock();
             }
             if (TETHERS.size() > 64) TETHERS.clear();
+            return;
+        }
+        if (kind == KataNet.CLASH) {
+            clashSeen(mc, entity, a);
             return;
         }
         // Seen by everyone: afterimages for parries, evasions and dodges.

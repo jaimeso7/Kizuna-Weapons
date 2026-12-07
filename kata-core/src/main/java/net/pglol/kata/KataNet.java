@@ -196,6 +196,8 @@ public final class KataNet {
     public static final int BLOCK_PUSH = 73;
     /** Server -> the striker and the struck (FightOf, a: who went down): the finishing blow (a death or a knockout). */
     public static final int FINISH = 74;
+    /** Server -> everyone seeing it (FightOf on the one whose strike met; a: the other): two strikes met each other mid-air. */
+    public static final int CLASH = 75;
     /** Powers and skills (see net.pglol.kata.api.Skills). Server -> the player: SKILL_RANK (a: ability << 8 | rank),
      * SKILL_POINTS, SKILL_LEVEL, SKILL_SLOT (a: slot << 16 | ability + 1), SKILL_COOL (a: slot << 16 | ticks), SKILL_RESET,
      * STYLE_TEACH (a: style). Client -> server (Fight): SKILL_LEARN (a: ability), SKILL_USE (a: slot), SKILL_SLOT (a: slot, b: ability + 1). */

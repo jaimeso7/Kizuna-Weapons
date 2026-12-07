@@ -613,6 +613,57 @@ public final class Fighting {
         relayAround(e, KataNet.POISE, Math.round(Math.max(0, v) * 100)); // they see it in your body (strain)
     }
 
+    // ---- clashes: two strikes thrown at each other in the same instant meet, and neither lands ----
+
+    private static final Map<UUID, Integer> CLASHED = new HashMap<>();
+
+    /** They were throwing at you too, facing you, their strike a breath from landing when yours did. */
+    private static boolean clashes(LivingEntity by, LivingEntity t, Move m) {
+        if (m.from() == From.AIR || juggled(t) || guarding(t) || t.getServer() == null) return false;
+        int left;
+        if (t instanceof Dummy d) {
+            int id = d.move();
+            if (id < 0 || id >= MOVES.length || MOVES[id].from() == From.AIR) return false;
+            left = Math.round(MOVES[id].contact() * 20) - d.moveAge();
+        } else if (t instanceof ServerPlayerEntity tp) {
+            Integer u = WINDING.get(tp.getUuid());
+            if (u == null) return false;
+            left = u - 2 - t.getServer().getTicks();
+        } else return false;
+        if (left < -1 || left > 3) return false; // (only strikes meeting together, not one that's barely started)
+        Vec3d to = by.getPos().subtract(t.getPos()).multiply(1, 0, 1);
+        if (to.lengthSquared() < 1e-6) return false;
+        return Vec3d.fromPolar(0, t.getYaw()).dotProduct(to.normalize()) > 0.45;
+    }
+
+    /** The two strikes meet: both turned back, both bodies thrown apart a step, both a beat to recover. */
+    private static void clash(LivingEntity by, LivingEntity t, Move m) {
+        int now = t.getServer().getTicks();
+        WINDING.remove(t.getUuid());
+        CLASHED.put(t.getUuid(), now + 8);
+        CLASHED.put(by.getUuid(), now + 4);
+        if (CLASHED.size() > 1024) CLASHED.clear();
+        Vec3d to = t.getPos().subtract(by.getPos()).multiply(1, 0, 1);
+        Vec3d dir = to.lengthSquared() < 1e-6 ? Vec3d.fromPolar(0, by.getYaw()) : to.normalize();
+        double shove = m.heavy() ? 0.5 : 0.34;
+        t.addVelocity(dir.x * shove, 0.08, dir.z * shove);
+        by.addVelocity(-dir.x * shove, 0.08, -dir.z * shove);
+        t.velocityModified = true;
+        by.velocityModified = true;
+        flinch(t, 9);
+        flinch(by, 7);
+        setPoise(t, poise(t) - 0.08f);
+        setPoise(by, poise(by) - 0.08f);
+        relayAround(by, KataNet.CLASH, t.getId());
+        t.getWorld().playSound(null, t.getX(), t.getY() + 1.2, t.getZ(), net.minecraft.sound.SoundEvents.ITEM_SHIELD_BLOCK, net.minecraft.sound.SoundCategory.PLAYERS, 1.0f, 0.55f);
+    }
+
+    /** Just clashed: what they were throwing is gone (it doesn't land a moment later). */
+    private static boolean clashed(LivingEntity e) {
+        Integer u = CLASHED.get(e.getUuid());
+        return u != null && e.getServer() != null && e.getServer().getTicks() <= u;
+    }
+
     static void flinch(LivingEntity e, int ticks) {
         if (e instanceof Dummy d) d.flinch(ticks);
         else if (e instanceof ServerPlayerEntity p) {
@@ -1270,6 +1321,10 @@ public final class Fighting {
                 LAST_HITS.clear();
             }
         }
+        if (clashed(p)) {
+            dbg(p, 3, 0); // met in a clash: this one never landed
+            return;
+        }
         LAST.put(p.getUuid(), now);
         WINDING.remove(p.getUuid()); // it's out: no longer winding up
         if (LAST.size() > 1024) LAST.clear();
@@ -1372,6 +1427,10 @@ public final class Fighting {
         if (m.from() != From.AIR) look = drive(m, look, strikeRight == null || strikeRight);
         Meditation.combat(by);
         Meditation.combat(t);
+        if (clashes(by, t, m)) {
+            clash(by, t, m);
+            return false;
+        }
         float dmg = DAMAGE_SCALE * m.damage() * (m.heavy() ? 0.5f + 0.5f * power : 1) * part.share * Injuries.strikeScale(by, m.leg())
             * baseOf(by).power() / Math.max(0.5f, baseOf(t).sturdiness()); // the styles they fight in
         // Caught winding up their own strike (stepping into it, the guard open): a counter hit. It lands harder,
