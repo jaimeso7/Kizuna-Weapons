@@ -738,6 +738,14 @@ public final class Ragdoll {
     }
 
     /** Where the pelvis lies now (for standing the player up there). */
+    /** Sunk into the ground by d (a body fading away): no physics, just down. */
+    void sink(double d) {
+        for (int i = 0; i < N; i++) {
+            y[i] -= d;
+            py[i] -= d;
+        }
+    }
+
     /** Every point of the body in the world, between the last physics step and this one. */
     Vec3d[] points(float td) {
         Vec3d[] w = new Vec3d[N];

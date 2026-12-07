@@ -130,6 +130,7 @@ public final class Animator {
     }
 
     public static Pose pose(PlayerEntity p, float td) {
+        if (Corpses.is(p.getId())) return Corpses.pose(p, td); // a body left by a death: only its ragdoll
         State s = STATES.computeIfAbsent(p.getId(), k -> new State());
         long now = System.nanoTime();
         float dt = MathHelper.clamp((now - s.last) / 1e9f, 0, 0.1f);

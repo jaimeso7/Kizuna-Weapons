@@ -84,6 +84,7 @@ public final class DummyAnim {
     }
 
     public static Pose pose(Dummy d, float td) {
+        if (Corpses.is(d.getId())) return Corpses.pose(d, td); // a body left by a death: only its ragdoll
         State s = STATES.computeIfAbsent(d.getId(), k -> new State());
         if (STATES.size() > 128) STATES.clear();
         long now = System.nanoTime();

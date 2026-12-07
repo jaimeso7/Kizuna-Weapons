@@ -87,6 +87,7 @@ public final class KataClient implements ClientModInitializer {
         HudRenderCallback.EVENT.register(SpeedFx::render);
         ClientTickEvents.END_CLIENT_TICK.register(SpeedFx::tick);
         ClientTickEvents.END_CLIENT_TICK.register(Steps::tick);
+        ClientTickEvents.END_CLIENT_TICK.register(Corpses::tick);
         ClientTickEvents.END_CLIENT_TICK.register(FlightFx::tick);
         HudRenderCallback.EVENT.register((c, tick) -> SkillsClient.hud(c, tick.getTickDelta(false)));
         SkillsClient.register();

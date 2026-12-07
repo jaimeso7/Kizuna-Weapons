@@ -2117,7 +2117,7 @@ public final class Fight {
     private static java.util.List<Entity> nearby(ClientPlayerEntity p) {
         java.util.List<Entity> out = new java.util.ArrayList<>();
         for (Entity e : p.getWorld().getOtherEntities(p, p.getBoundingBox().expand(Fighting.REACH + 1))) {
-            if (e instanceof LivingEntity && e.isAlive() && !(e instanceof ArmorStandEntity) && !e.isSpectator()) out.add(e);
+            if (e instanceof LivingEntity && e.isAlive() && !(e instanceof ArmorStandEntity) && !e.isSpectator() && !Corpses.is(e.getId())) out.add(e);
         }
         return out;
     }

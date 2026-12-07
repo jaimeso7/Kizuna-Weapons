@@ -17,7 +17,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public abstract class HurtTintMixin {
     @Inject(method = "getOverlay", at = @At("RETURN"), cancellable = true)
     private static void kata$noRed(LivingEntity entity, float whiteOverlayProgress, CallbackInfoReturnable<Integer> cir) {
-        if (entity.deathTime > 0) return;
+        // (No red when dying either: a death is the body going limp, see Corpses.)
         if (entity instanceof PlayerEntity || entity instanceof net.pglol.kata.Dummy)
             cir.setReturnValue(OverlayTexture.packUv(OverlayTexture.getU(whiteOverlayProgress), OverlayTexture.getV(false)));
     }
