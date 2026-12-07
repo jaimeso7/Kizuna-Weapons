@@ -77,6 +77,14 @@ public final class Corpses {
             Body b = it.next().getValue();
             float age = (now - b.born) / 1e9f;
             Ragdoll r = b.e instanceof LivingEntity le ? Ragdoll.of(le) : null;
+            // Its time: it comes apart, pixel by pixel, into embers and ash (see Dissolve), and is gone.
+            if (age > LIE && r != null && !b.e.isRemoved() && b.e instanceof LivingEntity le) {
+                Dissolve.depart(le, 1, 2.6f);
+                Ragdoll.stop(le);
+                w.removeEntity(b.e.getId(), Entity.RemovalReason.DISCARDED);
+                it.remove();
+                continue;
+            }
             if (age > LIE + FADE || r == null || b.e.isRemoved()) {
                 if (r != null) Ragdoll.stop((LivingEntity) b.e);
                 if (!b.e.isRemoved()) w.removeEntity(b.e.getId(), Entity.RemovalReason.DISCARDED);
@@ -100,7 +108,10 @@ public final class Corpses {
             Body oldest = null;
             for (Body b : BODIES.values()) if (oldest == null || b.born < oldest.born) oldest = b;
             if (oldest != null) {
-                if (oldest.e instanceof LivingEntity le) Ragdoll.stop(le);
+                if (oldest.e instanceof LivingEntity le) {
+                    Dissolve.depart(le, 1, 2.0f);
+                    Ragdoll.stop(le);
+                }
                 w.removeEntity(oldest.e.getId(), Entity.RemovalReason.DISCARDED);
                 BODIES.remove(oldest.e.getId());
             }

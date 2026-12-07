@@ -42,7 +42,7 @@ public final class Nametags {
         Map<Integer, Fight.Threat> threats = new HashMap<>();
         for (Fight.Threat t : Fight.threats(mc.player)) threats.put(t.e().getId(), t);
         for (PlayerEntity e : mc.world.getPlayers()) {
-            if (e == mc.player || Corpses.is(e.getId()) || Corpses.hidden(e.getId())) continue;
+            if (e == mc.player || Corpses.is(e.getId()) || Corpses.hidden(e.getId()) || Dissolve.hiding(e.getId())) continue;
             Vec3d at = e.getLerpedPos(td).add(0, e.getHeight() + 0.42, 0);
             double d = at.distanceTo(eye);
             boolean see = !e.isInvisible() && !e.isSpectator() && (!e.isSneaking() && d < 10 || threats.containsKey(e.getId()) && d < 12);
@@ -83,7 +83,7 @@ public final class Nametags {
         // Fighters (NPCs): a bolder bar than a player's, seen from further off, with the numbers on it,
         // shown while they're in a fight or hurt.
         for (net.minecraft.entity.Entity ent : mc.world.getEntities()) {
-            if (!(ent instanceof net.pglol.kata.Dummy e) || !e.isAlive() || Corpses.is(e.getId())) continue;
+            if (!(ent instanceof net.pglol.kata.Dummy e) || !e.isAlive() || Corpses.is(e.getId()) || Dissolve.hiding(e.getId())) continue;
             double d0 = e.getLerpedPos(td).add(0, e.getHeight(), 0).distanceTo(eye);
             // Need to know: the bar while they're fighting (you or anyone), or were hurt in the last few
             // seconds; just the name when you look right at them close by; otherwise nothing over them.

@@ -17,7 +17,7 @@ public abstract class PlayerRendererMixin {
     /** Dead: not drawn (its body lies in its place, see Corpses), never the red tip-over. */
     @Inject(method = "render(Lnet/minecraft/client/network/AbstractClientPlayerEntity;FFLnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/VertexConsumerProvider;I)V", at = @At("HEAD"), cancellable = true)
     private void kata$dead(net.minecraft.client.network.AbstractClientPlayerEntity player, float yaw, float tickDelta, net.minecraft.client.util.math.MatrixStack ms, net.minecraft.client.render.VertexConsumerProvider vcp, int light, org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci) {
-        if (net.pglol.kata.client.Corpses.hidden(player.getId())) {
+        if (net.pglol.kata.client.Corpses.hidden(player.getId()) || net.pglol.kata.client.Dissolve.hiding(player.getId())) {
             net.pglol.kata.client.Rig.current = null;
             ci.cancel();
         }
