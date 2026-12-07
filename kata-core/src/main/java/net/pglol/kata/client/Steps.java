@@ -38,7 +38,10 @@ public final class Steps {
             if (!p.getWorld().isSpaceEmpty(p, p.getBoundingBox().offset(0, -0.62, 0))) {
                 p.move(MovementType.SELF, new Vec3d(0, -0.62, 0));
                 if (p.isOnGround()) {
-                    p.setVelocity(p.getVelocity().x, 0, p.getVelocity().z);
+                    // Standing weight, not zero: with no speed down at all, the game's next move doesn't press
+                    // into the floor and calls you off the ground (then this snaps you again, every tick, and
+                    // everything that needs your feet down, a slide, a bow, waits for a jump to break it).
+                    p.setVelocity(p.getVelocity().x, -0.0784, p.getVelocity().z);
                     p.fallDistance = 0;
                 } else p.setPosition(at); // (not ground after all: as it was)
             }

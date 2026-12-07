@@ -328,7 +328,12 @@ public final class Ragdoll {
         still = speed < 0.35 ? still + dt : 0;
         // In water the body floats up and lies there a while (about 3 s) before it comes round.
         boolean afloat = inWater();
-        if (comeRound || (!followsOwner && (afloat ? wake && age > 1.0f : (age > (combat ? 0.3f : MIN_TIME) && still > (combat ? 0.06 : 0.12)) || age > (combat ? 1.4f : MAX_TIME)))) {
+        // Never up while it's still falling or flying: only lying on something (the floor, a roof it landed
+        // on) counts as still, and the time limits only run once it's down on something (or after a long
+        // while, whatever happened).
+        boolean lying = afloat || supported(w);
+        if (!lying) still = 0;
+        if (comeRound || (!followsOwner && (afloat ? wake && age > 1.0f : lying && ((age > (combat ? 0.3f : MIN_TIME) && still > (combat ? 0.06 : 0.12)) || age > (combat ? 1.4f : MAX_TIME)) || age > 12)))) {
             getUp = 0;
             // Which way up it ended: chest towards the sky (on its back) or not.
             double ux = x[NECK] - x[PELVIS], uy = y[NECK] - y[PELVIS], uz = z[NECK] - z[PELVIS];
@@ -735,6 +740,16 @@ public final class Ragdoll {
         Vec3d[] w = new Vec3d[N];
         for (int i = 0; i < N; i++) w[i] = new Vec3d(x[i], y[i], z[i]);
         return w;
+    }
+
+        /** Lying on something: the pelvis, the chest or both feet just above solid ground. */
+    private boolean supported(World w) {
+        int on = 0;
+        for (int i : new int[] {PELVIS, NECK, RF, LF, HEAD}) {
+            net.minecraft.util.math.BlockPos b = net.minecraft.util.math.BlockPos.ofFloored(x[i], y[i] - RADIUS - 0.12, z[i]);
+            if (!w.getBlockState(b).getCollisionShape(w, b).isEmpty()) on++;
+        }
+        return on >= 2;
     }
 
         Vec3d pelvis() {

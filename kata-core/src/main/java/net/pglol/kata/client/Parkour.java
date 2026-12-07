@@ -755,6 +755,15 @@ public final class Parkour {
         boolean ground = p.isOnGround();
         float fwd = p.input.movementForward;
         if (cooldown > 0) cooldown--;
+        // Standing on something with no real speed up or down: on the ground, whatever left the game thinking
+        // otherwise (a snap, a pose change, a held velocity). Everything that needs the feet down (a slide, a
+        // bow, a launcher, a dodge) reads it, and none of them should wait on a jump to put it right.
+        if (!p.isOnGround() && Math.abs(p.getVelocity().y) < 0.1 && (mode == Mode.NONE || mode == Mode.LAND || mode == Mode.SLIDE)
+            && !p.getAbilities().flying && !p.isClimbing() && !p.isTouchingWater() && !Rigging.active()
+            && !p.getWorld().isSpaceEmpty(p, p.getBoundingBox().offset(0, -0.04, 0))) {
+            p.setOnGround(true);
+            if (p.getVelocity().y > -0.0784) p.setVelocity(p.getVelocity().x, -0.0784, p.getVelocity().z);
+        }
 
         // Tap, hold or double tap.
         pressAge++;

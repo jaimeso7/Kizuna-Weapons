@@ -297,6 +297,7 @@ public class Dummy extends PathAwareEntity {
     /** Fight this one (a tournament bout): set on them, and stays set for as long as it's told to again within ticks. */
     public void engage(LivingEntity by, int ticks) {
         provoke(by);
+        foughtAt = age;
         calmAt = age + ticks;
     }
 
@@ -320,6 +321,7 @@ public class Dummy extends PathAwareEntity {
     }
 
     private void provoke(LivingEntity by) {
+        foughtAt = age;
         foe = by;
         dataTracker.set(FOE, by.getId());
         calmAt = age + 200; // ten seconds of nothing and it lets it go
@@ -538,7 +540,8 @@ public class Dummy extends PathAwareEntity {
             if (home != null && home.getSquaredDistance(getPos()) > 2.5) {
                 if (age % 20 == 0) getNavigation().startMovingTo(home.getX() + 0.5, home.getY(), home.getZ() + 0.5, 0.8);
             } else getNavigation().stop();
-            if (age % 20 == 0 && hurtTime == 0 && getHealth() < getMaxHealth()) heal(4);
+            // Rests only once it's been out of any fight a while (a bout's break, a referee's call is no rest).
+            if (age % 20 == 0 && hurtTime == 0 && getHealth() < getMaxHealth() && age - foughtAt > 300) heal(4);
         }
     }
 
@@ -570,6 +573,8 @@ public class Dummy extends PathAwareEntity {
     private float swingPower = 1;
     /** This fight's damage dealt and taken (it adapts to how it's going); reset when it calms down. */
     private float dealt, taken;
+    /** When it last fought (it only rests a while after). */
+    private int foughtAt = -9999;
     private float runFacing = Float.NaN;
 
     private static Band band(double d) {
@@ -607,6 +612,7 @@ public class Dummy extends PathAwareEntity {
     }
 
     private void fight(LivingEntity foe) {
+        foughtAt = age;
         face(foe);
         if (age < reelUntil || Grapple.busy(this) || Fighting.juggled(this)) {
             getNavigation().stop(); // reeling, caught in a hold, or knocked up in an air string: it goes where it's sent

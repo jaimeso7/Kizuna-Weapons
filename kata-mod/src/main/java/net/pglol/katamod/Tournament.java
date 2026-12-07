@@ -167,6 +167,9 @@ public final class Tournament {
             final boolean bot;
             final String side;
             int score, fouls, still, rounds, downs;
+            /** Ticks off the mat on their feet; the health they had going into a break (held there: no healing in it). */
+            int offTicks;
+            float hpHold = -1;
             boolean bowed;
 
             Fighter(LivingEntity e, boolean bot, String side) {
@@ -637,6 +640,9 @@ public final class Tournament {
                 case READY, BREAK -> {
                     if (!present(w)) return;
                     hold();
+                    // A break is a pause, not a rest: nobody comes out of it with more than they went in with.
+                    if (phase == Phase.BREAK)
+                        for (Fighter f : new Fighter[] {aka, ao}) if (f.hpHold > 0 && f.e.getHealth() > f.hpHold) f.e.setHealth(f.hpHold);
                     if (mode == BoutNet.KOTH) standLine();
                     if (phase == Phase.READY && rei != null) {
                         for (Fighter f : new Fighter[] {aka, ao}) {
@@ -653,7 +659,11 @@ public final class Tournament {
                         }
                         boolean first = aka.score + ao.score + aka.fouls + ao.fouls + aka.downs + ao.downs == 0 && phase == Phase.READY;
                         phase = Phase.FIGHT;
-                        for (Fighter f : new Fighter[] {aka, ao}) if (f.bot && f.e instanceof Dummy d) d.rest(Math.max(8, 28 - 6 * level) + w.getRandom().nextInt(16));
+                        for (Fighter f : new Fighter[] {aka, ao}) {
+                            f.hpHold = -1;
+                            f.offTicks = 0;
+                            if (f.bot && f.e instanceof Dummy d) d.rest(Math.max(8, 28 - 6 * level) + w.getRandom().nextInt(16));
+                        }
                         if (!first) call(w, "続けて始め", "TSUZUKETE HAJIME", "Carry on", 0, false);
                         else call(w, startKanji(), startCall(), startSub(), 0, false);
                     }
@@ -725,8 +735,16 @@ public final class Tournament {
             }
             for (Fighter f : new Fighter[] {aka, ao}) {
                 if (f.bot && f.e instanceof Dummy d && now % 10 == 0) d.engage(other(f).e, 40);
-                if (!onMat(f.e) && (f.e.isOnGround() || f.e.getY() < y - 0.1)) {
-                    if (mode != BoutNet.OFFICIAL && mode != BoutNet.SUDDEN) {
+                // Off the mat: never while they're flying or down (thrown, knocked, slammed: the fight goes on
+                // and they get up where they landed). On their feet off it: a bot walks itself back on; a free
+                // fight only resets if someone stays off (6 s); points bouts call jogai after a second off.
+                boolean down = !f.e.isOnGround() || (f.e instanceof Dummy dd && dd.down() > 0) || net.pglol.kata.Fighting.lying(f.e, 40, 20);
+                if (!onMat(f.e) && !down) f.offTicks++;
+                else if (onMat(f.e)) f.offTicks = 0;
+                boolean points = mode == BoutNet.OFFICIAL || mode == BoutNet.SUDDEN;
+                if (f.offTicks > (points ? 20 : 120)) {
+                    f.offTicks = 0;
+                    if (!points) {
                         breakAndReset(w, 40);
                         call(w, "場外", "JOGAI", "Back to the marks", 3, true);
                         return;
@@ -735,6 +753,8 @@ public final class Tournament {
                     if (phase == Phase.FIGHT) breakAndReset(w, 50);
                     return;
                 }
+                if (f.offTicks > 0 && f.offTicks % 40 == 0 && f.e instanceof ServerPlayerEntity sp)
+                    sp.sendMessage(Text.literal("Back onto the mat"), true);
                 if (f.e instanceof ServerPlayerEntity p && p.isSneaking() && p.getVelocity().horizontalLengthSquared() < 0.002) {
                     if (++f.still >= 60) {
                         finish(other(f), "Kiken", f.name() + " taps out.");
@@ -1002,6 +1022,7 @@ public final class Tournament {
         }
 
         private void breakAndReset(ServerWorld w, int ticks) {
+            for (Fighter f : new Fighter[] {aka, ao}) if (f != null) f.hpHold = f.e.getHealth(); // no healing in the break
             phase = Phase.BREAK;
             until = w.getServer().getTicks() + ticks;
             hold();
