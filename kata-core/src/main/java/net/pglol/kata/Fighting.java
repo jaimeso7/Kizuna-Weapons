@@ -1425,6 +1425,21 @@ public final class Fighting {
         }
         dealt = hit;
         if (hit) Injuries.struck(t, part, power, m.heavy());
+        // The finishing blow (a death, or a bout's knockout): the moment held for both of them (the world slows,
+        // K.O.), and a dead body sent the way the blow drove it, as hard as it was thrown.
+        boolean finished = hit && (t.isDead() || t.getHealth() <= 0 || (t.getHealth() <= 1.01f && spare.test(t)));
+        if (finished) {
+            tell(by, KataNet.FINISH, t.getId());
+            tell(t, KataNet.FINISH, t.getId());
+            if (t.isDead() || t.getHealth() <= 0) {
+                Vec3d fl = new Vec3d(look.x, 0, look.z);
+                if (fl.lengthSquared() > 1e-6) fl = fl.normalize();
+                t.setVelocity(fl.multiply(0.55 + 0.5 * (m.heavy() ? power : 0.4f)).add(0, 0.28 + m.lift() * 0.4, 0));
+                t.velocityModified = true;
+                t.getWorld().playSound(null, t.getX(), t.getY(), t.getZ(), SoundEvents.ENTITY_PLAYER_ATTACK_CRIT, SoundCategory.PLAYERS, 1f, 0.6f);
+                return true;
+            }
+        }
         // A creative-mode player takes no damage, but still feels the hit (unless it was blocked).
         if (!hit && !(t instanceof net.minecraft.entity.player.PlayerEntity pl && pl.isCreative() && !guarding(t))) return false;
         // Coming in at speed (charging down on them): the run goes into the blow.

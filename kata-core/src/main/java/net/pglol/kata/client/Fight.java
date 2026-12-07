@@ -1433,6 +1433,19 @@ public final class Fight {
             }
         }
         if (Fighting.hop(m) > 0) max += 0.5; // a flying kick covers ground
+        // Free flow: in the thick of it (you've just landed one, or someone's coming at you), a strike thrown at
+        // someone further off carries you across to them: one fluid line through a crowd, strike to strike.
+        if (!m.heavy() && m != Fighting.RUN_THRUST && (secs(lastStruckAt) < 2.2f || !threats(p).isEmpty())) {
+            Entity far = flowTarget(p);
+            if (far != null) {
+                double fd = far.getPos().subtract(p.getPos()).horizontalLength();
+                if (fd > 2.4 && (tg == null || tg.distanceTo(p) > fd + 0.5 || tg == far)) {
+                    tg = far;
+                    max = Math.max(max, fd - (m.leg() ? 1.45 : 1.15));
+                    Afterimages.dodge(p.getId()); // the blur of it
+                }
+            }
+        }
         lungeTurn = Math.min(1.4f, Fighting.lungeScale(m));
         double stop = m.leg() ? 1.45 : 1.15; // centre to centre where the limb lands at full extension
         if (tg != null) {
@@ -1449,6 +1462,28 @@ public final class Fight {
         // Front-loaded: most of the distance is covered in the first ticks (a snap in, not a glide).
         lungeTicks = Math.max(2, Math.round(m.contactOf(0) * 20 * 0.7f));
         lungeTotal = lungeTicks;
+    }
+
+    /** Free flow's target: the nearest fighter within 7.5 blocks, close to where you look, on your level. */
+    private static Entity flowTarget(ClientPlayerEntity p) {
+        Vec3d look = Vec3d.fromPolar(0, p.getYaw());
+        Entity best = null;
+        double bestScore = 1e9;
+        for (Entity e : p.getWorld().getOtherEntities(p, p.getBoundingBox().expand(7.5))) {
+            if (!(e instanceof LivingEntity) || !e.isAlive() || e instanceof ArmorStandEntity || e.isSpectator() || Corpses.is(e.getId())) continue;
+            if (!(e instanceof PlayerEntity || e instanceof net.pglol.kata.Dummy)) continue;
+            Vec3d to = e.getPos().subtract(p.getPos()).multiply(1, 0, 1);
+            double d = to.length();
+            if (d > 7.5 || d < 1e-3 || Math.abs(e.getY() - p.getY()) > 1.6) continue;
+            double dot = to.dotProduct(look) / d;
+            if (dot < 0.82) continue; // within about 35 degrees
+            double score = d * (1.6 - dot);
+            if (score < bestScore) {
+                bestScore = score;
+                best = e;
+            }
+        }
+        return best;
     }
 
     private static int lungeTotal;
@@ -2656,6 +2691,12 @@ public final class Fight {
                     }
                 }
                 case KataNet.BLOCK_PUSH -> BLOCK_PUSHES.put(entity, new long[] {clock(), a});
+                case KataNet.FINISH -> {
+                    // The finishing blow: the world slows on it, the hit lands heavy, and it's named.
+                    slowDown();
+                    ImpactFrames.jolt(0, -3, 1.2f);
+                    Hud.pop("K.O.", 0xFFFF4A3A);
+                }
                 case KataNet.COMBO -> Hud.pop(a + " HITS", a >= 6 ? 0xFFFF5A4A : a >= 4 ? 0xFFFFC54A : 0xFFFFFFFF);
                 case KataNet.COUNTER -> {
                     // Caught them winding up: a counter hit. It reads as one (a word, a harder jolt).
