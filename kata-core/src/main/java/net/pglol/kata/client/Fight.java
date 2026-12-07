@@ -259,6 +259,21 @@ public final class Fight {
         return true;
     }
 
+    /** The air string ended with its kick-off: no strike of any kind (nor a heavy's charge) until you're back on your feet. */
+    private static boolean stringEnded;
+    private static long stringEndedAt;
+
+    private static boolean grounding(ClientPlayerEntity p) {
+        if (!stringEnded) return false;
+        if (stringEndedAt == 0) stringEndedAt = clock();
+        if ((p.isOnGround() || p.isTouchingWater() || p.getAbilities().flying) && secs(stringEndedAt) > 0.15f) {
+            stringEnded = false;
+            stringEndedAt = 0;
+            return false;
+        }
+        return true;
+    }
+
     /** A launcher that landed (when, on whom): the jump up after them follows by itself. */
     private static long followAt;
     private static int followWho = -1;
@@ -1009,7 +1024,7 @@ public final class Fight {
                 if (cur != null && cur.from() == Fighting.From.AIR) cur = null;
                 readyAt = 0;
                 begin(p, Deck.pick(Fighting.AIR, true, 0), 1);
-            } else if (!charging && secs(pressAt) >= Fighting.HEAVY_AFTER && (cur == null || cur.from() != Fighting.From.AIR)) {
+            } else if (!charging && !grounding(p) && secs(pressAt) >= Fighting.HEAVY_AFTER && (cur == null || cur.from() != Fighting.From.AIR)) {
                 // Held: the heavy starts charging now, even while the last strike finishes (the charge
                 // isn't lost waiting for it), and goes as soon as it can. A light this same press started
                 // (still winding up) is taken back: the hold was a heavy all along.
@@ -1096,6 +1111,10 @@ public final class Fight {
                     // The kick-off: whatever it met, you spring back off it, up and away (space between you).
                     if (kickoff && cur.from() == Fighting.From.AIR) {
                         kickoff = false;
+                        stringEnded = true; // that was the end of it: no more strikes till you land
+                        stringEndedAt = clock();
+                        pendingLight = false;
+                        pendingHeavy = -1;
                         Vec3d back = Vec3d.fromPolar(0, p.getYaw()).multiply(-0.48);
                         p.setVelocity(back.x, 0.42, back.z);
                         hangUntil = 0;
@@ -1363,6 +1382,7 @@ public final class Fight {
             if (m == null) return;
         }
         if (flinching()) return; // reeling from a hit: block or parry, not throw
+        if (grounding(p)) return; // the air string's over: nothing more till your feet are down
         if (m == null || staggered()) return;
         // In the air only air moves; on the ground none of them.
         if ((m.from() == Fighting.From.AIR) != airborne(p)) {
