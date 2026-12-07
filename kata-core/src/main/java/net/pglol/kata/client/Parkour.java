@@ -914,7 +914,7 @@ public final class Parkour {
                     if (railAt != null && vault(p, at, at.y, railAt)) break;
                 }
                 // Running at a gap: over it in a stride (as far as a stride carries; further than that, jump it).
-                if (ground && !jump && fwd > 0.1 && Move.mode == Move.Mode.RUN && leap(p, at)) break;
+                if (ground && !jump && fwd > 0.1 && (Move.mode == Move.Mode.RUN || p.isSprinting()) && leap(p, at)) break;
                 // (Looking ahead by the speed you're at: the hand goes down as the last stride lands, not
                 // after running into it.)
                 double runSp = Math.max(lastVel.horizontalLength(), p.getVelocity().horizontalLength());
@@ -1647,15 +1647,26 @@ public final class Parkour {
      * edge. Too far for a stride: nothing (jump it).
      */
     private static boolean leap(ClientPlayerEntity p, Vec3d at) {
-        if (Math.max(recentRun, p.getVelocity().horizontalLength()) < 0.2 || p.isSneaking()) return false;
-        Vec3d e1 = ahead(at, 0.5);
-        if (!empty(p, column(e1.x, at.y - 0.55, e1.z, 0.5))) return false;   // still ground under the next step
-        if (!empty(p, column(e1.x, at.y + 0.05, e1.z, 1.8))) return false;   // (a wall, not a gap)
-        Vec3d e0 = ahead(at, 0.2);
-        if (empty(p, column(e0.x, at.y - 0.55, e0.z, 0.5))) return false;    // (not right at the edge yet)
+        double sp = Math.max(recentRun, p.getVelocity().horizontalLength());
+        if (sp < 0.18 || p.isSneaking()) return false;
         var w = p.getWorld();
+        // Where the ground you're running on ends, straight ahead (a thin probe under the feet, not the
+        // body's width: the edge itself, to a twentieth of a block).
+        double edge = -1;
+        for (double d = 0; d <= 1.4; d += 0.05) {
+            Vec3d a = ahead(at, d);
+            if (w.isSpaceEmpty(p, new Box(a.x - 0.04, at.y - 0.45, a.z - 0.04, a.x + 0.04, at.y - 0.02, a.z + 0.04))) {
+                edge = d;
+                break;
+            }
+        }
+        // Off it this stride or the next (by the speed you're going): any later and you'd run off it.
+        if (edge < 0 || edge > Math.max(0.4, sp * 1.7)) return false;
+        Vec3d e1 = ahead(at, edge + 0.2);
+        if (!empty(p, column(e1.x, at.y + 0.05, e1.z, 1.8))) return false; // (a wall, not a gap)
+        // The far side: the first place across to stand (level, a little up, or a little down).
         double land = -1, landY = 0;
-        for (double d = 1.0; d <= 4.4 && land < 0; d += 0.1) {
+        for (double d = edge + 0.3; d <= edge + 4.2 && land < 0; d += 0.05) {
             Vec3d a = ahead(at, d);
             for (int by = MathHelper.floor(at.y + 0.6); by >= MathHelper.floor(at.y - 3.0); by--) {
                 BlockPos b = BlockPos.ofFloored(a.x, by, a.z);
@@ -1663,22 +1674,32 @@ public final class Parkour {
                 if (shape.isEmpty()) continue;
                 double top = by + shape.getMax(Direction.Axis.Y);
                 if (top > at.y + 0.6 || top < at.y - 3.0) break;
-                if (!empty(p, column(a.x, top + 0.02, a.z, 1.8))) break;
+                if (!w.isSpaceEmpty(p, new Box(a.x - 0.04, top + 0.02, a.z - 0.04, a.x + 0.04, top + 1.8, a.z + 0.04))) break;
                 land = d;
                 landY = top;
                 break;
             }
         }
-        if (land < 0 || land > 3.7) return false; // a drop, or too far for a stride
-        if (landY < at.y - 1.2) return false;     // (a step down, a drop: just run off it)
-        // A real gap: nothing to stand on under its middle for a good way down (stepping off a box onto
-        // the floor below isn't one).
-        Vec3d mid = ahead(at, (0.5 + land) / 2);
-        if (!empty(p, column(mid.x, at.y - 1.8, mid.z, 1.75))) return false;
-        if (!empty(p, column(mid.x, Math.max(at.y, landY) + 0.05, mid.z, 2.2))) return false;
-        double up = Math.max(0, landY - at.y);
-        double vy = 0.36 + up * 0.36 + Math.min(0.08, (land - 1.0) * 0.03);
-        vaultSpeed = MathHelper.clamp(Math.max(p.getVelocity().horizontalLength(), (land + 0.6) / 11.0), 0.26, 0.46);
+        if (land < 0 || land - edge > 3.3) return false; // nowhere, or further than a stride: jump it
+        if (landY < at.y - 1.2) return false;            // (a step down, a drop: just run off it)
+        // A real gap: nothing to stand on under its middle for a good way down.
+        Vec3d mid = ahead(at, (edge + land) / 2);
+        if (!w.isSpaceEmpty(p, new Box(mid.x - 0.1, at.y - 1.8, mid.z - 0.1, mid.x + 0.1, at.y - 0.05, mid.z + 0.1))) return false;
+        if (!empty(p, column(mid.x, Math.max(at.y, landY) + 0.05, mid.z, 2.2))) return false; // nothing overhead
+        // The leap: high enough for the gap, and timed (the same physics the game flies you on) to come
+        // down with the whole body over the far edge, a little in past it.
+        double rise = landY - at.y;
+        double vy = MathHelper.clamp(0.4 + (land - edge) * 0.02 + Math.max(0, rise) * 0.32, 0.4, 0.62);
+        double y = 0, v = vy;
+        int t = 0;
+        while (t < 40) {
+            y += v;
+            v = (v - 0.08) * 0.98;
+            t++;
+            if (v < 0 && y <= rise) break;
+        }
+        double want = land + 0.55;
+        vaultSpeed = MathHelper.clamp(Math.max(sp * 0.9, want / Math.max(4, t)), 0.24, 0.62);
         vaultTop = at.y;
         vaultHands = null;
         p.setVelocity(dir.getOffsetX() * vaultSpeed, vy, dir.getOffsetZ() * vaultSpeed);
