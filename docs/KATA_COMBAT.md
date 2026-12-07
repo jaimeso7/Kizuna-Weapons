@@ -24,11 +24,16 @@ The rules every fighter (player or NPC) is held to. Code: `kata-core/.../Fightin
 
 ## Timing
 - Hit-stop on contact; a landed light flows into the next pressed one through its recovery (hit-confirm).
-- A dodge can cut a strike's recovery short (a little breath).
+- A dodge can cut a strike's recovery short (a little breath); so can raising the guard after its last hit.
 - **Counter hit**: struck while winding up (or by a riposte, the strike right after a parry): ×1.3,
   longer stagger, their strike cancelled, `COUNTER`.
 - **Proration**: each further hit in a string does 8% less (down to 50%) and holds them 6% less (down to
   55%); a string ends after 1.5 s without a hit. The striker sees the count from 3 hits.
+
+## Weight
+- Stepping in as it lands: up to +25%; backing off: down to −15%. Out of breath: down to 75%.
+- Sounds by where it landed: a crack to the head, a thud to the body, the wind knocked out by a heavy
+  to the gut.
 
 ## Launcher
 - Space + click on the ground: an uppercut (Tenkyaku: skyward kick, Senpu: rising crescent), planted.
