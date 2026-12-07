@@ -124,7 +124,16 @@ public final class Corpses {
         Pose last = dead instanceof AbstractClientPlayerEntity p ? Animator.pose(p, 1) : DummyAnim.current((Dummy) dead, 1);
         LivingEntity body;
         if (dead instanceof AbstractClientPlayerEntity p) {
-            body = new OtherClientPlayerEntity(w, p.getGameProfile());
+            // A body of its own (its own id), not a second you: the world doesn't take it for the living
+            // player (no name over it, not someone near you to add), dressed in their skin.
+            com.mojang.authlib.GameProfile gp = new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), p.getGameProfile().getName());
+            net.minecraft.client.util.SkinTextures skin = p.getSkinTextures();
+            body = new OtherClientPlayerEntity(w, gp) {
+                @Override
+                public net.minecraft.client.util.SkinTextures getSkinTextures() {
+                    return skin;
+                }
+            };
         } else {
             Dummy d = new Dummy(net.pglol.kata.KataEntities.DUMMY, w);
             if (dead.hasCustomName()) d.setCustomName(dead.getCustomName());

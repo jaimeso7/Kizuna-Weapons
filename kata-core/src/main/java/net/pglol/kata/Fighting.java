@@ -390,7 +390,7 @@ public final class Fighting {
     /** Where the strike being dealt lands. */
     private static Part strikingPart;
     /** A dodge's invulnerable start (ticks): strikes pass through. */
-    public static final int DODGE_IFRAMES = 5;
+    public static final int DODGE_IFRAMES = 7;
     /**
      * Every strike's damage, scaled: fights should last (exchanges, reads, comebacks), not be over in
      * a few hits. One number for any pack built on Kata Core to tune its combat by.
@@ -405,7 +405,7 @@ public final class Fighting {
     private static Move striking;
 
     /** A guard raised this recently (ticks) when a hit arrives, facing it, is a perfect block: a parry. */
-    public static final int PERFECT = 3;
+    public static final int PERFECT = 5;
 
     public static boolean guarding(Entity e) {
         // Held up in someone's air string: helpless, no guard (whatever was up when they were launched).
@@ -1152,7 +1152,7 @@ public final class Fighting {
         Entity a = p.getWorld().getEntityById(attacker);
         if (!(a instanceof LivingEntity la) || la == p || la.squaredDistanceTo(p) > 5.5 * 5.5 || !windingUp(la)) return;
         int now = p.getServer().getTicks();
-        COUNTERS.put(p.getUuid(), new int[] {attacker, now + 14});
+        COUNTERS.put(p.getUuid(), new int[] {attacker, now + 18});
         if (COUNTERS.size() > 512) COUNTERS.clear();
         setPoise(p, poise(p) - 0.06f);
     }

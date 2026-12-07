@@ -223,7 +223,7 @@ public final class SocialPanel implements MeditationScreen.Tab {
         if (mc.getNetworkHandler() != null && mc.player != null && yy < bottom - 24) {
             List<String> here = new ArrayList<>();
             for (var pl : mc.world.getPlayers()) {
-                if (pl == mc.player || pl.squaredDistanceTo(mc.player) > 24 * 24) continue;
+                if (pl == mc.player || pl.getId() < 0 || pl.getUuid().equals(mc.player.getUuid()) || pl.squaredDistanceTo(mc.player) > 24 * 24) continue; // (never you, nor a body lying in the world)
                 String n = pl.getGameProfile().getName();
                 if (friends.stream().anyMatch(f -> f.name.equalsIgnoreCase(n)) || requests.stream().anyMatch(r -> r.equalsIgnoreCase(n))) continue;
                 here.add(n);

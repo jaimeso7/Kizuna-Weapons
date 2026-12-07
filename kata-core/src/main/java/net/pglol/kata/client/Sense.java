@@ -22,7 +22,7 @@ public final class Sense {
     private Sense() {}
 
     /** How long before contact a counter can be read (seconds). */
-    static final float WINDOW = 0.55f;
+    static final float WINDOW = 0.8f;
 
     static void render(MatrixStack ms, VertexConsumerProvider vcp, Camera cam, float td) {
         MinecraftClient mc = MinecraftClient.getInstance();
