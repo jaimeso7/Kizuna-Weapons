@@ -1485,7 +1485,10 @@ public final class Fighting {
         t.getWorld().playSound(by instanceof net.minecraft.entity.player.PlayerEntity bpl ? bpl : null, // (whoever threw it heard it land already)
             t.getX(), t.getY(), t.getZ(),
             m.heavy() || down ? SoundEvents.ENTITY_PLAYER_ATTACK_KNOCKBACK : SoundEvents.ENTITY_PLAYER_ATTACK_STRONG,
-            SoundCategory.PLAYERS, 0.9f, (m.heavy() ? 0.75f : 1f) + t.getRandom().nextFloat() * 0.2f);
+            SoundCategory.PLAYERS, 0.9f, ((m.heavy() ? 0.75f : 1f) + t.getRandom().nextFloat() * 0.2f)
+                * (part == Part.HEAD ? 1.15f : part == Part.TORSO ? 0.85f : part == Part.LEG ? 0.95f : 1.05f)); // a crack to the head, a thud to the body
+        if (part == Part.TORSO && (m.heavy() || down)) // the wind knocked out of them
+            t.getWorld().playSound(null, t.getX(), t.getY() + 1, t.getZ(), SoundEvents.ENTITY_PLAYER_HURT, SoundCategory.PLAYERS, 0.35f, 0.7f);
         return true;
     }
 
