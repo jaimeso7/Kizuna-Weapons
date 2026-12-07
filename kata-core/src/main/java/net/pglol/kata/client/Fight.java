@@ -2115,6 +2115,8 @@ public final class Fight {
     record Threat(Entity e, float left, boolean heavy) { }
 
     private static boolean senseUseWas;
+    /** Who the last parry was against (the server's word). */
+    private static int parriedWho = -1;
     private static int counterOn = -1, counterTarget = -1;
     private static long counterStrikeAt, counterUntil;
 
@@ -2155,11 +2157,8 @@ public final class Fight {
         for (Threat t : threats(p)) {
             if (t.left() > Sense.WINDOW || t.e().squaredDistanceTo(p) > 5.5 * 5.5) continue;
             send(KataNet.COUNTER_REQ, t.e().getId(), 0);
-            Vec3d to = t.e().getPos().subtract(p.getPos());
-            float want = (float) Math.toDegrees(Math.atan2(-to.x, to.z));
-            guide(MathHelper.wrapDegrees(want - p.getYaw()));
             counterOn = t.e().getId();
-            if (target >= 0) target = counterOn; // countering them: they're who you're on now
+            parriedWho = -1; // (a new read: only a parry from now on counts for it)
             counterStrikeAt = clock() + (long) ((Math.max(0, t.left()) + 0.06f) * 1e9);
             counterUntil = counterStrikeAt + 600_000_000L;
             net.pglol.kata.client.Move.stamina = Math.max(0, net.pglol.kata.client.Move.stamina - 0.06f);
@@ -2175,7 +2174,11 @@ public final class Fight {
             return;
         }
         if (clock() < counterStrikeAt || cur != null || flinching()) return;
+        // Only once their strike was really met (the server says it was parried, against them): a read that
+        // missed (the wrong side, too soon, too late) throws nothing at all.
+        if (parriedWho != counterOn || secs(parryAt) > 0.8f) return;
         Entity t = p.getWorld() == null ? null : p.getWorld().getEntityById(counterOn);
+        if (target >= 0 && t != null) target = t.getId(); // countered them: they're who you're on now
         counterOn = -1;
         if (t == null || !t.isAlive() || t.squaredDistanceTo(p) > 4 * 4) return;
         Vec3d to = t.getPos().subtract(p.getPos());
@@ -2746,6 +2749,7 @@ public final class Fight {
                 case KataNet.PARRY -> {
                     parryAt = clock();
                     parryKind = a & 3;
+                    parriedWho = a >> 2; // (who it was against: a counter waits on this)
                     net.pglol.kata.client.Move.stamina = Math.min(1, net.pglol.kata.client.Move.stamina + 0.25f); // a parry gives breath back
                 }
                 case KataNet.DODGE -> { }

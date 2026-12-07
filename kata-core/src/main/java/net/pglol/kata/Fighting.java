@@ -459,13 +459,10 @@ public final class Fighting {
                 refusal = 12;
                 return false;
             }
-            // A counter read off this attacker's wind-up (the sense): met and turned aside, whichever way it came.
+            // A counter read off this attacker's wind-up (the sense): it still has to be met on the side it comes in
+            // on (judged below, with the guard).
             Entity cb = source.getAttacker();
-            if (cb != null && striking != null && countered(victim, cb)) {
-                parry(victim, cb, striking);
-                refusal = 11;
-                return false;
-            }
+            boolean counterRead = cb != null && striking != null && countered(victim, cb);
             if (!guarding(victim)) return true;
             Entity by = source.getAttacker();
             if (by == null || source.isIn(DamageTypeTags.BYPASSES_SHIELD)) return true;
@@ -488,6 +485,16 @@ public final class Fighting {
             int side = strikeSide != 0 ? strikeSide : Math.abs(sideOn) > 0.5 || strikeRight == null ? (sideOn >= 0 ? 1 : -1) : strikeRight ? -1 : 1;
             // The parry: the guard raised right as it arrives, towards the side it comes from. Towards
             // the wrong side, the guard is out of place and the hit lands clean.
+            // The counter: only if the guard (or the parry reached for) is on the side it actually comes in on.
+            if (counterRead && victim instanceof ServerPlayerEntity) {
+                int want = side > 0 ? 2 : 1, gs = PARRY_SIDE.getOrDefault(victim.getUuid(), 0);
+                if (gs == 0) gs = GUARD_SIDE.getOrDefault(victim.getUuid(), 0);
+                if (gs == want) {
+                    parry(victim, by, striking);
+                    refusal = 11;
+                    return false;
+                }
+            }
             boolean window = guardAge(victim) <= PERFECT;
             if (victim instanceof Dummy dv) {
                 if (window && w.random.nextFloat() < 0.2f + 0.12f * dv.skill) {
