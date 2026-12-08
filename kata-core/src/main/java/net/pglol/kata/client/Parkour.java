@@ -873,7 +873,7 @@ public final class Parkour {
                     Vec3d v = moved > 1e-3 ? new Vec3d(p.getX() - p.prevX, 0, p.getZ() - p.prevZ) : lastVel.horizontalLength() > p.getVelocity().horizontalLength() ? lastVel : p.getVelocity();
                     double hs = Math.hypot(v.x, v.z);
                     slideDir = new Vec3d(v.x / hs, 0, v.z / hs);
-                    slideSpeed = MathHelper.clamp(Math.max(moved, hs) * 1.05, 0.42, 0.85);
+                    slideSpeed = MathHelper.clamp(Math.max(moved, hs) * 1.3, 0.56, 0.95); // (thrown into it: it goes)
                     sneakAge = 99; // (the press is used: one slide for it)
                     Move.crouchOn = false; // (a slide's press is never a crouch left on after it)
                     Move.spend(0.08f); // each slide costs breath: back to back until there's none left
@@ -888,6 +888,7 @@ public final class Parkour {
                 // Jumping for a ledge at your side (pressing that way, or looking right at it): the jump
                 // itself goes for it, from the floor, on the arc that gets the hands there.
                 if (tookOff && !Fight.clinging() && sideLeap(p, at)) break;
+                if (justJumped && fwd > 0.1 && (p.isSprinting() || Move.mode == Move.Mode.RUN) && leap(p, at, true)) break;
                 if (justJumped && fwd > 0.1 && p.isSprinting()) {
                     // A running jump: it's meant (no speed ragdoll on the way to wherever you're going), and
                     // off an edge (nothing under the next stride or two) it's a leap: the run goes into it.
@@ -1042,6 +1043,16 @@ public final class Parkour {
                     slideSpeed = Math.max(0.3, vaultSpeed);
                     if (edgeCatch(p, false)) break;
                     if (Rigging.trace) p.sendMessage(net.minecraft.text.Text.literal("vault: no edge to catch behind"), false);
+                }
+                if (side >= VAULT_LEAP && ground && ticks > 3) {
+                    // Down: the leap's extra speed gone at once (a run's own speed on), feet where they were meant
+                    // to come down, ready to go again for the next.
+                    Vec3d v = p.getVelocity();
+                    double hs = Math.hypot(v.x, v.z), keep = Math.min(hs, 0.28);
+                    if (hs > 1e-4) p.setVelocity(v.x / hs * keep, v.y, v.z / hs * keep);
+                    recentRun = Math.max(recentRun, 0.3);
+                    set(Mode.NONE);
+                    break;
                 }
                 if (ticks > vaultTicks(side) + 6 || (ground && ticks > 3 && ((!vaultRail && side != VAULT_FLIP) || railDone))) set(Mode.NONE);
             }
@@ -1647,8 +1658,14 @@ public final class Parkour {
      * edge. Too far for a stride: nothing (jump it).
      */
     private static boolean leap(ClientPlayerEntity p, Vec3d at) {
-        double sp = Math.max(recentRun, p.getVelocity().horizontalLength());
+        return leap(p, at, false);
+    }
+
+    /** jumped: space was pressed at it (the leap a jump gives: further, up to what a running jump can make). */
+    private static boolean leap(ClientPlayerEntity p, Vec3d at, boolean jumped) {
+        double sp = Math.max(recentRun, Math.hypot(p.getVelocity().x, p.getVelocity().z));
         if (sp < 0.18 || p.isSneaking()) return false;
+        if (jumped) at = new Vec3d(at.x, groundY, at.z); // (measured from the ground it left, not the height the jump's already at)
         var w = p.getWorld();
         // Where the ground you're running on ends, straight ahead (a thin probe under the feet, not the
         // body's width: the edge itself, to a twentieth of a block).
@@ -1661,12 +1678,12 @@ public final class Parkour {
             }
         }
         // Off it this stride or the next (by the speed you're going): any later and you'd run off it.
-        if (edge < 0 || edge > Math.max(0.4, sp * 1.7)) return false;
+        if (edge < 0 || edge > (jumped ? 1.3 : Math.max(0.4, sp * 1.7))) return false;
         Vec3d e1 = ahead(at, edge + 0.2);
         if (!empty(p, column(e1.x, at.y + 0.05, e1.z, 1.8))) return false; // (a wall, not a gap)
         // The far side: the first place across to stand (level, a little up, or a little down).
         double land = -1, landY = 0;
-        for (double d = edge + 0.3; d <= edge + 4.2 && land < 0; d += 0.05) {
+        for (double d = edge + 0.3; d <= edge + (jumped ? 5.6 : 4.2) && land < 0; d += 0.05) {
             Vec3d a = ahead(at, d);
             for (int by = MathHelper.floor(at.y + 0.6); by >= MathHelper.floor(at.y - 3.0); by--) {
                 BlockPos b = BlockPos.ofFloored(a.x, by, a.z);
@@ -1680,7 +1697,7 @@ public final class Parkour {
                 break;
             }
         }
-        if (land < 0 || land - edge > 3.3) return false; // nowhere, or further than a stride: jump it
+        if (land < 0 || land - edge > (jumped ? 5.3 : 3.3)) return false; // nowhere, or further than a stride: jump it
         if (landY < at.y - 1.2) return false;            // (a step down, a drop: just run off it)
         // A real gap: nothing to stand on under its middle for a good way down.
         Vec3d mid = ahead(at, (edge + land) / 2);
@@ -1689,7 +1706,7 @@ public final class Parkour {
         // The leap: high enough for the gap, and timed (the same physics the game flies you on) to come
         // down with the whole body over the far edge, a little in past it.
         double rise = landY - at.y;
-        double vy = MathHelper.clamp(0.4 + (land - edge) * 0.02 + Math.max(0, rise) * 0.32, 0.4, 0.62);
+        double vy = MathHelper.clamp((jumped ? 0.44 : 0.4) + (land - edge) * 0.025 + Math.max(0, rise) * 0.32, 0.4, 0.66);
         double y = 0, v = vy;
         int t = 0;
         while (t < 40) {
@@ -1698,8 +1715,10 @@ public final class Parkour {
             t++;
             if (v < 0 && y <= rise) break;
         }
-        double want = land + 0.55;
-        vaultSpeed = MathHelper.clamp(Math.max(sp * 0.9, want / Math.max(4, t)), 0.24, 0.62);
+        double want = land + 0.42; // (the body's back edge just in over the far edge: feet down on it)
+        vaultSpeed = MathHelper.clamp(want / Math.max(4, t), 0.2, 0.66);
+        leapLand = landY;
+        leapEnd = ahead(at, want);
         vaultTop = at.y;
         vaultHands = null;
         p.setVelocity(dir.getOffsetX() * vaultSpeed, vy, dir.getOffsetZ() * vaultSpeed);
@@ -1710,6 +1729,10 @@ public final class Parkour {
         Fight.launched(2.2f);
         return true;
     }
+
+    /** Where a leap comes down (its height; the point), so the landing is set right there. */
+    private static double leapLand;
+    private static Vec3d leapEnd;
 
     private static boolean sideLeap(ClientPlayerEntity p, Vec3d at) {
         Direction face = p.getHorizontalFacing();
@@ -2724,7 +2747,7 @@ public final class Parkour {
                 // downhill, gone against a wall).
                 Vec3d look = Vec3d.fromPolar(0, p.getYaw());
                 if (look.dotProduct(slideDir) > 0) slideDir = slideDir.lerp(look, 0.035).normalize();
-                slideSpeed *= p.isOnGround() ? 0.955 : 0.985;
+                slideSpeed *= p.isOnGround() ? (ticks < 10 ? 0.976 : 0.952) : 0.985; // (it holds its speed a while, then bleeds it)
                 double vy = p.isOnGround() ? -0.08 : (p.getVelocity().y - 0.08) * 0.98;
                 Vec3d v = new Vec3d(slideDir.x * slideSpeed, vy, slideDir.z * slideSpeed);
                 double y0 = p.getY();
