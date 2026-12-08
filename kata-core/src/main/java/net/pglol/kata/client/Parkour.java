@@ -1323,6 +1323,13 @@ public final class Parkour {
             if (intent != Intent.NONE && !jump && pressAge > DOUBLE) intent = Intent.NONE;
         }
         lastGround = ground;
+        // In flow: the run a little quicker for each link of the chain (a few percent each, three at most).
+        int fl = flowLevel();
+        if (fl > 0 && ground && mode == Mode.NONE && (p.isSprinting() || Move.mode == Move.Mode.RUN)) {
+            Vec3d fv = p.getVelocity();
+            double k = 1 + 0.025 * fl;
+            p.setVelocity(fv.x * k, fv.y, fv.z * k);
+        }
         lastVel = p.getVelocity();
         recentRun = Math.max(recentRun * 0.8, ground ? lastVel.horizontalLength() : 0);
         lastFlying = p.getAbilities().flying;
@@ -2595,7 +2602,27 @@ public final class Parkour {
         return null;
     }
 
+    // ---- flow: parkour moves linked one into the next without a stop build speed ----
+
+    private static int flow;
+    private static long flowAt;
+
+    /** A move begun (a vault, a leap, a slide, a climb): linked to the last within a breath, the chain grows. */
+    private static void flowNote() {
+        long now = System.nanoTime();
+        flow = now - flowAt < 1_800_000_000L ? flow + 1 : 1;
+        flowAt = now;
+        if (flow >= 3) Hud.pop("FLOW " + flow, flow >= 8 ? 0xFFFF5A4A : flow >= 5 ? 0xFFFFC54A : 0xFFFFFFFF);
+    }
+
+    /** The chain's hold on your speed now (0 none .. 3): it fades if you stop linking moves. */
+    static int flowLevel() {
+        if (System.nanoTime() - flowAt > 2_500_000_000L) flow = 0;
+        return flow >= 3 ? Math.min(3, flow - 2) : 0;
+    }
+
     private static void set(Mode m) {
+        if (m != mode && (m == Mode.VAULT || m == Mode.SLIDE || m == Mode.PULL || m == Mode.MANTLE || m == Mode.HOP || m == Mode.RUNUP)) flowNote();
         if (Rigging.trace && m != mode) {
             var me = MinecraftClient.getInstance().player;
             if (me != null) me.sendMessage(net.minecraft.text.Text.literal("parkour: " + mode + " -> " + m + (slideCatching ? " (slide catch)" : "")), false);
